@@ -66,4 +66,4 @@ export const WATCHED_PACKAGES = [
   "@solana/spl-token",
 ] as const;
 
-export const EVENT_TYPES = ["price_move", "liquidity_withdrawal", "bounty", "job", "sdk_major"] as const;
+export const EVENT_TYPES = ["price_move", "liquidity_withdrawal", "opportunity", "sdk_major"] as const;

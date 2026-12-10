@@ -7,7 +7,7 @@ const q = (s: string) => new URLSearchParams(s);
 
 describe("r3 hardening", () => {
   it("/events rejects repeated params and a since that normalizes past year 9999", () => {
-    expect(parseEventsQuery(q("type=bounty&type=job"))).toBeNull();
+    expect(parseEventsQuery(q("type=opportunity&type=sdk_major"))).toBeNull();
     expect(parseEventsQuery(q("since=9999-12-31T23:59:59-23:00"))).toBeNull();
     expect(parseEventsQuery(q("since=2026-12-01T00:00:00Z"))).not.toBeNull();
   });

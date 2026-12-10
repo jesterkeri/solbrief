@@ -63,8 +63,8 @@ describe("superteam (real recorded responses)", () => {
     const list = parseList(fx("superteam_listings.json"));
     expect(list.length).toBeGreaterThan(0);
     const e = await toEvent(fx("superteam_detail.json"));
-    expect(e.id).toMatch(/^bt_[0-9a-f]{32}$/);
-    expect(e.type).toBe("bounty");
+    expect(e.id).toMatch(/^op_[0-9a-f]{32}$/);
+    expect(e.type).toBe("opportunity");
     expect(e.deadline).toBe("2026-12-13T22:59:59.000Z");
     expect(e.evidence.rewardToken).toBe("USDC");
     expect(e.evidence.rewardAmount).toBe(13000);

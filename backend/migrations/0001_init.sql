@@ -1,10 +1,10 @@
 CREATE TABLE events (
   id          TEXT PRIMARY KEY,          -- <prefix>_<32 hex>, deterministic, dedupe key
-  type        TEXT NOT NULL CHECK (type IN ('price_move','liquidity_withdrawal','bounty','job','sdk_major')),
+  type        TEXT NOT NULL CHECK (type IN ('price_move','liquidity_withdrawal','opportunity','sdk_major')),
   observed_at TEXT NOT NULL,             -- ISO 8601 UTC, original timestamp
   subject     TEXT NOT NULL,             -- JSON
   evidence    TEXT NOT NULL,             -- JSON
-  deadline    TEXT,                      -- ISO, bounties
+  deadline    TEXT,                      -- ISO, opportunities
   requirements TEXT,                     -- JSON
   created_at  TEXT NOT NULL
 );

@@ -85,7 +85,7 @@ describe("boundedFetch", () => {
 
 describe("/events query", () => {
   it("validates and bounds", () => {
-    expect(parseEventsQuery(q("since=2026-12-01T00:00:00Z&type=bounty&limit=10"))).toEqual({ since: "2026-12-01T00:00:00.000Z", type: "bounty", limit: 10 });
+    expect(parseEventsQuery(q("since=2026-12-01T00:00:00Z&type=opportunity&limit=10"))).toEqual({ since: "2026-12-01T00:00:00.000Z", type: "opportunity", limit: 10 });
     expect(parseEventsQuery(q(""))).toEqual({ limit: 50 });
     for (const bad of ["type=nope", "since=yesterday", "since=2026-13-45", "limit=101", "limit=0", "limit=abc", "foo=1", "since=2026-12-01'; DROP TABLE events;--"]) {
       expect(parseEventsQuery(q(bad))).toBeNull();

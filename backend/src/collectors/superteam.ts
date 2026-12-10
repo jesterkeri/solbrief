@@ -66,8 +66,8 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
   const req = eligibilityOf(detail);
   const published = isoOrUndefined(detail.publishedAt);
   const e: Event = {
-    id: await eventId("bt", slug),
-    type: "bounty",
+    id: await eventId("op", slug),
+    type: "opportunity", // Superteam bounties and projects; evidence.listingType says which
     // Original publish time when the listing gives a real one; otherwise when we first saw it.
     observedAt: published ?? new Date().toISOString(),
     subject: { listingSlug: slug },
@@ -109,7 +109,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
   const list = parseList(raw);
-  const ids = await Promise.all(list.map((l) => eventId("bt", l.slug)));
+  const ids = await Promise.all(list.map((l) => eventId("op", l.slug)));
   const nowIso = new Date().toISOString();
 
   const known = new Set<string>();
@@ -126,7 +126,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
 
   // Keep deadlines current for rows we already hold (the list carries the deadline). A listing
   // whose deadline is not a real date is left as it is, and never aborts the run.
-  const upd = env.DB.prepare(`UPDATE events SET deadline = ?1 WHERE id = ?2 AND type = 'bounty'`);
+  const upd = env.DB.prepare(`UPDATE events SET deadline = ?1 WHERE id = ?2 AND type = 'opportunity'`);
   const updates = list.flatMap((l, i) => {
     const d = known.has(ids[i]!) ? isoOrUndefined(l.deadline, "deadline") : undefined;
     return d ? [upd.bind(d, ids[i])] : [];

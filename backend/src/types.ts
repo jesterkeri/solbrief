@@ -3,7 +3,7 @@ export interface Env {
   COINGECKO_API_KEY?: string;
 }
 
-export type EventType = "price_move" | "liquidity_withdrawal" | "bounty" | "job" | "sdk_major";
+export type EventType = "price_move" | "liquidity_withdrawal" | "opportunity" | "sdk_major";
 
 // Brief section 5 Event. Documented additions (optional): evidence.priceUsd, evidence.windowStart,
 // evidence.rewardToken, evidence.rewardAmount, evidence.version, requirements.eligibility.

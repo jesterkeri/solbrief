@@ -36,7 +36,7 @@ describe("adversary r2: superteam event identity comes from the list slug", () =
       ? new Response(JSON.stringify({ slug: u.split("/").pop(), isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
     const b = stEnv();
     await collectSuperteam(b.env);
-    expect(b.inserted.map((x) => x[0])).toEqual([await eventId("bt", "alpha-one"), await eventId("bt", "beta-two")]);
+    expect(b.inserted.map((x) => x[0])).toEqual([await eventId("op", "alpha-one"), await eventId("op", "beta-two")]);
   });
   it("a detail whose slug differs from the listing slug cannot redirect id or url", async () => {
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
