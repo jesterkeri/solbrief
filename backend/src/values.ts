@@ -7,7 +7,12 @@
 // `deadline` timestamps may be up to 2 years ahead. Nothing before 2000 is accepted.
 export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "observed"): string | undefined {
   if (typeof value === "string") {
-    if (!/^\d{4}-\d{2}-\d{2}/.test(value.trim())) return undefined;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+    if (!m) return undefined;
+    // JS Date rolls impossible dates forward (2026-02-31 -> 2026-03-03): reject them instead.
+    const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const cal = new Date(Date.UTC(y, mo - 1, da));
+    if (cal.getUTCFullYear() !== y || cal.getUTCMonth() !== mo - 1 || cal.getUTCDate() !== da) return undefined;
   } else if (typeof value !== "number") return undefined;
   const d = new Date(typeof value === "string" ? value.trim() : value);
   const t = d.getTime();

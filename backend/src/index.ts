@@ -14,7 +14,7 @@ const J = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
 const MAX_LIMIT = 100, DEFAULT_LIMIT = 50;
 
 export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: string; limit: number } | null {
-  for (const k of q.keys()) if (!["since", "type", "limit"].includes(k)) return null;
+  for (const k of q.keys()) if (!["since", "type", "limit"].includes(k) || q.getAll(k).length > 1) return null;
   const out: { since?: string; type?: string; limit: number } = { limit: DEFAULT_LIMIT };
   const since = q.get("since");
   if (since !== null) {
@@ -22,6 +22,8 @@ export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: s
     const d = new Date(since);
     if (Number.isNaN(d.getTime())) return null;
     out.since = d.toISOString();
+    // Offsets can push a valid input past year 9999 (+010000-...), which would sort before every row.
+    if (!/^\d{4}-/.test(out.since)) return null;
   }
   const type = q.get("type");
   if (type !== null) {

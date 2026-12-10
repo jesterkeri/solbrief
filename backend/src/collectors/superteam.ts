@@ -2,7 +2,7 @@ import { boundedJson } from "../http";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
-import { isoOrUndefined } from "../values";
+import { isoOrUndefined, numberOrUndefined } from "../values";
 
 // earn.superteam.fun/api/listings answers 308 -> superteam.fun/api/listings (checked 2026-12-10), so use the canonical host.
 const BASE = "https://superteam.fun/api/listings";
@@ -20,7 +20,12 @@ type ListItem = { slug: string; type: string; status: string; deadline?: string 
 
 export function parseList(json: unknown): ListItem[] {
   if (!Array.isArray(json)) throw new Error("unexpected superteam list");
-  return json.filter((x): x is ListItem => !!x && typeof x.slug === "string" && SLUG_RE.test(x.slug) && x.status === "OPEN");
+  const seen = new Set<string>();
+  return json.filter((x): x is ListItem => {
+    if (!x || typeof x.slug !== "string" || !SLUG_RE.test(x.slug) || x.status !== "OPEN" || seen.has(x.slug)) return false;
+    seen.add(x.slug); // a duplicated slug is one listing, not two detail fetches
+    return true;
+  });
 }
 
 function skillsOf(skills: unknown): string[] {
@@ -64,7 +69,7 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
       url: `https://superteam.fun/earn/listing/${slug}`,
       ...(detail.type === "bounty" || detail.type === "project" ? { listingType: detail.type } : {}),
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),
-      ...(typeof detail.rewardAmount === "number" ? { rewardAmount: detail.rewardAmount } : {}),
+      ...(typeof detail.rewardAmount === "number" && numberOrUndefined(detail.rewardAmount) !== undefined ? { rewardAmount: detail.rewardAmount } : {}),
     },
     requirements: { skills: skillsOf(detail.skills), region: [region], eligibility: req },
   };
