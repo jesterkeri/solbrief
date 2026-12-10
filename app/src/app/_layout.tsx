@@ -3,6 +3,8 @@ import '../global.css'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { Tabs } from 'expo-router/js-tabs'
 import { AppProviders } from '@/features/core/data-access/app-providers'
+import '@/features/brief/push/push-notifications'
+import { useNotificationDeepLink } from '@/features/brief/push/use-notification-deep-link'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 
 export default function Layout() {
@@ -15,6 +17,7 @@ export default function Layout() {
 
 function AppTabs() {
   const { backgroundColor, isDark, mutedColor, tintColor } = useTheme()
+  useNotificationDeepLink()
 
   return (
     <Tabs
@@ -48,6 +51,7 @@ function AppTabs() {
           title: 'Tools',
         }}
       />
+      <Tabs.Screen name="event/[id]" options={{ href: null, title: 'Event' }} />
       <Tabs.Screen
         name="settings"
         options={{

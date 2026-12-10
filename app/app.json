@@ -8,7 +8,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.app",
+      "package": "com.solbrief.app",
       "predictiveBackGestureEnabled": false
     },
     "experiments": {
@@ -19,7 +19,7 @@
     "ios": {
       "icon": "./assets/expo.icon"
     },
-    "name": "App",
+    "name": "Sol Brief",
     "orientation": "portrait",
     "plugins": [
       [
@@ -41,10 +41,17 @@
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#208AEF",
+          "defaultChannel": "brief"
+        }
+      ]
     ],
-    "scheme": "app",
-    "slug": "app",
+    "scheme": "solbrief",
+    "slug": "solbrief",
     "userInterfaceStyle": "automatic",
     "web": {
       "favicon": "./assets/images/favicon.png",

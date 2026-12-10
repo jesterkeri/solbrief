@@ -29,6 +29,20 @@ export function SettingsFeatureEntry() {
             </Card>
           </Pressable>
         </Link>
+        <Link asChild href="/settings/push-test">
+          <Pressable accessibilityRole="button">
+            <Card className="gap-2 p-5">
+              <View className="flex-row items-center gap-2">
+                <Ionicons color={tintColor} name="notifications-outline" size={22} />
+                <Card.Title className="flex-1 text-xl font-bold">Notification test</Card.Title>
+                <Ionicons color={tintColor} name="chevron-forward" size={18} />
+              </View>
+              <Card.Description className="leading-relaxed">
+                Turn on notifications and get this phone&apos;s push token.
+              </Card.Description>
+            </Card>
+          </Pressable>
+        </Link>
         <ShellUiThemeSwitcher />
       </View>
       <Text className="w-full py-3 text-center text-muted">{`${appName} v${appVersion}`}</Text>
