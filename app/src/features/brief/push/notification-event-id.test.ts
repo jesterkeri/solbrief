@@ -21,3 +21,8 @@ test('reports none when no eventId exists anywhere, without throwing on junk', (
   assert.deepEqual(eventIdFromResponse(tap(null, { body: '{not json' })), { eventId: undefined, source: 'none' })
   assert.deepEqual(eventIdFromResponse({}), { eventId: undefined, source: 'none' })
 })
+
+test('an empty or non-string id in content.data does not hide a valid one in the Firebase data', () => {
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: '' }, { eventId: 'op_2' })), { eventId: 'op_2', source: 'remoteMessage.data' })
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: { toString: 1 } }, {})), { eventId: undefined, source: 'none' })
+})

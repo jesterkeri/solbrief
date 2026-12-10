@@ -30,7 +30,7 @@ export function useNotificationDeepLink() {
         return
       }
       handled.current.add(key)
-      const shown = String(eventId ?? 'none')
+      const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({
           ...describeResponse(response),

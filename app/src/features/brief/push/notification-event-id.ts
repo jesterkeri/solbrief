@@ -14,11 +14,14 @@ type Tapped = {
 
 export type EventIdSource = 'content.data' | 'remoteMessage.data' | 'remoteMessage.data.body' | 'none'
 
-function pick(obj: unknown): unknown {
-  return obj && typeof obj === 'object' ? (obj as Record<string, unknown>).eventId : undefined
+// Only a non-empty string counts as found; anything else falls through to the next place (and,
+// if nowhere has one, to 'none', which the caller reports as "Event not found").
+function pick(obj: unknown): string | undefined {
+  const v = obj && typeof obj === 'object' ? (obj as Record<string, unknown>).eventId : undefined
+  return typeof v === 'string' && v !== '' ? v : undefined
 }
 
-export function eventIdFromResponse(response: Tapped): { eventId: unknown; source: EventIdSource } {
+export function eventIdFromResponse(response: Tapped): { eventId: string | undefined; source: EventIdSource } {
   const request = response.notification?.request
   const fromContent = pick(request?.content?.data)
   if (fromContent !== undefined) {
