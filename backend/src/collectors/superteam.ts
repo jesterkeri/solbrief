@@ -6,7 +6,13 @@ import { isoOrUndefined, numberOrUndefined } from "../values";
 
 // earn.superteam.fun/api/listings answers 308 -> superteam.fun/api/listings (checked 2026-12-10), so use the canonical host.
 const BASE = "https://superteam.fun/api/listings";
-// Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list,
+// Open bounties AND projects: GET /api/listings/live (SuperteamDAO/earn src/pages/api/listings/live.ts).
+// Params: take (max 50), deadline (full ISO; only listings closing at or after it), excludeIds[]
+// (its only pagination: no skip or cursor). No `type` means bounty + project. robots.txt allows /api/.
+const LIVE = `${BASE}/live`;
+const LIVE_TAKE = 50;
+const MAX_LIST_PAGES = 3;
+// Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
 // two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
 // keeping a margin of 4, capped at 35.
 const SUBREQUEST_BUDGET = 50;
@@ -86,7 +92,23 @@ function chunks<T>(xs: T[], n: number): T[][] {
 }
 
 export async function collectSuperteam(env: Env): Promise<number> {
-  const list = parseList(await boundedJson(BASE, OPTS));
+  // Page with excludeIds[] until a page is short or adds nothing new (max 3 pages).
+  const raw: unknown[] = [];
+  const seenIds: string[] = [];
+  let pages = 0;
+  for (; pages < MAX_LIST_PAGES; ) {
+    const qs = new URLSearchParams({ take: String(LIVE_TAKE), deadline: new Date().toISOString() });
+    for (const id of seenIds) qs.append("excludeIds[]", id);
+    const page = await boundedJson(`${LIVE}?${qs}`, OPTS);
+    pages++;
+    if (!Array.isArray(page)) throw new Error("unexpected superteam list");
+    // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows.
+    const fresh = page.filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
+    raw.push(...fresh);
+    for (const x of fresh) if (typeof x?.id === "string") seenIds.push(x.id);
+    if (page.length < LIVE_TAKE || fresh.length === 0) break;
+  }
+  const list = parseList(raw);
   const ids = await Promise.all(list.map((l) => eventId("bt", l.slug)));
   const nowIso = new Date().toISOString();
 
@@ -114,7 +136,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const events: Event[] = [];
   const skips: { slug: string; reason: keyof typeof SKIP_HOURS }[] = [];
   const lookups = 2 * Math.ceil(list.length / IN_CHUNK);
-  const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (1 + lookups + 3 + 1)));
+  const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (pages + lookups + 3 + 1)));
   const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
   for (const l of fresh) {
     try {
