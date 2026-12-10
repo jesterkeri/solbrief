@@ -26,7 +26,7 @@ const IN_CHUNK = 90;
 const SKIP_HOURS = { private: 24, failed: 3 } as const;
 const OPTS = { maxBytes: 512 * 1024, timeoutMs: 8000 };
 
-type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null };
+type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null; sponsor?: unknown };
 
 export function parseList(json: unknown): ListItem[] {
   if (!Array.isArray(json)) throw new Error("unexpected superteam list");
@@ -62,7 +62,23 @@ function eligibilityOf(detail: Record<string, unknown>): string {
 
 // `listSlug` is the slug from the listings index (validated in parseList). Identity and URL come
 // from it, never from the detail body, so a detail response cannot redirect or merge events.
-export async function toEvent(detail: Record<string, unknown>, listSlug?: string): Promise<Event> {
+// Sponsor as Superteam reports it. superteamChapter is true only for a verified sponsor linked to a
+// Superteam chapter (e.g. Superteam Vietnam, Superteam UK): a structural flag set by Superteam, not a
+// name match, since any sponsor can call itself "Superteam ...".
+export function sponsorOf(raw: unknown): { sponsor?: string; sponsorVerified?: boolean; superteamChapter?: boolean } {
+  if (!raw || typeof raw !== "object") return {};
+  const s = raw as { name?: unknown; isVerified?: unknown; chapter?: unknown };
+  const name = typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 100) : undefined;
+  const verified = typeof s.isVerified === "boolean" ? s.isVerified : undefined;
+  const chapterId = s.chapter && typeof s.chapter === "object" ? (s.chapter as { id?: unknown }).id : undefined;
+  return {
+    ...(name ? { sponsor: name } : {}),
+    ...(verified !== undefined ? { sponsorVerified: verified } : {}),
+    superteamChapter: verified === true && typeof chapterId === "string" && chapterId.length > 0,
+  };
+}
+
+export async function toEvent(detail: Record<string, unknown>, listSlug?: string, listSponsor?: unknown): Promise<Event> {
   const slug = listSlug ?? detail.slug;
   if (typeof slug !== "string" || !SLUG_RE.test(slug)) throw new Error("listing has no valid slug");
   // Region is matched against the user's region, so an absent region stays absent (not a sentinel string).
@@ -78,6 +94,8 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
     evidence: {
       source: "superteam",
       url: `https://superteam.fun/earn/listing/${slug}`,
+      ...(typeof detail.title === "string" && detail.title.trim() ? { title: detail.title.trim().slice(0, 200) } : {}),
+      ...sponsorOf(detail.sponsor ?? listSponsor),
       ...(detail.type === "bounty" || detail.type === "project" || detail.type === "hackathon" ? { listingType: detail.type } : {}),
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),
       ...(typeof detail.rewardAmount === "number" && numberOrUndefined(detail.rewardAmount) !== undefined ? { rewardAmount: detail.rewardAmount } : {}),
@@ -158,7 +176,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
       // Closed between the list call and the detail call: not an open opportunity, retried later.
       else if (typeof (d as { status?: unknown }).status === "string" && (d as { status: string }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
-      else events.push(await toEvent(d as Record<string, unknown>, l.slug));
+      else events.push(await toEvent(d as Record<string, unknown>, l.slug, l.sponsor));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });
       console.error(`[collector:superteam] detail failed: ${(e as Error).message}`);

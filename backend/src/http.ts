@@ -9,12 +9,14 @@ export class UpstreamError extends Error {
 
 export async function boundedFetch(
   url: string,
-  opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch },
+  opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch; method?: "GET" | "POST"; body?: string },
 ): Promise<{ status: number; text: string }> {
   const f = opts.fetchImpl ?? fetch;
   let res: Response;
   try {
     res = await f(url, {
+      method: opts.method ?? "GET",
+      ...(opts.body !== undefined ? { body: opts.body } : {}),
       headers: opts.headers,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
       redirect: "manual",

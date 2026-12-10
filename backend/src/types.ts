@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   COINGECKO_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
 }
 
 export type EventType = "price_move" | "liquidity_withdrawal" | "opportunity" | "sdk_major";
@@ -13,7 +14,14 @@ export type Event = {
   observedAt: string;
   subject: { token?: string; pool?: string; listingSlug?: string; jobId?: string; pkg?: string };
   evidence: {
-    source: "coingecko" | "superteam" | "solana_jobs" | "npm";
+    source: "coingecko" | "superteam" | "npm" | "web";
+    title?: string;          // listing title as its source states it
+    sponsor?: string;        // superteam: sponsor name
+    sponsorVerified?: boolean;
+    superteamChapter?: boolean; // superteam: posted by a verified Superteam chapter itself
+    deadlineQuote?: string;  // web: the sentence on the source page that states the deadline (verified present)
+    prizeText?: string;      // web: prize as the agent reported it (not verified)
+    foundBy?: string;        // web: the model that found it
     txSignature?: string;
     amountUsd?: number;
     pctMove?: number;

@@ -24,6 +24,7 @@ Cloudflare Worker + D1 + Cron Triggers. Collects CoinGecko, Superteam Earn and n
     npx wrangler d1 create solbrief                 # copy database_id into wrangler.toml
     npx wrangler d1 migrations apply solbrief --remote
     npx wrangler secret put COINGECKO_API_KEY       # paste the key at the prompt
+npx wrangler secret put OPENROUTER_API_KEY   # optional: the daily discovery agent; make a NEW OpenRouter key "solbrief" with a $2/month limit
     npx wrangler deploy
 
 Free plan: CPU is 10 ms per invocation. Parsing is small, but if a collector ever hits "exceeded CPU", Workers Paid ($5/mo, 30 s CPU) fixes it.
@@ -44,3 +45,16 @@ Event ids: `<pm|lw|bt|jb|sdk>_<32 hex>`, SHA-256 of the natural key (price move:
 ## Not built
 
 - Solana jobs (jobs.solana.com): Getro's Terms of Use (https://www.getro.com/terms, v3.1 June 2025) forbid "crawls, scrapes or spiders" and the site answers 403 to plain requests. Getro offers a paid API (api@getro.com). Fallback: Superteam "project" listings.
+
+## Discovery agent (once a day, 05:41 UTC)
+
+One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search, about $0.05 a run) proposes open Solana
+hackathons and bounties from anywhere on the web. Nothing it says is trusted. An item is stored only if the Worker
+itself fetches the page (robots.txt permitting; superteam.fun, devpost.com, x.com, twitter.com and jobs.solana.com
+are never fetched), finds "Solana" on it, finds the quoted deadline sentence on it, and the quote names the claimed
+date. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. `evidence.prizeText` is
+the agent's report and is not verified. Without `OPENROUTER_API_KEY` the run is recorded as failed ("missing
+OPENROUTER_API_KEY") and nothing is fetched.
+
+Superteam opportunities carry `evidence.sponsor`, `evidence.sponsorVerified`, and `evidence.superteamChapter: true`
+when a verified Superteam chapter posted the listing itself (Superteam's own `sponsor.chapter` link, not a name match).

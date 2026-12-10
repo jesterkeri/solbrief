@@ -1,3 +1,4 @@
+import { collectDiscovery } from "./collectors/discovery";
 import { collectLiquidity } from "./collectors/liquidity";
 import { collectNpm } from "./collectors/npm";
 import { collectPrices } from "./collectors/prices";
@@ -83,6 +84,9 @@ export default {
         break;
       case "23 */6 * * *":
         ctx.waitUntil(runCollector(env, "npm", () => collectNpm(env)));
+        break;
+      case "41 5 * * *":
+        ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
         break;
       default:
         console.error("[scheduled] unknown cron");
