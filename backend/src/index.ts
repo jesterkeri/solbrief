@@ -51,7 +51,8 @@ export default {
         const p = parseEventsQuery(url.searchParams);
         if (!p) return J({ error: "bad request" }, 400);
         const where: string[] = [], args: unknown[] = [];
-        if (p.since) { where.push("observed_at >= ?"); args.push(p.since); }
+        // since = stored at or after (created_at), so a poller never misses an event with an older original time.
+        if (p.since) { where.push("created_at >= ?"); args.push(p.since); }
         if (p.type) { where.push("type = ?"); args.push(p.type); }
         const sql = `SELECT * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY observed_at DESC, id LIMIT ?`;
         const rows = await env.DB.prepare(sql).bind(...args, p.limit).all();

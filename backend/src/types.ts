@@ -22,6 +22,7 @@ export type Event = {
     windowStart?: string;
     rewardToken?: string;
     rewardAmount?: number;
+    listingType?: "bounty" | "project";
     version?: string;
     major?: number;
   };

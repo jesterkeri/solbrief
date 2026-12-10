@@ -3,6 +3,7 @@ import { STARTER_TOKENS } from "../config";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
+import { isoOrUndefined } from "../values";
 
 // Endpoint: GET /simple/price?ids=..&vs_currencies=usd&include_24hr_change=true (all paid plans)
 // https://docs.coingecko.com/reference/simple-price.md
@@ -18,11 +19,12 @@ export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]
   for (const t of STARTER_TOKENS) {
     const r = obj[t.coingeckoId];
     if (!r || typeof r.usd_24h_change !== "number" || typeof r.usd !== "number") continue;
-    const upd = typeof r.last_updated_at === "number" ? new Date(r.last_updated_at * 1000) : now;
+    // last_updated_at is unix seconds; if missing or absurd, the observation time is when we fetched it.
+    const upd = (typeof r.last_updated_at === "number" && isoOrUndefined(r.last_updated_at * 1000)) || now.toISOString();
     out.push({
       id: await eventId("pm", t.coingeckoId, windowStart),
       type: "price_move",
-      observedAt: upd.toISOString(),
+      observedAt: upd,
       subject: { token: t.symbol },
       evidence: { source: "coingecko", pctMove: r.usd_24h_change, priceUsd: r.usd, windowStart,
         url: `https://www.coingecko.com/en/coins/${t.coingeckoId}` },

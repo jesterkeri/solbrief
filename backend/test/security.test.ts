@@ -33,8 +33,9 @@ describe("proxy allowlist", () => {
     expect(() => buildUpstream("ohlcv", q(`pool=${pool}&pool=${pool}`))).toThrow(BadRequest);
   });
   it("builds fixed upstream paths", () => {
-    expect(buildUpstream("ohlcv", q(`pool=${pool}&timeframe=hour&aggregate=4&limit=24`))).toMatchObject({
-      path: `/onchain/networks/solana/pools/${pool}/ohlcv/hour`, params: { aggregate: "4", limit: "24" } });
+    expect(() => buildUpstream("ohlcv", q(`pool=${pool}&timeframe=hour&aggregate=4&limit=24`))).toThrow(BadRequest);
+    expect(buildUpstream("ohlcv", q(`pool=${pool}&timeframe=hour&aggregate=4`))).toMatchObject({
+      path: `/onchain/networks/solana/pools/${pool}/ohlcv/hour`, params: { aggregate: "4", limit: "100" } });
     expect(buildUpstream("price", q("ids=bonk,jupiter-exchange-solana")).params.ids).toBe("bonk,jupiter-exchange-solana");
   });
   it("without a key: 502 generic, upstream never called", async () => {

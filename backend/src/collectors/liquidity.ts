@@ -3,6 +3,7 @@ import { NETWORK, STARTER_TOKENS, type StarterToken } from "../config";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
+import { isoOrUndefined, numberOrUndefined, SOLANA_SIGNATURE_RE } from "../values";
 
 // Endpoint: GET /onchain/networks/{network}/pools/{pool_address}/liquidity_events
 //   params used: kind=remove, per_page=50 (1..50)
@@ -17,14 +18,15 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
   const out: Event[] = [];
   for (const row of data) {
     const a = (row as { attributes?: Record<string, unknown> })?.attributes;
-    if (!a || a.kind !== "remove" || typeof a.tx_hash !== "string" || typeof a.block_timestamp !== "string") continue;
-    const ts = new Date(a.block_timestamp);
-    const usd = Number(a.volume_in_usd);
-    if (Number.isNaN(ts.getTime()) || !Number.isFinite(usd)) continue;
+    if (!a || a.kind !== "remove" || typeof a.tx_hash !== "string" || !SOLANA_SIGNATURE_RE.test(a.tx_hash)) continue;
+    const observedAt = isoOrUndefined(a.block_timestamp);
+    const usd = numberOrUndefined(a.volume_in_usd);
+    // A withdrawal without a real timestamp or USD amount is not stored (never defaulted to now or 0).
+    if (!observedAt || usd === undefined || usd < 0) continue;
     out.push({
       id: await eventId("lw", token.pool, a.tx_hash),
       type: "liquidity_withdrawal",
-      observedAt: ts.toISOString(),
+      observedAt,
       subject: { token: token.symbol, pool: token.pool },
       evidence: { source: "coingecko", txSignature: a.tx_hash, amountUsd: usd, url: `https://solscan.io/tx/${a.tx_hash}` },
     });

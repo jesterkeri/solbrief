@@ -13,6 +13,9 @@ import type { Env } from "./types";
 
 const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
 const TTL = { price: 60, ohlcv: 300, pool: 60 } as const;
+// A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
+const FAILURE_TTL = 30;
+const FAILURE_MARKER = "__upstream_failed__";
 
 type Built = { path: string; params: Record<string, string>; ttl: number };
 export class BadRequest extends Error {}
@@ -36,16 +39,16 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       return { path: "/simple/price", params: { ids: ids.join(","), vs_currencies: "usd", include_24hr_change: "true", include_last_updated_at: "true" }, ttl: TTL.price };
     }
     case "ohlcv": {
-      allowedKeys(["pool", "timeframe", "aggregate", "limit"]);
+      // No client-chosen limit: every distinct parameter set is its own cache entry and upstream call,
+      // so the app gets a fixed 100 candles and the whole route has at most 7 keys per pool.
+      allowedKeys(["pool", "timeframe", "aggregate"]);
       const p = pool();
       const tf = q.get("timeframe") ?? "hour";
       const agg = AGGREGATES[tf];
       if (!agg) throw new BadRequest("bad timeframe");
       const aggregate = q.get("aggregate") ?? "1";
       if (!agg.includes(aggregate)) throw new BadRequest("bad aggregate");
-      const limitRaw = q.get("limit") ?? "100";
-      if (!/^\d{1,3}$/.test(limitRaw) || Number(limitRaw) < 1 || Number(limitRaw) > 200) throw new BadRequest("bad limit");
-      return { path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/${tf}`, params: { aggregate, limit: String(Number(limitRaw)) }, ttl: TTL.ohlcv };
+      return { path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/${tf}`, params: { aggregate, limit: "100" }, ttl: TTL.ohlcv };
     }
     case "pool": {
       allowedKeys(["pool"]);
@@ -68,6 +71,7 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   const key = built.path + "?" + new URLSearchParams(built.params).toString();
   const now = Math.floor(Date.now() / 1000);
   const hit = await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, now).first<{ body: string }>();
+  if (hit?.body === FAILURE_MARKER) return err(502, "upstream unavailable");
   if (hit) return json(hit.body, 200, { "x-cache": "HIT", "cache-control": `public, max-age=${built.ttl}` });
 
   try {
@@ -78,6 +82,10 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
     return json(body, 200, { "x-cache": "MISS", "cache-control": `public, max-age=${built.ttl}` });
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
+    try {
+      await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
+        .bind(key, FAILURE_MARKER, now + FAILURE_TTL).run();
+    } catch { /* the failure is already being reported */ }
     return err(502, "upstream unavailable");
   }
 }
