@@ -17,10 +17,11 @@ export async function boundedFetch(
     res = await f(url, {
       headers: opts.headers,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
-      redirect: "error",
+      redirect: "manual",
     });
   } catch (e) {
     const name = (e as { name?: string })?.name;
+    if (name !== "TimeoutError" && name !== "AbortError") console.error("[fetch] network error:", name);
     throw new UpstreamError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
   const declared = Number(res.headers.get("content-length") ?? "0");

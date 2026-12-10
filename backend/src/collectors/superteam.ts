@@ -3,7 +3,8 @@ import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
 
-const BASE = "https://earn.superteam.fun/api/listings";
+// earn.superteam.fun/api/listings answers 308 -> superteam.fun/api/listings (checked 2026-12-10), so use the canonical host.
+const BASE = "https://superteam.fun/api/listings";
 const MAX_DETAILS_PER_RUN = 20; // Workers Free: 50 subrequests per invocation
 const OPTS = { maxBytes: 512 * 1024, timeoutMs: 8000 };
 
