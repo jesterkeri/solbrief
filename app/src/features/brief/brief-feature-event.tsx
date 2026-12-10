@@ -3,7 +3,7 @@ import * as Linking from 'expo-linking'
 import { Button } from 'heroui-native/button'
 import { Card } from 'heroui-native/card'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Alert, Pressable, Text, View } from 'react-native'
 
 import { assertDevnetGenesis } from '@/features/brief/devnet'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
@@ -47,6 +47,17 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   }
 
   const isDevnet = cluster.id === 'solana:devnet'
+
+  function openExplorer(signature: string) {
+    const showError = (error: unknown) => Alert.alert('Could not open the explorer', formatError(error))
+    try {
+      Linking.openURL(
+        getExplorerUrl({ network: { id: cluster.id, url: cluster.url }, path: `/tx/${signature}`, provider: 'solana' }),
+      ).catch(showError)
+    } catch (error) {
+      showError(error)
+    }
+  }
 
   async function signUpdate(status: MaintainerStatus) {
     if (!wallet.account || !eventId) {
@@ -111,15 +122,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
           <Pressable
             accessibilityHint="Opens this transaction in Solana Explorer."
             accessibilityRole="link"
-            onPress={() =>
-              void Linking.openURL(
-                getExplorerUrl({
-                  network: { id: cluster.id, url: cluster.url },
-                  path: `/tx/${sign.signature}`,
-                  provider: 'solana',
-                }),
-              )
-            }
+            onPress={() => openExplorer(sign.signature)}
           >
             <ToolsUiStatusAlert
               description={`${MAINTAINER_STATUSES[sign.status]}. Memo tx ${ellipsify(sign.signature)} (tap to open)`}
