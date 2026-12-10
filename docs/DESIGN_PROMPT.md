@@ -26,7 +26,7 @@ Who uses it: one person can be a creator, a DeFi farmer and a developer at once.
    - Attribution footer.
 5. **Settings**: switch demo profile (Creator / Farmer / Developer, clearly labelled "Demo"), "Demo replay" button, "Get devnet SOL" helper, notification test, cluster (devnet).
 
-Also design the **Android notification** itself (title + body, one line each) for the three demo winners: a bounty (Creator), a JUP pool withdrawal (Farmer), and the silent window (no notification, show what the feed says instead).
+Also design the **Android notification** itself (title + body, one line each) for the three demo winners: an opportunity, a Superteam bounty (Creator), a JUP pool withdrawal (Farmer), and the silent window (no notification, show what the feed says instead).
 
 ## Hard rules
 - **"Data by CoinGecko API"** attribution is visible on every screen and card that shows CoinGecko data (feed, event detail, setup token list). Small but legible, not hidden.
@@ -45,26 +45,25 @@ The app is Expo SDK 58, React Native 0.88, expo-router, styled with **Uniwind** 
 Props the event card receives (shape to design against):
 
 ```ts
-type EventType = 'price_move' | 'liquidity_withdrawal' | 'bounty' | 'job' | 'sdk_major'
+type EventType = 'price_move' | 'liquidity_withdrawal' | 'opportunity' | 'sdk_major'
 type EventCardProps = {
   id: string
   type: EventType
   headline: string
   observedAt: string            // ISO, original timestamp
   evidence: {
-    source: 'coingecko' | 'superteam' | 'solana_jobs' | 'npm'
+    source: 'coingecko' | 'superteam' | 'npm'
+    listingType?: 'bounty' | 'project'   // opportunity: label it 'Opportunity', this is a small tag
     amountUsd?: number
     pctOfPool?: number
     pctMove?: number
     sparkline?: number[]
     txSignature?: string
     url?: string
-    deadline?: string            // bounties
+    deadline?: string            // opportunities
     reward?: { amount: number; token: string; usd?: number }
     skills?: string[]
     eligibility?: string         // 'not specified' when open
-    company?: string
-    workMode?: string
     declaredRange?: string       // sdk_major, e.g. '^2.1.0'
     latestMajor?: string         // sdk_major, e.g. '3.x'
   }
