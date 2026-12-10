@@ -25,6 +25,9 @@ export function useNotificationDeepLink() {
     if (isValidEventId(eventId)) {
       router.push({ params: { id: eventId }, pathname: '/event/[id]' })
     }
-    void Notifications.clearLastNotificationResponseAsync()
+    // Cleanup only: navigation already happened. A failure here is logged, not shown.
+    Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
+      console.warn('Could not clear the last notification response', error),
+    )
   }, [response, router])
 }

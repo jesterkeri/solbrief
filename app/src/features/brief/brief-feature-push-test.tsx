@@ -24,8 +24,11 @@ export function BriefFeaturePushTest() {
           isDisabled={busy}
           onPress={async () => {
             setBusy(true)
-            setRegistration(await registerForPushNotifications())
-            setBusy(false)
+            try {
+              setRegistration(await registerForPushNotifications())
+            } finally {
+              setBusy(false)
+            }
           }}
           variant="outline"
         >
@@ -36,7 +39,14 @@ export function BriefFeaturePushTest() {
             <Text selectable className="font-mono text-sm text-neutral-700 dark:text-neutral-300">
               {registration.token}
             </Text>
-            <Button onPress={() => void Clipboard.setStringAsync(registration.token)} variant="secondary">
+            <Button
+              onPress={() =>
+                Clipboard.setStringAsync(registration.token).catch((error: unknown) =>
+                  setRegistration({ message: `Could not copy the token: ${String(error)}`, status: 'error' }),
+                )
+              }
+              variant="secondary"
+            >
               Copy token
             </Button>
           </>

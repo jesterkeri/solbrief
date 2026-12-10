@@ -23,30 +23,30 @@ export async function registerForPushNotifications(): Promise<PushRegistration> 
     return { message: 'Push notifications need a physical Android device.', status: 'error' }
   }
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(BRIEF_CHANNEL_ID, {
-      importance: AndroidImportance.HIGH,
-      name: 'Your brief',
-    })
-  }
-
-  const current = await Notifications.getPermissionsAsync()
-  const permission = current.granted ? current : await Notifications.requestPermissionsAsync()
-  if (!permission.granted) {
-    return { message: 'Notifications are turned off for Sol Brief in Android settings.', status: 'error' }
-  }
-
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined
-  if (!projectId) {
-    return { message: 'This build has no EAS project id, so it cannot get a push token.', status: 'error' }
-  }
-
   try {
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(BRIEF_CHANNEL_ID, {
+        importance: AndroidImportance.HIGH,
+        name: 'Your brief',
+      })
+    }
+
+    const current = await Notifications.getPermissionsAsync()
+    const permission = current.granted ? current : await Notifications.requestPermissionsAsync()
+    if (!permission.granted) {
+      return { message: 'Notifications are turned off for Sol Brief in Android settings.', status: 'error' }
+    }
+
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined
+    if (!projectId) {
+      return { message: 'This build has no EAS project id, so it cannot get a push token.', status: 'error' }
+    }
+
     const { data } = await Notifications.getExpoPushTokenAsync({ projectId })
     return { status: 'granted', token: data }
   } catch (error) {
     return {
-      message: `Could not get a push token: ${error instanceof Error ? error.message : String(error)}`,
+      message: `Could not set up notifications: ${error instanceof Error ? error.message : String(error)}`,
       status: 'error',
     }
   }

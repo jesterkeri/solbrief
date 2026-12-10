@@ -5,6 +5,7 @@ import { Card } from 'heroui-native/card'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
+import { assertDevnetGenesis } from '@/features/brief/devnet'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import {
   buildMaintainerMemo,
@@ -53,6 +54,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
     }
     setSign({ kind: 'signing', status })
     try {
+      assertDevnetGenesis(await client.rpc.getGenesisHash().send())
       const signature = await executeWalletSignAndSendTransaction({
         account: wallet.account,
         client,
