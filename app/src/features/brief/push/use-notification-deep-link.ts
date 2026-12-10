@@ -21,14 +21,24 @@ export function useNotificationDeepLink() {
       return
     }
     const handle = (response: Notifications.NotificationResponse) => {
-      const id = response.notification.request.identifier
-      if (handled.current.has(id)) {
+      const { eventId, source } = eventIdFromResponse(response)
+      // The identifier alone is not unique per tap: Android uses a push's `tag`, or a message id that
+      // can be null. Its time plus the event id tells two taps apart; the same tap seen twice (the
+      // launch replay and the listener) still matches.
+      const key = JSON.stringify([response.notification.request.identifier, response.notification.date, eventId])
+      if (handled.current.has(key)) {
         return
       }
-      handled.current.add(id)
-      const { eventId, source } = eventIdFromResponse(response)
+      handled.current.add(key)
+      const shown = String(eventId ?? 'none')
       const record = (result: string) =>
-        setLastTap({ ...describeResponse(response), at: new Date().toISOString(), eventId: String(eventId ?? 'none'), result, source })
+        setLastTap({
+          ...describeResponse(response),
+          at: new Date().toISOString(),
+          eventId: shown.length > 80 ? `${shown.slice(0, 80)}... (${shown.length} chars)` : shown,
+          result,
+          source,
+        })
       if (!isValidEventId(eventId)) {
         record('invalid event id')
         Alert.alert('Event not found', 'This notification does not point to a valid event.')
