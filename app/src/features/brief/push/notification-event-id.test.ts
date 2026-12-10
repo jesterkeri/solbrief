@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { eventIdFromResponse } from './notification-event-id.ts'
+
+const tap = (content: unknown, remoteData?: Record<string, unknown>) => ({
+  actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+  notification: { request: { content: { data: content }, identifier: 'r1', trigger: remoteData ? { remoteMessage: { data: remoteData } } : null } },
+})
+
+test('reads eventId from content.data first', () => {
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: 'push_test_1' })), { eventId: 'push_test_1', source: 'content.data' })
+})
+
+test('falls back to the Firebase message data when Android displayed it', () => {
+  assert.deepEqual(eventIdFromResponse(tap({}, { eventId: 'push_test_cold' })), { eventId: 'push_test_cold', source: 'remoteMessage.data' })
+  assert.deepEqual(eventIdFromResponse(tap(null, { body: JSON.stringify({ eventId: 'op_1' }) })), { eventId: 'op_1', source: 'remoteMessage.data.body' })
+})
+
+test('reports none when no eventId exists anywhere, without throwing on junk', () => {
+  assert.deepEqual(eventIdFromResponse(tap(null, { body: '{not json' })), { eventId: undefined, source: 'none' })
+  assert.deepEqual(eventIdFromResponse({}), { eventId: undefined, source: 'none' })
+})

@@ -1,40 +1,57 @@
 import * as Notifications from 'expo-notifications'
-import { useRouter } from 'expo-router'
+import { useRootNavigationState, useRouter } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
+import { setLastTap } from '@/features/brief/push/last-tap'
+import { describeResponse, eventIdFromResponse } from '@/features/brief/push/notification-event-id'
 
 // A tapped notification carries { eventId } in its data. Open that exact event card.
-// Covers both a cold start (the tap launched the app) and a tap while the app is running.
+// Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
+// until cleared) plus taps while it runs (addNotificationResponseReceivedListener). Both start only
+// once the root navigator is ready, so a cold-start tap is not navigated into the void.
 export function useNotificationDeepLink() {
   const router = useRouter()
-  const response = Notifications.useLastNotificationResponse()
-  const handled = useRef<string | null>(null)
+  const ready = !!useRootNavigationState()?.key
+  const handled = useRef(new Set<string>())
 
   useEffect(() => {
-    if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+    if (!ready) {
       return
     }
-    const requestId = response.notification.request.identifier
-    if (handled.current === requestId) {
-      return
-    }
-    handled.current = requestId
-
-    const eventId = response.notification.request.content.data?.eventId
-    if (!isValidEventId(eventId)) {
-      Alert.alert('Event not found', 'This notification does not point to a valid event.')
-    } else {
-      try {
-        router.push({ params: { id: eventId }, pathname: '/event/[id]' })
-      } catch (error) {
-        Alert.alert('Could not open the event', error instanceof Error ? error.message : String(error))
+    const handle = (response: Notifications.NotificationResponse) => {
+      const id = response.notification.request.identifier
+      if (handled.current.has(id)) {
+        return
       }
+      handled.current.add(id)
+      const { eventId, source } = eventIdFromResponse(response)
+      const record = (result: string) =>
+        setLastTap({ ...describeResponse(response), at: new Date().toISOString(), eventId: String(eventId ?? 'none'), result, source })
+      if (!isValidEventId(eventId)) {
+        record('invalid event id')
+        Alert.alert('Event not found', 'This notification does not point to a valid event.')
+      } else {
+        try {
+          router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
+          record('opened event card')
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          record(`navigation failed: ${message}`)
+          Alert.alert('Could not open the event', message)
+        }
+      }
+      // Cleanup only: navigation already happened. A failure here is logged, not shown.
+      Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
+        console.warn('Could not clear the last notification response', error),
+      )
     }
-    // Cleanup only: navigation already happened. A failure here is logged, not shown.
-    Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
-      console.warn('Could not clear the last notification response', error),
-    )
-  }, [response, router])
+    const last = Notifications.getLastNotificationResponse()
+    if (last) {
+      handle(last)
+    }
+    const sub = Notifications.addNotificationResponseReceivedListener(handle)
+    return () => sub.remove()
+  }, [ready, router])
 }
