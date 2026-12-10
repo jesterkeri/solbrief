@@ -40,5 +40,8 @@ export async function collectPrices(env: Env): Promise<number> {
     include_24hr_change: "true",
     include_last_updated_at: "true",
   });
-  return insertEvents(env, await parsePriceMoves(json, new Date()));
+  const events = await parsePriceMoves(json, new Date());
+  // Upstream answered but held no usable price for any tracked token: a failure, not "0 new events".
+  if (events.length === 0) throw new Error("no usable price data for any tracked token");
+  return insertEvents(env, events);
 }

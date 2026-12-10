@@ -39,7 +39,11 @@ export async function collectLiquidity(env: Env): Promise<number> {
   for (const t of STARTER_TOKENS) {
     try {
       const json = await cgGet(env, `/onchain/networks/${NETWORK}/pools/${t.pool}/liquidity_events`, { kind: "remove", per_page: "50" });
-      inserted += await insertEvents(env, await parseLiquidity(json, t));
+      const events = await parseLiquidity(json, t);
+      const rows = (json as { data?: unknown[] })?.data?.length ?? 0;
+      // We ask for kind=remove, so rows that all fail parsing mean the response shape changed.
+      if (rows > 0 && events.length === 0) throw new Error("no usable liquidity rows");
+      inserted += await insertEvents(env, events);
     } catch (e) {
       if ((e as Error).message?.includes("COINGECKO_API_KEY")) throw e;
       failures++;

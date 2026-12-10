@@ -70,7 +70,8 @@ describe("superteam (real recorded responses)", () => {
     expect(e.evidence.rewardAmount).toBe(13000);
     expect(e.requirements?.skills).toContain("Video Editing");
     expect(e.requirements?.region).toEqual(["Global"]);
-    expect(e.requirements?.eligibility).toBe("not specified");
+    // The real listing has no requirements text but asks applicants one question.
+    expect(e.requirements?.eligibility).toBe("Applicants must answer: Add your Raenest Tag (@)");
   });
   it("marks region not specified when absent", async () => {
     const d = fx("superteam_detail.json"); d.region = null;

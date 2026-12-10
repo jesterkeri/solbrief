@@ -6,8 +6,10 @@ import { isoOrUndefined } from "../values";
 
 // earn.superteam.fun/api/listings answers 308 -> superteam.fun/api/listings (checked 2026-12-10), so use the canonical host.
 const BASE = "https://superteam.fun/api/listings";
-// Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run is about 10
-// (list, chunked id and skip lookups, 3 batches, collector_runs), so up to 35 detail fetches fit.
+// Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list,
+// two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
+// keeping a margin of 4, capped at 35.
+const SUBREQUEST_BUDGET = 50;
 const MAX_DETAILS_PER_RUN = 35;
 // D1 allows 100 bound parameters per query; chunk IN lists well under that.
 const IN_CHUNK = 90;
@@ -18,7 +20,7 @@ type ListItem = { slug: string; type: string; status: string; deadline?: string 
 
 export function parseList(json: unknown): ListItem[] {
   if (!Array.isArray(json)) throw new Error("unexpected superteam list");
-  return json.filter((x): x is ListItem => !!x && typeof x.slug === "string" && /^[a-z0-9-]{1,200}$/.test(x.slug) && x.status === "OPEN");
+  return json.filter((x): x is ListItem => !!x && typeof x.slug === "string" && SLUG_RE.test(x.slug) && x.status === "OPEN");
 }
 
 function skillsOf(skills: unknown): string[] {
@@ -30,15 +32,32 @@ function skillsOf(skills: unknown): string[] {
   return [...set];
 }
 
-export async function toEvent(detail: Record<string, unknown>): Promise<Event> {
-  const slug = String(detail.slug);
+const SLUG_RE = /^[a-z0-9-]{1,200}$/;
+
+// What the listing states about who may apply or what applicants must provide. Superteam's
+// `requirements` is free text; its `eligibility` array holds the questions applicants must answer.
+// "not specified" only when the listing states neither.
+function eligibilityOf(detail: Record<string, unknown>): string {
+  if (typeof detail.requirements === "string" && detail.requirements.trim()) return detail.requirements.trim().slice(0, 1000);
+  const qs = Array.isArray(detail.eligibility)
+    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim() ? [q.question.trim().slice(0, 200)] : [])).slice(0, 10)
+    : [];
+  return qs.length ? `Applicants must answer: ${qs.join("; ")}` : "not specified";
+}
+
+// `listSlug` is the slug from the listings index (validated in parseList). Identity and URL come
+// from it, never from the detail body, so a detail response cannot redirect or merge events.
+export async function toEvent(detail: Record<string, unknown>, listSlug?: string): Promise<Event> {
+  const slug = listSlug ?? detail.slug;
+  if (typeof slug !== "string" || !SLUG_RE.test(slug)) throw new Error("listing has no valid slug");
   const region = typeof detail.region === "string" && detail.region.trim() ? detail.region.trim() : "not specified";
-  const req = typeof detail.requirements === "string" && detail.requirements.trim() ? detail.requirements.trim().slice(0, 1000) : "not specified";
-  const published = typeof detail.publishedAt === "string" ? new Date(detail.publishedAt) : null;
+  const req = eligibilityOf(detail);
+  const published = isoOrUndefined(detail.publishedAt);
   const e: Event = {
     id: await eventId("bt", slug),
     type: "bounty",
-    observedAt: (published && !Number.isNaN(published.getTime()) ? published : new Date()).toISOString(),
+    // Original publish time when the listing gives a real one; otherwise when we first saw it.
+    observedAt: published ?? new Date().toISOString(),
     subject: { listingSlug: slug },
     evidence: {
       source: "superteam",
@@ -49,7 +68,7 @@ export async function toEvent(detail: Record<string, unknown>): Promise<Event> {
     },
     requirements: { skills: skillsOf(detail.skills), region: [region], eligibility: req },
   };
-  const deadline = isoOrUndefined(detail.deadline);
+  const deadline = isoOrUndefined(detail.deadline, "deadline");
   if (deadline) e.deadline = deadline;
   return e;
 }
@@ -81,20 +100,22 @@ export async function collectSuperteam(env: Env): Promise<number> {
   // whose deadline is not a real date is left as it is, and never aborts the run.
   const upd = env.DB.prepare(`UPDATE events SET deadline = ?1 WHERE id = ?2 AND type = 'bounty'`);
   const updates = list.flatMap((l, i) => {
-    const d = known.has(ids[i]!) ? isoOrUndefined(l.deadline) : undefined;
+    const d = known.has(ids[i]!) ? isoOrUndefined(l.deadline, "deadline") : undefined;
     return d ? [upd.bind(d, ids[i])] : [];
   });
   if (updates.length) await env.DB.batch(updates);
 
   const events: Event[] = [];
   const skips: { slug: string; reason: keyof typeof SKIP_HOURS }[] = [];
-  const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, MAX_DETAILS_PER_RUN);
+  const lookups = 2 * Math.ceil(list.length / IN_CHUNK);
+  const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (1 + lookups + 3 + 1)));
+  const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
   for (const l of fresh) {
     try {
       const d = await boundedJson(`${BASE}/details/${l.slug}`, OPTS);
       if (!d || typeof d !== "object") skips.push({ slug: l.slug, reason: "failed" });
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
-      else events.push(await toEvent(d as Record<string, unknown>));
+      else events.push(await toEvent(d as Record<string, unknown>, l.slug));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });
       console.error(`[collector:superteam] detail failed: ${(e as Error).message}`);

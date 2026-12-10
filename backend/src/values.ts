@@ -2,13 +2,17 @@
 // inventing a value (0, now, "") when the upstream field is missing or malformed.
 
 // ISO string for a date-like upstream value, or undefined if it is missing or not a real date.
-export function isoOrUndefined(value: unknown): string | undefined {
-  if (typeof value !== "string" && typeof value !== "number") return undefined;
-  if (typeof value === "string" && value.trim() === "") return undefined;
-  const d = new Date(value);
+// Strings must start with an ISO date (YYYY-MM-DD); numbers are unix milliseconds.
+// `observed` timestamps (when something happened) may not be in the future (5 min clock skew);
+// `deadline` timestamps may be up to 2 years ahead. Nothing before 2000 is accepted.
+export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "observed"): string | undefined {
+  if (typeof value === "string") {
+    if (!/^\d{4}-\d{2}-\d{2}/.test(value.trim())) return undefined;
+  } else if (typeof value !== "number") return undefined;
+  const d = new Date(typeof value === "string" ? value.trim() : value);
   const t = d.getTime();
-  // toISOString throws outside +-8.64e15 ms; also reject anything before 2000 or 10+ years ahead.
-  if (!Number.isFinite(t) || t < Date.UTC(2000, 0, 1) || t > Date.now() + 10 * 365 * 86400_000) return undefined;
+  const max = Date.now() + (kind === "observed" ? 5 * 60_000 : 2 * 365 * 86400_000);
+  if (!Number.isFinite(t) || t < Date.UTC(2000, 0, 1) || t > max) return undefined;
   return d.toISOString();
 }
 

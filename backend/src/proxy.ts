@@ -74,18 +74,40 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   if (hit?.body === FAILURE_MARKER) return err(502, "upstream unavailable");
   if (hit) return json(hit.body, 200, { "x-cache": "HIT", "cache-control": `public, max-age=${built.ttl}` });
 
+  // Identical concurrent requests in this isolate share one upstream call.
+  const pending = inFlight.get(key);
+  if (pending) {
+    const body = await pending;
+    return body === null ? err(502, "upstream unavailable") : json(body, 200, { "x-cache": "SHARED", "cache-control": `public, max-age=${built.ttl}` });
+  }
+  const call = fetchAndCache(env, route, built, key, now, fetchImpl);
+  inFlight.set(key, call);
+  let body: string | null;
+  try { body = await call; } finally { inFlight.delete(key); }
+  return body === null ? err(502, "upstream unavailable") : json(body, 200, { "x-cache": "MISS", "cache-control": `public, max-age=${built.ttl}` });
+}
+
+const inFlight = new Map<string, Promise<string | null>>();
+
+// Returns the response body, or null when upstream failed (the failure is cached briefly).
+async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<string | null> {
+  let body: string;
   try {
-    const data = await cgGet(env, built.path, built.params, fetchImpl);
-    const body = JSON.stringify(data);
-    await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
-      .bind(key, body, now + built.ttl).run();
-    return json(body, 200, { "x-cache": "MISS", "cache-control": `public, max-age=${built.ttl}` });
+    body = JSON.stringify(await cgGet(env, built.path, built.params, fetchImpl));
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {
       await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
         .bind(key, FAILURE_MARKER, now + FAILURE_TTL).run();
     } catch { /* the failure is already being reported */ }
-    return err(502, "upstream unavailable");
+    return null;
   }
+  try {
+    await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
+      .bind(key, body, now + built.ttl).run();
+  } catch (e) {
+    // Upstream answered; a cache write failure must not turn that into an error for the client.
+    console.error(`[proxy:${route}] cache write failed: ${(e as Error)?.name}`);
+  }
+  return body;
 }
