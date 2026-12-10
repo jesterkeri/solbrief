@@ -84,50 +84,60 @@ export function normalizeUrl(raw: string): URL | undefined {
   // A trailing dot ("x.com.") is the same host to DNS, so it is refused rather than compared.
   if (host.endsWith(".") || !host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host.includes("[")) return undefined;
   if (INTERNAL_SUFFIXES.some((x) => host === x || host.endsWith("." + x))) return undefined;
+  if (u.pathname.length + u.search.length > 1024) return undefined;
   if (BLOCKED_HOSTS.some((b) => host === b || host.endsWith("." + b))) return undefined;
   u.hash = "";
   return u;
 }
 
-// robots.txt (RFC 9309) for User-agent * (or ours): rules may use * (any run of characters) and a
-// final $ (end of path). The longest matching rule wins; Allow wins ties. Matching is a linear-time
-// wildcard walk, never a regex built from the file.
+// robots.txt (RFC 9309). Only the group(s) naming our product token apply; if none does, the "*"
+// group(s) apply (2.2.1). Rules may use * and a final $. Longest match wins; Allow wins ties.
+// Work is capped (a hostile file must not burn the 10 ms CPU budget): over the cap means "not allowed".
+const MAX_ROBOTS_RULES = 200;
+const MAX_ROBOTS_STEPS = 200_000;
 export function robotsAllows(robots: string, path: string): boolean {
-  let groupAgents: string[] = [], inRules = false;
-  const rules: { allow: boolean; pattern: string }[] = [];
-  let applies = false;
+  type Group = { agents: string[]; rules: { allow: boolean; pattern: string }[] };
+  const groups: Group[] = [];
+  let cur: Group | undefined, inRules = false;
   for (const raw of robots.slice(0, 64 * 1024).split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
     const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
     if (!m) continue;
     const key = m[1]!.toLowerCase(), val = m[2]!.trim();
     if (key === "user-agent") {
-      if (inRules) { groupAgents = []; inRules = false; }
-      groupAgents.push(val.toLowerCase());
-      applies = groupAgents.some((a) => a === "*" || a === UA.toLowerCase());
-    } else if (key === "allow" || key === "disallow") {
+      if (!cur || inRules) { cur = { agents: [], rules: [] }; groups.push(cur); inRules = false; }
+      cur.agents.push(val.toLowerCase());
+    } else if ((key === "allow" || key === "disallow") && cur) {
       inRules = true;
-      if (applies && val && val.length <= 512) rules.push({ allow: key === "allow", pattern: val });
+      if (val && val.length <= 256) cur.rules.push({ allow: key === "allow", pattern: val });
     }
   }
+  const ours = groups.filter((g) => g.agents.includes(UA.toLowerCase()));
+  const chosen = ours.length ? ours : groups.filter((g) => g.agents.includes("*"));
+  const rules = chosen.flatMap((g) => g.rules);
+  if (rules.length > MAX_ROBOTS_RULES) return false;
+  const budget = { steps: MAX_ROBOTS_STEPS };
   let best: { allow: boolean; pattern: string } | undefined;
   for (const r of rules) {
-    if (!robotsMatch(r.pattern, path)) continue;
+    const hit = robotsMatch(r.pattern, path, budget);
+    if (budget.steps < 0) return false;
+    if (!hit) continue;
     if (!best || r.pattern.length > best.pattern.length || (r.pattern.length === best.pattern.length && r.allow)) best = r;
   }
   return best ? best.allow : true;
 }
 
 // Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
-export function robotsMatch(pattern: string, path: string): boolean {
+// Greedy wildcard walk with one backtrack point; every step is charged to the shared budget.
+export function robotsMatch(pattern: string, path: string, budget: { steps: number } = { steps: MAX_ROBOTS_STEPS }): boolean {
   const anchored = pattern.endsWith("$");
   const pat = anchored ? pattern.slice(0, -1) : pattern;
-  // Classic greedy wildcard walk with one backtrack point: O(len(pat) * len(path)) worst case.
   let p = 0, s = 0, star = -1, mark = 0;
   while (s < path.length) {
+    if (--budget.steps < 0) return false;
     if (p < pat.length && pat[p] !== "*" && pat[p] === path[s]) { p++; s++; }
     else if (p < pat.length && pat[p] === "*") { star = p++; mark = s; }
-    else if (p >= pat.length && !anchored) return true; // prefix match: the rest of the path is free
+    else if (p >= pat.length && !anchored) return true;
     else if (star >= 0) { p = star + 1; s = ++mark; }
     else return false;
   }
@@ -136,7 +146,20 @@ export function robotsMatch(pattern: string, path: string): boolean {
 }
 
 // Visible text of a page, lowercased, in one linear pass (a hostile page must not burn the 10 ms CPU
-// budget): script/style/noscript bodies dropped, tags dropped, a few entities decoded, whitespace collapsed.
+// budget). Comments are skipped whole; a tag ends at the first ">" outside a quoted attribute value;
+// script/style/noscript bodies are dropped; a few entities decoded; whitespace collapsed.
+// Anything unterminated (comment, tag, quote) ends the visible text there.
+export function tagEnd(lower: string, lt: number): number {
+  let q = "";
+  for (let k = lt + 1; k < lower.length; k++) {
+    const ch = lower[k]!;
+    if (q) { if (ch === q) q = ""; }
+    else if (ch === '"' || ch === "'") q = ch;
+    else if (ch === ">") return k;
+  }
+  return -1;
+}
+
 export function pageText(html: string): string {
   const lower = html.toLowerCase();
   let out = "", i = 0;
@@ -144,16 +167,22 @@ export function pageText(html: string): string {
     const lt = lower.indexOf("<", i);
     if (lt < 0) { out += lower.slice(i); break; }
     out += lower.slice(i, lt) + " ";
+    if (lower.startsWith("<!--", lt)) {
+      const end = lower.indexOf("-->", lt + 4);
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
+    const gt = tagEnd(lower, lt);
+    if (gt < 0) break;
     const name = /^<(script|style|noscript)\b/.exec(lower.slice(lt, lt + 10))?.[1];
     if (name) {
-      const close = lower.indexOf("</" + name, lt);
+      const close = lower.indexOf("</" + name, gt);
       if (close < 0) break; // unclosed: the rest is not visible text
-      const gt = lower.indexOf(">", close);
-      if (gt < 0) break;
-      i = gt + 1;
+      const cgt = lower.indexOf(">", close);
+      if (cgt < 0) break;
+      i = cgt + 1;
     } else {
-      const gt = lower.indexOf(">", lt);
-      if (gt < 0) break;
       i = gt + 1;
     }
   }
@@ -178,21 +207,21 @@ export function pageTitle(html: string): string | undefined {
 
 const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
-// The quote must name the claimed deadline: its day of month (±1 day for time zones) and its month
-// (name, 3-letter abbreviation, or an ISO date).
+// The quote must state the claimed deadline as one date: day and month together ("December 20",
+// "Dec. 20th", "20 December", "20th of Dec") or an ISO date, ±1 day for time zones. A quote that states
+// any year must state the deadline's year.
 export function quoteNamesDate(quote: string, deadlineIso: string): boolean {
   const q = norm(quote);
   const base = new Date(deadlineIso).getTime();
   return [-1, 0, 1].some((off) => {
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
-    const iso = d.toISOString().slice(0, 10);
-    // A quote that states any year must state this one ("December 20, 2024" never names 2026-12-20).
     const years = q.match(/(?<![0-9])(19|20)[0-9]{2}(?![0-9])/g);
     if (years && !years.includes(String(d.getUTCFullYear()))) return false;
-    if (q.includes(iso)) return true;
-    const hasDay = new RegExp(`(^|[^0-9])0?${day}(st|nd|rd|th)?([^0-9]|$)`).test(q);
-    return hasDay && (q.includes(month) || new RegExp(`(^|[^a-z])${month.slice(0, 3)}([^a-z]|$)`).test(q));
+    if (q.includes(d.toISOString().slice(0, 10))) return true;
+    const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
+    const dd = `0?${day}(?:st|nd|rd|th)?`;
+    return new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])`).test(q) || new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])`).test(q);
   });
 }
 
@@ -225,6 +254,9 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // The title shown is the page's own <title>, never the model's wording.
   const title = pageTitle(html);
   if (!title) return undefined;
+  // The label must be the page's own word; a prize is kept only if the page states it verbatim.
+  if (c.kind === "hackathon" ? !text.includes("hackathon") : !/bount(y|ies)/.test(text)) return undefined;
+  const prize = c.prize && text.includes(norm(c.prize)) ? c.prize : undefined;
 
   return {
     id: await eventId("op", "web", u.toString()),
@@ -232,7 +264,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     observedAt: now.toISOString(), // when we found it; the page's own publish time is not known
     subject: {},
     evidence: { source: "web", url: u.toString(), listingType: c.kind, title, deadlineQuote: quote, foundBy: MODEL,
-      ...(c.prize ? { prizeText: c.prize } : {}) },
+      ...(prize ? { prizeText: prize } : {}) },
     deadline,
   };
 }

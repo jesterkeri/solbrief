@@ -20,7 +20,7 @@ export type Event = {
     sponsorVerified?: boolean;
     superteamChapter?: boolean; // superteam: posted by a verified Superteam chapter itself
     deadlineQuote?: string;  // web: the sentence on the source page that states the deadline (verified present)
-    prizeText?: string;      // web: prize as the agent reported it (not verified)
+    prizeText?: string;      // web: prize, kept only when the page states it verbatim
     foundBy?: string;        // web: the model that found it
     txSignature?: string;
     amountUsd?: number;

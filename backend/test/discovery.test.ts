@@ -41,7 +41,7 @@ describe("discovery: nothing the agent says is trusted", () => {
     });
   }
   it("stores only a page that says Solana and contains the quote", async () => {
-    stubWeb({ "https://hack.example.org/solana": { status: 200, body: page("<p>Solana builders: Submissions&nbsp;close  December 20, 2026.</p>") } });
+    stubWeb({ "https://hack.example.org/solana": { status: 200, body: page("<p>Solana builders hackathon: Submissions&nbsp;close  December 20, 2026.</p>") } });
     const e = await verify(cand, NOW, new Map());
     expect(e?.evidence.source).toBe("web");
     expect(e?.evidence.title).toBe("Real Page Title & Co"); // the page's own title, not the model's
@@ -59,6 +59,16 @@ describe("discovery: nothing the agent says is trusted", () => {
     expect(await verify({ ...cand, deadline: "2026-12-01T00:00:00Z", deadlineQuote: "Submissions close December 1, 2026" }, NOW, new Map())).toBeUndefined();
     stubWeb({ "https://hack.example.org/solana": { status: 500, body: "Solana Submissions close December 20, 2026" } });
     expect(await verify(cand, NOW, new Map())).toBeUndefined();
+  });
+  it("the label must be the page's own word, and a prize is kept only if the page states it", async () => {
+    const body = page("<p>Solana hackathon. Prize pool: $50,000 USDC. Submissions close December 20, 2026</p>");
+    stubWeb({ "https://hack.example.org/solana": { status: 200, body } });
+    expect(await verify({ ...cand, kind: "bounty" }, NOW, new Map())).toBeUndefined();
+    const kept = await verify({ ...cand, prize: "$50,000 USDC" }, NOW, new Map());
+    expect(kept?.evidence.prizeText).toBe("$50,000 USDC");
+    const dropped = await verify({ ...cand, prize: "$1,000,000" }, NOW, new Map());
+    expect(dropped).toBeDefined();
+    expect(dropped?.evidence.prizeText).toBeUndefined();
   });
   it("a page without its own <title> is not stored (the model's title is never shown)", async () => {
     stubWeb({ "https://hack.example.org/solana": { status: 200, body: "<p>Solana. Submissions close December 20, 2026</p>" } });
@@ -88,7 +98,7 @@ describe("discovery: nothing the agent says is trusted", () => {
         expect(String((init?.headers as Record<string, string>).authorization)).toBe(`Bearer ${KEY}`);
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ items: [cand] }) } }] }));
       }
-      if (u === "https://hack.example.org/solana") return new Response(page("Solana. Submissions close December 20, 2026"));
+      if (u === "https://hack.example.org/solana") return new Response(page("Solana hackathon. Submissions close December 20, 2026"));
       return new Response("", { status: 404 });
     });
     const stored: unknown[][] = [];

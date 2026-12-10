@@ -53,8 +53,8 @@ hackathons and bounties from anywhere on the web. Nothing it says is trusted. An
 itself fetches the page (robots.txt permitting; superteam.fun, devpost.com, x.com, twitter.com and jobs.solana.com
 are never fetched), finds "Solana" on it, finds the quoted deadline sentence on it, and the quote names the claimed
 date (and its year, if the quote states one); robots.txt `*` and `$` rules are honoured; hosts with a trailing
-dot or an internal-only name are refused; the title shown is the page's own `<title>`. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. `evidence.prizeText` is
-the agent's report and is not verified. Without `OPENROUTER_API_KEY` the run is recorded as failed ("missing
+dot or an internal-only name are refused; the title shown is the page's own `<title>`. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. The label (hackathon or
+bounty) must be the page's own word, and `evidence.prizeText` is kept only if the page states it verbatim. Without `OPENROUTER_API_KEY` the run is recorded as failed ("missing
 OPENROUTER_API_KEY") and nothing is fetched.
 
 Superteam opportunities carry `evidence.sponsor`, `evidence.sponsorVerified`, and `evidence.superteamChapter: true`
