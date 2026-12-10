@@ -1,0 +1,2 @@
+URL: https://earn.superteam.fun/api/listings
+Fetched: 2026-12-10 (real response, unmodified)

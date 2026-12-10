@@ -1,0 +1,1 @@
+DOCS EXAMPLE, NOT LIVE. Copied from the OpenAPI example at https://docs.coingecko.com/reference/pool-liquidity-events-contract-address.md (fetched 2026-12-10).

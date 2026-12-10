@@ -1,0 +1,85 @@
+import { collectLiquidity } from "./collectors/liquidity";
+import { collectNpm } from "./collectors/npm";
+import { collectPrices } from "./collectors/prices";
+import { collectSuperteam } from "./collectors/superteam";
+import { EVENT_TYPES } from "./config";
+import { handleProxy } from "./proxy";
+import { runCollector } from "./runner";
+import { rowToEvent } from "./store";
+import type { Env } from "./types";
+
+const J = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
+
+const MAX_LIMIT = 100, DEFAULT_LIMIT = 50;
+
+export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: string; limit: number } | null {
+  for (const k of q.keys()) if (!["since", "type", "limit"].includes(k)) return null;
+  const out: { since?: string; type?: string; limit: number } = { limit: DEFAULT_LIMIT };
+  const since = q.get("since");
+  if (since !== null) {
+    if (since.length > 40 || !/^\d{4}-\d{2}-\d{2}/.test(since)) return null;
+    const d = new Date(since);
+    if (Number.isNaN(d.getTime())) return null;
+    out.since = d.toISOString();
+  }
+  const type = q.get("type");
+  if (type !== null) {
+    if (!(EVENT_TYPES as readonly string[]).includes(type)) return null;
+    out.type = type;
+  }
+  const limit = q.get("limit");
+  if (limit !== null) {
+    if (!/^\d{1,3}$/.test(limit)) return null;
+    const n = Number(limit);
+    if (n < 1 || n > MAX_LIMIT) return null;
+    out.limit = n;
+  }
+  return out;
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
+    const url = new URL(req.url);
+    try {
+      if (url.pathname === "/health") {
+        await env.DB.prepare("SELECT 1").first();
+        return J({ ok: true, time: new Date().toISOString(), coingeckoKeyConfigured: !!env.COINGECKO_API_KEY });
+      }
+      if (url.pathname === "/events") {
+        const p = parseEventsQuery(url.searchParams);
+        if (!p) return J({ error: "bad request" }, 400);
+        const where: string[] = [], args: unknown[] = [];
+        if (p.since) { where.push("observed_at >= ?"); args.push(p.since); }
+        if (p.type) { where.push("type = ?"); args.push(p.type); }
+        const sql = `SELECT * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY observed_at DESC, id LIMIT ?`;
+        const rows = await env.DB.prepare(sql).bind(...args, p.limit).all();
+        return J({ events: rows.results.map(rowToEvent), count: rows.results.length }, 200, { "cache-control": "public, max-age=30" });
+      }
+      const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
+      if (m) return handleProxy(env, m[1]!, url);
+      return J({ error: "not found" }, 404);
+    } catch (e) {
+      console.error("[fetch] failed:", (e as Error)?.name);
+      return J({ error: "internal error" }, 500);
+    }
+  },
+
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // One cron expression per collector group: each invocation gets its own subrequest budget.
+    switch (controller.cron) {
+      case "*/15 * * * *":
+        ctx.waitUntil(Promise.all([runCollector(env, "prices", () => collectPrices(env)), runCollector(env, "liquidity", () => collectLiquidity(env))]));
+        break;
+      case "7 * * * *":
+        ctx.waitUntil(runCollector(env, "superteam", () => collectSuperteam(env)));
+        break;
+      case "23 */6 * * *":
+        ctx.waitUntil(runCollector(env, "npm", () => collectNpm(env)));
+        break;
+      default:
+        console.error("[scheduled] unknown cron");
+    }
+  },
+} satisfies ExportedHandler<Env>;
