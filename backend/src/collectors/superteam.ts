@@ -11,6 +11,10 @@ const BASE = "https://superteam.fun/api/listings";
 // (its only pagination: no skip or cursor). No `type` means bounty + project. robots.txt allows /api/.
 const LIVE = `${BASE}/live`;
 const LIVE_TAKE = 50;
+// Open hackathon tracks: GET /api/hackathon?status=open&name=All (SuperteamDAO/earn
+// src/app/api/hackathon/route.ts + features/hackathon/utils/query-builder.ts): published listings of
+// type "hackathon" whose deadline is in the future or unset. Same item shape as /live. No paging.
+const HACKATHONS = "https://superteam.fun/api/hackathon?status=open&name=All";
 const MAX_LIST_PAGES = 3;
 // Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
 // two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
@@ -67,14 +71,14 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
   const published = isoOrUndefined(detail.publishedAt);
   const e: Event = {
     id: await eventId("op", slug),
-    type: "opportunity", // Superteam bounties and projects; evidence.listingType says which
+    type: "opportunity", // Superteam bounties, projects and hackathon tracks; evidence.listingType says which
     // Original publish time when the listing gives a real one; otherwise when we first saw it.
     observedAt: published ?? new Date().toISOString(),
     subject: { listingSlug: slug },
     evidence: {
       source: "superteam",
       url: `https://superteam.fun/earn/listing/${slug}`,
-      ...(detail.type === "bounty" || detail.type === "project" ? { listingType: detail.type } : {}),
+      ...(detail.type === "bounty" || detail.type === "project" || detail.type === "hackathon" ? { listingType: detail.type } : {}),
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),
       ...(typeof detail.rewardAmount === "number" && numberOrUndefined(detail.rewardAmount) !== undefined ? { rewardAmount: detail.rewardAmount } : {}),
     },
@@ -108,6 +112,10 @@ export async function collectSuperteam(env: Env): Promise<number> {
     for (const x of fresh) if (typeof x?.id === "string") seenIds.push(x.id);
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
+  const hackathons = await boundedJson(HACKATHONS, OPTS);
+  pages++;
+  if (!Array.isArray(hackathons)) throw new Error("unexpected superteam hackathon list");
+  raw.push(...hackathons);
   const list = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");

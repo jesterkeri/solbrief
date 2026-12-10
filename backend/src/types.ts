@@ -22,7 +22,7 @@ export type Event = {
     windowStart?: string;
     rewardToken?: string;
     rewardAmount?: number;
-    listingType?: "bounty" | "project";
+    listingType?: "bounty" | "project" | "hackathon";
     version?: string;
     major?: number;
     publishedAt?: string;
