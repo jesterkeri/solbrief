@@ -55,7 +55,8 @@ function eligibilityOf(detail: Record<string, unknown>): string {
 export async function toEvent(detail: Record<string, unknown>, listSlug?: string): Promise<Event> {
   const slug = listSlug ?? detail.slug;
   if (typeof slug !== "string" || !SLUG_RE.test(slug)) throw new Error("listing has no valid slug");
-  const region = typeof detail.region === "string" && detail.region.trim() ? detail.region.trim() : "not specified";
+  // Region is matched against the user's region, so an absent region stays absent (not a sentinel string).
+  const region = typeof detail.region === "string" && detail.region.trim() ? detail.region.trim() : undefined;
   const req = eligibilityOf(detail);
   const published = isoOrUndefined(detail.publishedAt);
   const e: Event = {
@@ -71,7 +72,7 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),
       ...(typeof detail.rewardAmount === "number" && numberOrUndefined(detail.rewardAmount) !== undefined ? { rewardAmount: detail.rewardAmount } : {}),
     },
-    requirements: { skills: skillsOf(detail.skills), region: [region], eligibility: req },
+    requirements: { skills: skillsOf(detail.skills), ...(region ? { region: [region] } : {}), eligibility: req },
   };
   const deadline = isoOrUndefined(detail.deadline, "deadline");
   if (deadline) e.deadline = deadline;
@@ -119,6 +120,9 @@ export async function collectSuperteam(env: Env): Promise<number> {
     try {
       const d = await boundedJson(`${BASE}/details/${l.slug}`, OPTS);
       if (!d || typeof d !== "object") skips.push({ slug: l.slug, reason: "failed" });
+      // A 200 body that is not this listing (rate-limit JSON, {}, another listing) is not stored:
+      // the row would be permanent, since known ids are never re-fetched.
+      else if ((d as { slug?: unknown }).slug !== l.slug) skips.push({ slug: l.slug, reason: "failed" });
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug));
     } catch (e) {

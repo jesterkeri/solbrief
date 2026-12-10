@@ -56,7 +56,10 @@ export default {
         // since = stored at or after (created_at), so a poller never misses an event with an older original time.
         if (p.since) { where.push("created_at >= ?"); args.push(p.since); }
         if (p.type) { where.push("type = ?"); args.push(p.type); }
-        const sql = `SELECT * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY observed_at DESC, id LIMIT ?`;
+        // With `since`, page forward in stored order (oldest stored first) so a poller that advances
+        // `since` to the last row's storedAt never skips rows; without it, newest observed first.
+        const order = p.since ? "created_at ASC, id ASC" : "observed_at DESC, id";
+        const sql = `SELECT * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`;
         const rows = await env.DB.prepare(sql).bind(...args, p.limit).all();
         return J({ events: rows.results.map(rowToEvent), count: rows.results.length }, 200, { "cache-control": "public, max-age=30" });
       }

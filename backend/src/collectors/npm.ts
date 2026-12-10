@@ -3,6 +3,7 @@ import { boundedJson } from "../http";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
+import { isoOrUndefined } from "../values";
 
 // GET https://registry.npmjs.org/<pkg>/latest returns the version document of the `latest`
 // dist-tag (a few KB). The full packument is up to ~6 MB (@solana/kit), too big for a Worker.
@@ -10,7 +11,18 @@ import type { Env, Event } from "../types";
 // error instead of guessing.
 const STABLE = /^(\d+)\.\d+\.\d+$/;
 
-export function parseLatest(pkg: string, json: unknown, now: Date): { version: string; major: number; releaseUrl: string; event: Omit<Event, "id"> } {
+// Registry search returns, per package, the version and `date` of its latest publish. Used only to
+// date the release; the version itself comes from the authoritative /latest document.
+// https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md (GET /-/v1/search)
+export function parsePublishDate(pkg: string, version: string, json: unknown): string | undefined {
+  const objects = (json as { objects?: unknown })?.objects;
+  if (!Array.isArray(objects)) return undefined;
+  const p = objects.map((o) => (o as { package?: Record<string, unknown> })?.package).find((x) => x?.name === pkg);
+  if (!p || p.version !== version) return undefined; // only trust a date for the exact same version
+  return isoOrUndefined(p.date);
+}
+
+export function parseLatest(pkg: string, json: unknown, now: Date, publishedAt?: string): { version: string; major: number; releaseUrl: string; event: Omit<Event, "id"> } {
   const v = (json as { version?: unknown })?.version;
   const m = typeof v === "string" ? STABLE.exec(v) : null;
   if (!m || typeof v !== "string") throw new Error(`latest of ${pkg} is not a stable version`);
@@ -18,8 +30,9 @@ export function parseLatest(pkg: string, json: unknown, now: Date): { version: s
   const releaseUrl = `https://www.npmjs.com/package/${pkg}/v/${v}`;
   return {
     version: v, major, releaseUrl,
-    // observedAt = when WE first saw this major (npm's abbreviated endpoint has no publish time).
-    event: { type: "sdk_major", observedAt: now.toISOString(), subject: { pkg }, evidence: { source: "npm", url: releaseUrl, version: v, major } },
+    // observedAt = the release's publish time when npm gives it for this exact version; otherwise
+    // when we first saw it. evidence.publishedAt is present only when the date is real.
+    event: { type: "sdk_major", observedAt: publishedAt ?? now.toISOString(), subject: { pkg }, evidence: { source: "npm", url: releaseUrl, version: v, major, ...(publishedAt ? { publishedAt } : {}) } },
   };
 }
 
@@ -30,7 +43,17 @@ export async function collectNpm(env: Env): Promise<number> {
   for (const pkg of WATCHED_PACKAGES) {
     try {
       const json = await boundedJson(`https://registry.npmjs.org/${pkg}/latest`, { maxBytes: 64 * 1024, timeoutMs: 8000 });
-      const p = parseLatest(pkg, json, now);
+      let publishedAt: string | undefined;
+      const v = (json as { version?: unknown })?.version;
+      if (typeof v === "string") {
+        try {
+          const search = await boundedJson(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(pkg)}&size=5`, { maxBytes: 128 * 1024, timeoutMs: 8000 });
+          publishedAt = parsePublishDate(pkg, v, search);
+        } catch (e) {
+          console.error(`[collector:npm] ${pkg} publish date unavailable: ${(e as Error).message}`);
+        }
+      }
+      const p = parseLatest(pkg, json, now, publishedAt);
       await env.DB.prepare(
         `INSERT INTO packages (name, version, major, release_url, checked_at) VALUES (?1,?2,?3,?4,?5)
          ON CONFLICT(name) DO UPDATE SET version=?2, major=?3, release_url=?4, checked_at=?5`,

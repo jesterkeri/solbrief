@@ -25,7 +25,9 @@ export type Event = {
     listingType?: "bounty" | "project";
     version?: string;
     major?: number;
+    publishedAt?: string;
   };
   deadline?: string;
+  storedAt?: string; // when the backend stored it (read API only); `since` compares against this
   requirements?: { skills?: string[]; region?: string[]; remote?: boolean; seniority?: string; eligibility?: string };
 };

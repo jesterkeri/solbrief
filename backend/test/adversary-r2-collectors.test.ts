@@ -24,13 +24,19 @@ function stEnv() {
 
 describe("adversary r2: superteam event identity comes from the list slug", () => {
   it("a detail body without its own slug must not collapse two listings into one id", async () => {
+    // Since r4 a detail is stored only when it names the requested listing, so slugless details are
+    // skipped (nothing collapses); details that do name their listing get one id each.
     const list = ["alpha-one", "beta-two"].map((slug) => ({ slug, type: "bounty", status: "OPEN" }));
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
       ? new Response(JSON.stringify({ isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
-    const { env, inserted } = stEnv();
-    await collectSuperteam(env);
-    const ids = inserted.map((a) => a[0]);
-    expect(ids).toEqual([await eventId("bt", "alpha-one"), await eventId("bt", "beta-two")]);
+    const a = stEnv();
+    await collectSuperteam(a.env);
+    expect(a.inserted).toEqual([]);
+    vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
+      ? new Response(JSON.stringify({ slug: u.split("/").pop(), isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
+    const b = stEnv();
+    await collectSuperteam(b.env);
+    expect(b.inserted.map((x) => x[0])).toEqual([await eventId("bt", "alpha-one"), await eventId("bt", "beta-two")]);
   });
   it("a detail whose slug differs from the listing slug cannot redirect id or url", async () => {
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
@@ -38,8 +44,9 @@ describe("adversary r2: superteam event identity comes from the list slug", () =
       : new Response(JSON.stringify([{ slug: "real-one", type: "bounty", status: "OPEN" }])));
     const { env, inserted } = stEnv();
     await collectSuperteam(env);
-    expect(inserted[0]?.[0]).toBe(await eventId("bt", "real-one"));
-    expect(String(inserted[0]?.[4])).not.toContain("evil");
+    // Since r4 a detail naming another slug is not stored at all, so it can redirect nothing.
+    expect(inserted.filter((x) => x[0] !== undefined && String(x[4]).includes("evil"))).toEqual([]);
+    expect(inserted).toEqual([]);
   });
 });
 

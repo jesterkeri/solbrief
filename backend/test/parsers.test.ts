@@ -73,9 +73,9 @@ describe("superteam (real recorded responses)", () => {
     // The real listing has no requirements text but asks applicants one question.
     expect(e.requirements?.eligibility).toBe("Applicants must answer: Add your Raenest Tag (@)");
   });
-  it("marks region not specified when absent", async () => {
+  it("leaves region absent when the listing gives none", async () => {
     const d = fx("superteam_detail.json"); d.region = null;
-    expect((await toEvent(d)).requirements?.region).toEqual(["not specified"]);
+    expect((await toEvent(d)).requirements?.region).toBeUndefined();
   });
 });
 
