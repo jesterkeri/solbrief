@@ -52,7 +52,8 @@ One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search, about $0.
 hackathons and bounties from anywhere on the web. Nothing it says is trusted. An item is stored only if the Worker
 itself fetches the page (robots.txt permitting; superteam.fun, devpost.com, x.com, twitter.com and jobs.solana.com
 are never fetched), finds "Solana" on it, finds the quoted deadline sentence on it, and the quote names the claimed
-date. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. `evidence.prizeText` is
+date (and its year, if the quote states one); robots.txt `*` and `$` rules are honoured; hosts with a trailing
+dot or an internal-only name are refused; the title shown is the page's own `<title>`. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. `evidence.prizeText` is
 the agent's report and is not verified. Without `OPENROUTER_API_KEY` the run is recorded as failed ("missing
 OPENROUTER_API_KEY") and nothing is fetched.
 

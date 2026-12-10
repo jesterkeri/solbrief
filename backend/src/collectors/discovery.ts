@@ -18,6 +18,8 @@ const UA = "SolBriefBot";
 // Covered by a direct collector, or their terms forbid automated access (Devpost ToS section 4;
 // X; jobs.solana.com).
 const BLOCKED_HOSTS = ["superteam.fun", "devpost.com", "x.com", "twitter.com", "jobs.solana.com"];
+// Names that only resolve inside private networks.
+const INTERNAL_SUFFIXES = ["localhost", "local", "internal", "lan", "home", "corp", "intranet", "home.arpa", "localdomain"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 export type Candidate = { title: string; url: string; kind: "hackathon" | "bounty"; deadline: string; deadlineQuote: string; prize?: string };
@@ -79,18 +81,22 @@ export function normalizeUrl(raw: string): URL | undefined {
   try { u = new URL(raw); } catch { return undefined; }
   if (u.protocol !== "https:" || u.username || u.password || u.port) return undefined;
   const host = u.hostname.toLowerCase();
-  if (!host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":")) return undefined;
+  // A trailing dot ("x.com.") is the same host to DNS, so it is refused rather than compared.
+  if (host.endsWith(".") || !host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host.includes("[")) return undefined;
+  if (INTERNAL_SUFFIXES.some((x) => host === x || host.endsWith("." + x))) return undefined;
   if (BLOCKED_HOSTS.some((b) => host === b || host.endsWith("." + b))) return undefined;
   u.hash = "";
   return u;
 }
 
-// robots.txt for User-agent * (or ours): longest matching Allow/Disallow prefix wins; Allow wins ties.
+// robots.txt (RFC 9309) for User-agent * (or ours): rules may use * (any run of characters) and a
+// final $ (end of path). The longest matching rule wins; Allow wins ties. Matching is a linear-time
+// wildcard walk, never a regex built from the file.
 export function robotsAllows(robots: string, path: string): boolean {
   let groupAgents: string[] = [], inRules = false;
-  const rules: { allow: boolean; prefix: string }[] = [];
+  const rules: { allow: boolean; pattern: string }[] = [];
   let applies = false;
-  for (const raw of robots.split(/\r?\n/)) {
+  for (const raw of robots.slice(0, 64 * 1024).split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
     const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
     if (!m) continue;
@@ -101,24 +107,73 @@ export function robotsAllows(robots: string, path: string): boolean {
       applies = groupAgents.some((a) => a === "*" || a === UA.toLowerCase());
     } else if (key === "allow" || key === "disallow") {
       inRules = true;
-      if (applies && val) rules.push({ allow: key === "allow", prefix: val.replace(/\*$/, "") });
+      if (applies && val && val.length <= 512) rules.push({ allow: key === "allow", pattern: val });
     }
   }
-  let best: { allow: boolean; prefix: string } | undefined;
+  let best: { allow: boolean; pattern: string } | undefined;
   for (const r of rules) {
-    if (!path.startsWith(r.prefix)) continue;
-    if (!best || r.prefix.length > best.prefix.length || (r.prefix.length === best.prefix.length && r.allow)) best = r;
+    if (!robotsMatch(r.pattern, path)) continue;
+    if (!best || r.pattern.length > best.pattern.length || (r.pattern.length === best.pattern.length && r.allow)) best = r;
   }
   return best ? best.allow : true;
 }
 
+// Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
+export function robotsMatch(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith("$");
+  const pat = anchored ? pattern.slice(0, -1) : pattern;
+  // Classic greedy wildcard walk with one backtrack point: O(len(pat) * len(path)) worst case.
+  let p = 0, s = 0, star = -1, mark = 0;
+  while (s < path.length) {
+    if (p < pat.length && pat[p] !== "*" && pat[p] === path[s]) { p++; s++; }
+    else if (p < pat.length && pat[p] === "*") { star = p++; mark = s; }
+    else if (p >= pat.length && !anchored) return true; // prefix match: the rest of the path is free
+    else if (star >= 0) { p = star + 1; s = ++mark; }
+    else return false;
+  }
+  while (p < pat.length && pat[p] === "*") p++;
+  return p >= pat.length;
+}
+
+// Visible text of a page, lowercased, in one linear pass (a hostile page must not burn the 10 ms CPU
+// budget): script/style/noscript bodies dropped, tags dropped, a few entities decoded, whitespace collapsed.
 export function pageText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/\s+/g, " ").toLowerCase();
+  const lower = html.toLowerCase();
+  let out = "", i = 0;
+  while (i < lower.length) {
+    const lt = lower.indexOf("<", i);
+    if (lt < 0) { out += lower.slice(i); break; }
+    out += lower.slice(i, lt) + " ";
+    const name = /^<(script|style|noscript)\b/.exec(lower.slice(lt, lt + 10))?.[1];
+    if (name) {
+      const close = lower.indexOf("</" + name, lt);
+      if (close < 0) break; // unclosed: the rest is not visible text
+      const gt = lower.indexOf(">", close);
+      if (gt < 0) break;
+      i = gt + 1;
+    } else {
+      const gt = lower.indexOf(">", lt);
+      if (gt < 0) break;
+      i = gt + 1;
+    }
+  }
+  return out
+    .replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ");
+}
+
+// The page's own <title>, as visible text (linear: two indexOf calls).
+export function pageTitle(html: string): string | undefined {
+  const lower = html.toLowerCase();
+  const a = lower.indexOf("<title");
+  if (a < 0) return undefined;
+  const gt = lower.indexOf(">", a), b = lower.indexOf("</title", a);
+  if (gt < 0 || b < 0 || b <= gt) return undefined;
+  const t = html.slice(gt + 1, b)
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return t.length >= 3 ? t.slice(0, 200) : undefined;
 }
 
 const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
@@ -132,6 +187,9 @@ export function quoteNamesDate(quote: string, deadlineIso: string): boolean {
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
     const iso = d.toISOString().slice(0, 10);
+    // A quote that states any year must state this one ("December 20, 2024" never names 2026-12-20).
+    const years = q.match(/(?<![0-9])(19|20)[0-9]{2}(?![0-9])/g);
+    if (years && !years.includes(String(d.getUTCFullYear()))) return false;
     if (q.includes(iso)) return true;
     const hasDay = new RegExp(`(^|[^0-9])0?${day}(st|nd|rd|th)?([^0-9]|$)`).test(q);
     return hasDay && (q.includes(month) || new RegExp(`(^|[^a-z])${month.slice(0, 3)}([^a-z]|$)`).test(q));
@@ -143,9 +201,8 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   if (!u) return undefined;
   const deadline = isoOrUndefined(c.deadline, "deadline");
   if (!deadline || new Date(deadline).getTime() <= now.getTime()) return undefined;
-  const title = c.title.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
   const quote = c.deadlineQuote.trim();
-  if (title.length < 3 || quote.length < 8 || quote.length > 300 || !quoteNamesDate(quote, deadline)) return undefined;
+  if (quote.length < 8 || quote.length > 300 || !quoteNamesDate(quote, deadline)) return undefined;
 
   if (!robotsCache.has(u.host)) {
     try {
@@ -159,11 +216,15 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   const robots = robotsCache.get(u.host);
   if (robots === null || robots === undefined || !robotsAllows(robots, u.pathname + u.search)) return undefined;
 
-  let text: string;
+  let html: string;
   try {
-    text = pageText((await boundedFetch(u.toString(), { maxBytes: 1024 * 1024, timeoutMs: 8000, headers: { "user-agent": UA } })).text);
+    html = (await boundedFetch(u.toString(), { maxBytes: 1024 * 1024, timeoutMs: 8000, headers: { "user-agent": UA } })).text;
   } catch { return undefined; }
+  const text = pageText(html);
   if (!text.includes("solana") || !text.includes(norm(quote))) return undefined;
+  // The title shown is the page's own <title>, never the model's wording.
+  const title = pageTitle(html);
+  if (!title) return undefined;
 
   return {
     id: await eventId("op", "web", u.toString()),

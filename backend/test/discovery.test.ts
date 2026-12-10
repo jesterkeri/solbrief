@@ -7,7 +7,7 @@ import type { Env } from "../src/types";
 // Synthetic test inputs (no OpenRouter key exists yet): they exercise our checks, they are not data.
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
-const page = (body: string) => `<html><head><script>var solana="x"</script></head><body>${body}</body></html>`;
+const page = (body: string) => `<html><head><title>Real Page Title &amp; Co</title><script>var solana="x"</script></head><body>${body}</body></html>`;
 const cand = { title: "Example Solana Hack", url: "https://hack.example.org/solana", kind: "hackathon" as const, deadline: "2026-12-20T23:59:00Z", deadlineQuote: "Submissions close December 20, 2026" };
 
 describe("discovery: nothing the agent says is trusted", () => {
@@ -44,6 +44,7 @@ describe("discovery: nothing the agent says is trusted", () => {
     stubWeb({ "https://hack.example.org/solana": { status: 200, body: page("<p>Solana builders: Submissions&nbsp;close  December 20, 2026.</p>") } });
     const e = await verify(cand, NOW, new Map());
     expect(e?.evidence.source).toBe("web");
+    expect(e?.evidence.title).toBe("Real Page Title & Co"); // the page's own title, not the model's
     expect(e?.evidence.url).toBe("https://hack.example.org/solana");
     expect(e?.deadline).toBe("2026-12-20T23:59:00.000Z");
     expect(e?.id).toMatch(/^op_[0-9a-f]{32}$/);
@@ -57,6 +58,10 @@ describe("discovery: nothing the agent says is trusted", () => {
     expect(await verify(cand, NOW, new Map())).toBeUndefined();
     expect(await verify({ ...cand, deadline: "2026-12-01T00:00:00Z", deadlineQuote: "Submissions close December 1, 2026" }, NOW, new Map())).toBeUndefined();
     stubWeb({ "https://hack.example.org/solana": { status: 500, body: "Solana Submissions close December 20, 2026" } });
+    expect(await verify(cand, NOW, new Map())).toBeUndefined();
+  });
+  it("a page without its own <title> is not stored (the model's title is never shown)", async () => {
+    stubWeb({ "https://hack.example.org/solana": { status: 200, body: "<p>Solana. Submissions close December 20, 2026</p>" } });
     expect(await verify(cand, NOW, new Map())).toBeUndefined();
   });
   it("a robots.txt that times out or errors (5xx) means do not fetch", async () => {
