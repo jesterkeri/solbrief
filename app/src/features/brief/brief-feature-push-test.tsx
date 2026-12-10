@@ -12,6 +12,7 @@ import { ToolsUiStatusAlert } from '@/features/tools/ui/tools-ui-status-alert'
 export function BriefFeaturePushTest() {
   const [registration, setRegistration] = useState<PushRegistration | null>(null)
   const [busy, setBusy] = useState(false)
+  const [copy, setCopy] = useState<{ ok: true } | { ok: false; message: string } | null>(null)
 
   return (
     <ShellUiPage>
@@ -25,6 +26,7 @@ export function BriefFeaturePushTest() {
           onPress={async () => {
             setBusy(true)
             try {
+              setCopy(null)
               setRegistration(await registerForPushNotifications())
             } finally {
               setBusy(false)
@@ -41,14 +43,22 @@ export function BriefFeaturePushTest() {
             </Text>
             <Button
               onPress={() =>
-                Clipboard.setStringAsync(registration.token).catch((error: unknown) =>
-                  setRegistration({ message: `Could not copy the token: ${String(error)}`, status: 'error' }),
+                Clipboard.setStringAsync(registration.token).then(
+                  () => setCopy({ ok: true }),
+                  (error: unknown) => setCopy({ message: String(error), ok: false }),
                 )
               }
               variant="secondary"
             >
-              Copy token
+              {copy?.ok ? 'Copied' : 'Copy token'}
             </Button>
+            {copy && !copy.ok ? (
+              <ToolsUiStatusAlert
+                description={`${copy.message}. Long-press the token above to select it instead.`}
+                status="danger"
+                title="Could not copy"
+              />
+            ) : null}
           </>
         ) : null}
         {registration?.status === 'error' ? (
