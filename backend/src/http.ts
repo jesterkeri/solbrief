@@ -1,0 +1,62 @@
+// Every outbound fetch goes through here: timeout + response byte cap. Errors carry no URL
+// and no headers, so a keyed request can never leak into a log or response.
+
+export class UpstreamError extends Error {
+  constructor(public readonly kind: "timeout" | "status" | "too_large" | "network" | "parse", public readonly status?: number) {
+    super(`upstream ${kind}${status ? " " + status : ""}`);
+  }
+}
+
+export async function boundedFetch(
+  url: string,
+  opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch },
+): Promise<{ status: number; text: string }> {
+  const f = opts.fetchImpl ?? fetch;
+  let res: Response;
+  try {
+    res = await f(url, {
+      headers: opts.headers,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
+      redirect: "error",
+    });
+  } catch (e) {
+    const name = (e as { name?: string })?.name;
+    throw new UpstreamError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
+  }
+  const declared = Number(res.headers.get("content-length") ?? "0");
+  if (declared > opts.maxBytes) {
+    await res.body?.cancel();
+    throw new UpstreamError("too_large");
+  }
+  const reader = res.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (reader) {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > opts.maxBytes) {
+          await reader.cancel();
+          throw new UpstreamError("too_large");
+        }
+        chunks.push(value);
+      }
+    } catch (e) {
+      if (e instanceof UpstreamError) throw e;
+      throw new UpstreamError("timeout");
+    }
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
+  const text = new TextDecoder().decode(buf);
+  if (res.status < 200 || res.status >= 300) throw new UpstreamError("status", res.status);
+  return { status: res.status, text };
+}
+
+export async function boundedJson(url: string, opts: Parameters<typeof boundedFetch>[1]): Promise<unknown> {
+  const { text } = await boundedFetch(url, opts);
+  try { return JSON.parse(text); } catch { throw new UpstreamError("parse"); }
+}

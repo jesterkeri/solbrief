@@ -1,0 +1,30 @@
+export interface Env {
+  DB: D1Database;
+  COINGECKO_API_KEY?: string;
+}
+
+export type EventType = "price_move" | "liquidity_withdrawal" | "bounty" | "job" | "sdk_major";
+
+// Brief section 5 Event. Documented additions (optional): evidence.priceUsd, evidence.windowStart,
+// evidence.rewardToken, evidence.rewardAmount, evidence.version, requirements.eligibility.
+export type Event = {
+  id: string;
+  type: EventType;
+  observedAt: string;
+  subject: { token?: string; pool?: string; listingSlug?: string; jobId?: string; pkg?: string };
+  evidence: {
+    source: "coingecko" | "superteam" | "solana_jobs" | "npm";
+    txSignature?: string;
+    amountUsd?: number;
+    pctMove?: number;
+    url?: string;
+    priceUsd?: number;
+    windowStart?: string;
+    rewardToken?: string;
+    rewardAmount?: number;
+    version?: string;
+    major?: number;
+  };
+  deadline?: string;
+  requirements?: { skills?: string[]; region?: string[]; remote?: boolean; seniority?: string; eligibility?: string };
+};
