@@ -24,7 +24,7 @@ describe("adversary r4: a detail body is not checked to be the requested listing
       ? new Response(JSON.stringify({ message: "Too Many Requests" }))
       : new Response(JSON.stringify(listing)));
     const { env, stored } = stEnv();
-    await collectSuperteam(env);
+    await collectSuperteam(env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     // INSERT OR IGNORE never rewrites, so a stored row built from nothing is permanent.
     expect(stored.filter((s) => s.sql.includes("INTO events"))).toEqual([]);
   });
@@ -33,7 +33,7 @@ describe("adversary r4: a detail body is not checked to be the requested listing
       ? new Response(JSON.stringify({ slug: "some-other-listing", type: "bounty", token: "USDC", rewardAmount: 5, deadline: "2026-12-30T00:00:00.000Z", isPrivate: false }))
       : new Response(JSON.stringify(listing)));
     const { env, stored } = stEnv();
-    await collectSuperteam(env);
+    await collectSuperteam(env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(stored.filter((s) => s.sql.includes("INTO events"))).toEqual([]);
   });
 });

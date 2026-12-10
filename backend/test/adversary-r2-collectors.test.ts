@@ -30,12 +30,12 @@ describe("adversary r2: superteam event identity comes from the list slug", () =
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
       ? new Response(JSON.stringify({ isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
     const a = stEnv();
-    await collectSuperteam(a.env);
+    await collectSuperteam(a.env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(a.inserted).toEqual([]);
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
       ? new Response(JSON.stringify({ slug: u.split("/").pop(), isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
     const b = stEnv();
-    await collectSuperteam(b.env);
+    await collectSuperteam(b.env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(b.inserted.map((x) => x[0])).toEqual([await eventId("op", "alpha-one"), await eventId("op", "beta-two")]);
   });
   it("a detail whose slug differs from the listing slug cannot redirect id or url", async () => {
@@ -43,7 +43,7 @@ describe("adversary r2: superteam event identity comes from the list slug", () =
       ? new Response(JSON.stringify({ slug: "evil?x=1#", isPrivate: false }))
       : new Response(JSON.stringify([{ slug: "real-one", type: "bounty", status: "OPEN" }])));
     const { env, inserted } = stEnv();
-    await collectSuperteam(env);
+    await collectSuperteam(env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     // Since r4 a detail naming another slug is not stored at all, so it can redirect nothing.
     expect(inserted.filter((x) => x[0] !== undefined && String(x[4]).includes("evil"))).toEqual([]);
     expect(inserted).toEqual([]);

@@ -23,7 +23,7 @@ describe("superteam live listings paging", () => {
       const excluded = new Set(url.searchParams.getAll("excludeIds[]"));
       return new Response(JSON.stringify(all.filter((x) => !excluded.has(x.id)).slice(0, Number(url.searchParams.get("take")))));
     });
-    await collectSuperteam(env());
+    await collectSuperteam(env()).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(listCalls.map((u) => u.pathname)).toEqual(["/api/listings/live", "/api/listings/live"]);
     expect(listCalls[0]!.searchParams.get("type")).toBeNull();
     expect(listCalls[0]!.searchParams.get("take")).toBe("50");
@@ -38,7 +38,7 @@ describe("superteam live listings paging", () => {
       calls++;
       return new Response(JSON.stringify(page));
     });
-    await collectSuperteam(env());
+    await collectSuperteam(env()).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(calls).toBeLessThanOrEqual(3);
   });
 });

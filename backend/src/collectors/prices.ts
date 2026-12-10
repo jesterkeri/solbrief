@@ -27,6 +27,8 @@ export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]
     const pct = numberOrUndefined(r?.usd_24h_change);
     const usd = numberOrUndefined(r?.usd);
     if (!r || typeof r.usd_24h_change !== "number" || typeof r.usd !== "number" || pct === undefined || usd === undefined) continue;
+    // A price at or below zero, or a 24h fall beyond -100%, cannot be real: skip it, never store it.
+    if (usd <= 0 || pct < -100) continue;
     // last_updated_at is unix seconds; if missing or absurd, the observation time is when we fetched it.
     const upd = (typeof r.last_updated_at === "number" && isoOrUndefined(r.last_updated_at * 1000)) || now.toISOString();
     out.push({

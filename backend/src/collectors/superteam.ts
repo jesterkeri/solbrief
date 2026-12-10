@@ -109,6 +109,8 @@ export async function collectSuperteam(env: Env): Promise<number> {
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
   const list = parseList(raw);
+  // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
+  if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
   const ids = await Promise.all(list.map((l) => eventId("op", l.slug)));
   const nowIso = new Date().toISOString();
 
@@ -146,6 +148,8 @@ export async function collectSuperteam(env: Env): Promise<number> {
       // the row would be permanent, since known ids are never re-fetched.
       else if ((d as { slug?: unknown }).slug !== l.slug) skips.push({ slug: l.slug, reason: "failed" });
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
+      // Closed between the list call and the detail call: not an open opportunity, retried later.
+      else if (typeof (d as { status?: unknown }).status === "string" && (d as { status: string }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });
@@ -157,6 +161,10 @@ export async function collectSuperteam(env: Env): Promise<number> {
       `INSERT INTO listing_skips (slug, reason, retry_after) VALUES (?1,?2,?3) ON CONFLICT(slug) DO UPDATE SET reason=?2, retry_after=?3`,
     );
     await env.DB.batch(skips.map((k) => ins.bind(k.slug, k.reason, new Date(Date.now() + SKIP_HOURS[k.reason] * 3600_000).toISOString())));
+  }
+  // Every detail we tried failed (skips are saved above, so they retry): report the run as failed.
+  if (fresh.length > 0 && events.length === 0 && skips.every((k) => k.reason === "failed")) {
+    throw new Error(`all ${fresh.length} superteam detail fetches failed`);
   }
   return insertEvents(env, events);
 }

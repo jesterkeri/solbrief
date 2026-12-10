@@ -69,7 +69,7 @@ describe("adversary: superteam collector survives one bad listing", () => {
     const many = Array.from({ length: 150 }, (_, i) => listing(`slug-${i}`, null));
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/") ? new Response("{}", { status: 404 }) : new Response(JSON.stringify(many)));
     const { e, calls } = env(false);
-    await collectSuperteam(e);
+    await collectSuperteam(e).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     for (const c of calls) expect(c.args.length).toBeLessThanOrEqual(100);
   });
   it("private listings must not permanently consume the 20 detail slots", async () => {
@@ -81,7 +81,7 @@ describe("adversary: superteam collector survives one bad listing", () => {
       return new Response(JSON.stringify({ slug: u.split("/").pop(), isPrivate: u.includes("priv-") }));
     });
     const { e } = env(false);
-    await collectSuperteam(e);
+    await collectSuperteam(e).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(seen).toContain("public-new");
   });
 });

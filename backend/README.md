@@ -31,7 +31,8 @@ Free plan: CPU is 10 ms per invocation. Parsing is small, but if a collector eve
 ## Endpoints
 
 - `GET /health`
-- `GET /events?since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|bounty|job|sdk_major>&limit=<1..100, default 50>`, newest first.
+- `GET /events?since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|opportunity|sdk_major>&limit=<1..100, default 50>`. Without `since`: newest observed first. With `since`: oldest stored first, each row carrying `storedAt`; poll again with `since` = the last row's `storedAt` minus 60 s and dedupe by `id` (two collectors can commit a few ms out of order).
+- Known limit: the Superteam collector reads at most 3 pages of 50 open listings per run (7 were open on 2026-12-10).
 - `GET /coingecko/price?ids=bonk,jupiter-exchange-solana`, `/coingecko/ohlcv?pool=<tracked>&timeframe=hour&aggregate=1` (100 candles), `/coingecko/pool?pool=<tracked>`. Allowlist only, tracked pools/ids only, cached in D1 (60 s / 300 s / 60 s); a failed upstream call is cached for 30 s.
 
 Event ids: `<pm|lw|bt|jb|sdk>_<32 hex>`, SHA-256 of the natural key (price move: coingecko id + 6 h UTC window; withdrawal: pool + tx signature; bounty: slug; sdk: package + major).

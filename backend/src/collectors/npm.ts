@@ -30,9 +30,10 @@ export function parseLatest(pkg: string, json: unknown, now: Date, publishedAt?:
   const releaseUrl = `https://www.npmjs.com/package/${pkg}/v/${v}`;
   return {
     version: v, major, releaseUrl,
-    // observedAt = the release's publish time when npm gives it for this exact version; otherwise
-    // when we first saw it. evidence.publishedAt is present only when the date is real.
-    event: { type: "sdk_major", observedAt: publishedAt ?? now.toISOString(), subject: { pkg }, evidence: { source: "npm", url: releaseUrl, version: v, major, ...(publishedAt ? { publishedAt } : {}) } },
+    // evidence.publishedAt is the publish time of evidence.version (present only when npm gives it).
+    // observedAt is the major's release time only when this version IS the major's first release
+    // (X.0.0); otherwise it is when we first saw the major.
+    event: { type: "sdk_major", observedAt: (publishedAt && v === `${major}.0.0` ? publishedAt : undefined) ?? now.toISOString(), subject: { pkg }, evidence: { source: "npm", url: releaseUrl, version: v, major, ...(publishedAt ? { publishedAt } : {}) } },
   };
 }
 
@@ -54,11 +55,16 @@ export async function collectNpm(env: Env): Promise<number> {
         }
       }
       const p = parseLatest(pkg, json, now, publishedAt);
+      const prev = await env.DB.prepare(`SELECT major FROM packages WHERE name = ?1`).bind(pkg).first<{ major: number }>();
       await env.DB.prepare(
         `INSERT INTO packages (name, version, major, release_url, checked_at) VALUES (?1,?2,?3,?4,?5)
          ON CONFLICT(name) DO UPDATE SET version=?2, major=?3, release_url=?4, checked_at=?5`,
       ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()).run();
-      events.push({ id: await eventId("sdk", pkg, p.major), ...p.event });
+      // A new major is news only when it changes from the one we last saw, or, on first sight, when
+      // the latest release is the major's own X.0.0 (so its date is real). Otherwise first sight is
+      // a silent baseline: an old major is never presented as new.
+      const isNew = prev ? p.major > prev.major : p.version === `${p.major}.0.0` && p.event.evidence.publishedAt !== undefined;
+      if (isNew) events.push({ id: await eventId("sdk", pkg, p.major), ...p.event });
     } catch (e) {
       failures++;
       console.error(`[collector:npm] ${pkg} failed: ${(e as Error).message}`);
