@@ -87,6 +87,7 @@ export function normalizeUrl(raw: string): URL | undefined {
   if (u.pathname.length + u.search.length > 1024) return undefined;
   if (BLOCKED_HOSTS.some((b) => host === b || host.endsWith("." + b))) return undefined;
   u.hash = "";
+  for (const k of [...u.searchParams.keys()]) if (/^(utm_|mc_)|^(ref|fbclid|gclid|igshid)$/i.test(k)) u.searchParams.delete(k);
   return u;
 }
 
@@ -109,13 +110,15 @@ export function robotsAllows(robots: string, path: string): boolean {
       cur.agents.push(val.toLowerCase());
     } else if ((key === "allow" || key === "disallow") && cur) {
       inRules = true;
-      if (val && val.length <= 256) cur.rules.push({ allow: key === "allow", pattern: val });
+      if (val) cur.rules.push({ allow: key === "allow", pattern: val });
     }
   }
   const ours = groups.filter((g) => g.agents.includes(UA.toLowerCase()));
   const chosen = ours.length ? ours : groups.filter((g) => g.agents.includes("*"));
-  const rules = chosen.flatMap((g) => g.rules);
-  if (rules.length > MAX_ROBOTS_RULES) return false;
+  const raw = chosen.flatMap((g) => g.rules);
+  if (raw.length > MAX_ROBOTS_RULES || raw.some((r) => r.pattern.length > 4096)) return false;
+  const rules = raw.map((r) => ({ ...r, pattern: encodePath(r.pattern) }));
+  path = encodePath(path);
   const budget = { steps: MAX_ROBOTS_STEPS };
   let best: { allow: boolean; pattern: string } | undefined;
   for (const r of rules) {
@@ -125,6 +128,14 @@ export function robotsAllows(robots: string, path: string): boolean {
     if (!best || r.pattern.length > best.pattern.length || (r.pattern.length === best.pattern.length && r.allow)) best = r;
   }
   return best ? best.allow : true;
+}
+
+// RFC 9309 2.2.2: compare in one encoding. Non-ASCII characters are percent-encoded (UTF-8) and
+// existing escapes are upper-cased, in both the rule and the path.
+export function encodePath(s: string): string {
+  let out = "";
+  for (const ch of s) out += ch.charCodeAt(0) > 0x7e ? encodeURIComponent(ch) : ch;
+  return out.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase());
 }
 
 // Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
@@ -145,65 +156,111 @@ export function robotsMatch(pattern: string, path: string, budget: { steps: numb
   return p >= pat.length;
 }
 
-// Visible text of a page, lowercased, in one linear pass (a hostile page must not burn the 10 ms CPU
-// budget). Comments are skipped whole; a tag ends at the first ">" outside a quoted attribute value;
-// script/style/noscript bodies are dropped; a few entities decoded; whitespace collapsed.
-// Anything unterminated (comment, tag, quote) ends the visible text there.
+// One linear pass over a page (a hostile page must not burn the 10 ms CPU budget) returning its
+// visible text (lowercased, whitespace collapsed) and its own <title>. Not visible: comments; the
+// bodies of script, style, noscript and template; any element with the hidden attribute,
+// aria-hidden="true", or an inline style of display:none or visibility:hidden. A tag ends at the first
+// ">" outside a quoted attribute. The title is the first <title> before <body> outside all of these.
+// Hiding through stylesheets or classes is not detected (we read the page's text, not its rendering).
+// Anything unterminated (comment, tag, quote, hidden element) ends the visible text there.
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+
 export function tagEnd(lower: string, lt: number): number {
   let q = "";
   for (let k = lt + 1; k < lower.length; k++) {
-    const ch = lower[k]!;
-    if (q) { if (ch === q) q = ""; }
-    else if (ch === '"' || ch === "'") q = ch;
-    else if (ch === ">") return k;
+    const ch = lower.charCodeAt(k);
+    if (q) { if (ch === q.charCodeAt(0)) q = ""; }
+    else if (ch === 34 || ch === 39) q = lower[k]!;
+    else if (ch === 62) return k;
   }
   return -1;
 }
 
-export function pageText(html: string): string {
+function isHidden(tag: string): boolean {
+  if (/(^|[\s"'])hidden([\s=/]|$)/.test(tag)) return true;
+  if (/aria-hidden\s*=\s*["']?true/.test(tag)) return true;
+  const st = tag.indexOf("style");
+  if (st >= 0) {
+    const css = tag.slice(st).replace(/\s+/g, "");
+    if (css.includes("display:none") || css.includes("visibility:hidden")) return true;
+  }
+  return false;
+}
+
+// Index just past the end of the element whose open tag ends at `gt`, counting nested same-name
+// elements; -1 if unclosed. Each indexOf result is reused until consumed, so the walk is linear.
+function skipElement(lower: string, name: string, gt: number): number {
+  const open = "<" + name, close = "</" + name;
+  let depth = 1, pos = gt + 1, nextOpen = -2, nextClose = -2;
+  const boundary = (i: number) => { const c = lower.charCodeAt(i); return c === 62 || c === 47 || c === 32 || c === 9 || c === 10 || c === 13 || c === 12; };
+  while (depth > 0) {
+    if (nextOpen !== -1 && nextOpen < pos) { nextOpen = lower.indexOf(open, pos); while (nextOpen >= 0 && !boundary(nextOpen + open.length)) nextOpen = lower.indexOf(open, nextOpen + 1); }
+    if (nextClose !== -1 && nextClose < pos) nextClose = lower.indexOf(close, pos);
+    if (nextClose < 0) return -1;
+    if (nextOpen >= 0 && nextOpen < nextClose) { depth++; pos = nextOpen + open.length; }
+    else { depth--; pos = nextClose + close.length; }
+  }
+  const end = lower.indexOf(">", pos);
+  return end < 0 ? -1 : end + 1;
+}
+
+const decode = (t: string) => t.replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+
+export function scanPage(html: string): { text: string; title?: string } {
+  if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   const lower = html.toLowerCase();
-  let out = "", i = 0;
+  const parts: string[] = [];
+  let i = 0, title: string | undefined, inBody = false;
+  // Name test without allocating: is lower[from..to) exactly `n`?
+  const is = (from: number, to: number, n: string) => to - from === n.length && lower.startsWith(n, from);
   while (i < lower.length) {
     const lt = lower.indexOf("<", i);
-    if (lt < 0) { out += lower.slice(i); break; }
-    out += lower.slice(i, lt) + " ";
-    if (lower.startsWith("<!--", lt)) {
+    if (lt < 0) { parts.push(lower.slice(i)); break; }
+    parts.push(lt > i ? lower.slice(i, lt) + " " : " ");
+    if (lower.charCodeAt(lt + 1) === 33 && lower.startsWith("<!--", lt)) {
       const end = lower.indexOf("-->", lt + 4);
       if (end < 0) break;
-      i = end + 3;
-      continue;
+      i = end + 3; continue;
     }
     const gt = tagEnd(lower, lt);
     if (gt < 0) break;
-    const name = /^<(script|style|noscript)\b/.exec(lower.slice(lt, lt + 10))?.[1];
-    if (name) {
-      const close = lower.indexOf("</" + name, gt);
-      if (close < 0) break; // unclosed: the rest is not visible text
-      const cgt = lower.indexOf(">", close);
-      if (cgt < 0) break;
-      i = cgt + 1;
-    } else {
-      i = gt + 1;
+    i = gt + 1;
+    if (lower.charCodeAt(lt + 1) === 47) continue; // closing tag
+    const from = lt + 1;
+    let to = from;
+    while (to < gt) {
+      const c = lower.charCodeAt(to);
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45) to++; else break;
     }
+    if (to === from) continue;
+    if (!inBody && is(from, to, "body")) inBody = true;
+    if (is(from, to, "title")) {
+      const end = lower.indexOf("</title", i);
+      if (end < 0) break;
+      if (!title && !inBody) {
+        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+        if (t.length >= 3) title = t.slice(0, 200);
+      }
+      const e2 = lower.indexOf(">", end);
+      if (e2 < 0) break;
+      i = e2 + 1; continue;
+    }
+    const hasAttrs = gt > to;
+    const skipBody = is(from, to, "script") || is(from, to, "style") || is(from, to, "noscript") || is(from, to, "template") || is(from, to, "textarea");
+    if (!skipBody && !(hasAttrs && isHidden(lower.slice(to, gt)))) continue;
+    const name = lower.slice(from, to);
+    if (VOID.has(name) || lower.charCodeAt(gt - 1) === 47) continue; // no content to hide
+    const end = skipElement(lower, name, gt);
+    if (end < 0) break;
+    i = end;
   }
-  return out
-    .replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ");
+  const text = parts.join("");
+  return { text: (text.includes("&") ? decode(text) : text).replace(/\s+/g, " "), ...(title ? { title } : {}) };
 }
 
-// The page's own <title>, as visible text (linear: two indexOf calls).
-export function pageTitle(html: string): string | undefined {
-  const lower = html.toLowerCase();
-  const a = lower.indexOf("<title");
-  if (a < 0) return undefined;
-  const gt = lower.indexOf(">", a), b = lower.indexOf("</title", a);
-  if (gt < 0 || b < 0 || b <= gt) return undefined;
-  const t = html.slice(gt + 1, b)
-    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-  return t.length >= 3 ? t.slice(0, 200) : undefined;
-}
+export const pageText = (html: string) => scanPage(html).text;
+export const pageTitle = (html: string) => scanPage(html).title;
 
 const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -223,6 +280,20 @@ export function quoteNamesDate(quote: string, deadlineIso: string): boolean {
     const dd = `0?${day}(?:st|nd|rd|th)?`;
     return new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])`).test(q) || new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])`).test(q);
   });
+}
+
+// `needle` appears in `text` as a whole figure: not glued to a letter or digit on either side, and not
+// followed by a separator and more digits ("$5" is not stated by "$50,000" or "$5.5k"). It must hold a digit.
+export function statesExactly(text: string, needle: string): boolean {
+  if (needle.length < 2 || !/[0-9]/.test(needle)) return false;
+  const alnum = (c: string | undefined) => !!c && /[a-z0-9]/.test(c);
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+    const before = text[at - 1], after = text[at + needle.length], after2 = text[at + needle.length + 1];
+    if (alnum(before) || alnum(after)) continue;
+    if ((after === "," || after === ".") && after2 !== undefined && /[0-9]/.test(after2)) continue;
+    return true;
+  }
+  return false;
 }
 
 export async function verify(c: Candidate, now: Date, robotsCache: Map<string, string | null>): Promise<Event | undefined> {
@@ -247,16 +318,17 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
 
   let html: string;
   try {
-    html = (await boundedFetch(u.toString(), { maxBytes: 1024 * 1024, timeoutMs: 8000, headers: { "user-agent": UA } })).text;
+    html = (await boundedFetch(u.toString(), { maxBytes: PAGE_BYTES, truncate: true, timeoutMs: 8000, headers: { "user-agent": UA } })).text;
   } catch { return undefined; }
-  const text = pageText(html);
+  // Cheap pre-check on the raw page before the full scan (saves CPU on pages that cannot pass).
+  if (!html.toLowerCase().includes("solana")) return undefined;
+  const { text, title } = scanPage(html);
   if (!text.includes("solana") || !text.includes(norm(quote))) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
-  const title = pageTitle(html);
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
   if (c.kind === "hackathon" ? !text.includes("hackathon") : !/bount(y|ies)/.test(text)) return undefined;
-  const prize = c.prize && text.includes(norm(c.prize)) ? c.prize : undefined;
+  const prize = c.prize && statesExactly(text, norm(c.prize)) ? c.prize : undefined;
 
   return {
     id: await eventId("op", "web", u.toString()),
@@ -269,9 +341,30 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   };
 }
 
+const CALL_EVERY_MS = 23 * 3600_000;
+const PAGE_BYTES = 128 * 1024; // only the first 128 KB of a page is read and scanned (CPU budget)
+
+// Runs every 20 minutes. Each run does ONE of: verify the oldest queued candidate (one robots.txt and
+// one page), or, when the queue is empty and the last OpenRouter call is 23 h old, make the day's single
+// call and queue its candidates. Small fixed work per run keeps CPU inside the Free plan budget.
 export async function collectDiscovery(env: Env): Promise<number> {
-  if (!env.OPENROUTER_API_KEY) throw new MissingSecretError("OPENROUTER_API_KEY");
   const now = new Date();
+  const next = await env.DB.prepare(`SELECT url, candidate FROM discovery_queue ORDER BY queued_at, url LIMIT 1`).first<{ url: string; candidate: string }>();
+  if (next) {
+    // Dequeue first: a candidate that crashes verification is never retried in a loop.
+    await env.DB.prepare(`DELETE FROM discovery_queue WHERE url = ?1`).bind(next.url).run();
+    let c: Candidate | undefined;
+    try { c = parseCandidates(JSON.stringify({ items: [JSON.parse(next.candidate)] }))[0]; } catch { c = undefined; }
+    const e = c ? await verify(c, now, new Map()) : undefined;
+    console.log(`[collector:discovery] verified=${e ? 1 : 0}`);
+    return e ? insertEvents(env, [e]) : 0;
+  }
+
+  const last = await env.DB.prepare(`SELECT v FROM discovery_state WHERE k = 'last_call'`).first<{ v: string }>();
+  if (last && now.getTime() - new Date(last.v).getTime() < CALL_EVERY_MS) return 0; // nothing due
+  if (!env.OPENROUTER_API_KEY) throw new MissingSecretError("OPENROUTER_API_KEY");
+  // Record the call before making it: a failing call is retried tomorrow, not every 20 minutes.
+  await env.DB.prepare(`INSERT INTO discovery_state (k, v) VALUES ('last_call', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1`).bind(now.toISOString()).run();
   const { text } = await boundedFetch(OPENROUTER, {
     method: "POST", maxBytes: 512 * 1024, timeoutMs: 120_000,
     headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
@@ -287,21 +380,23 @@ export async function collectDiscovery(env: Env): Promise<number> {
   try { reply = JSON.parse(text); } catch { throw new Error("agent response is not JSON"); }
   const candidates = parseCandidates((reply as { choices?: { message?: { content?: unknown } }[] })?.choices?.[0]?.message?.content);
 
-  // Skip pages we already hold: saves subrequests (Free plan: 50 per invocation).
-  const ids = await Promise.all(candidates.map((c) => { const u = normalizeUrl(c.url); return u ? eventId("op", "web", u.toString()) : Promise.resolve(""); }));
-  const valid = ids.filter(Boolean);
+  // Queue only pages we do not already hold.
+  const fresh: { url: string; id: string; c: Candidate }[] = [];
+  for (const c of candidates) {
+    const u = normalizeUrl(c.url);
+    if (!u || fresh.some((f) => f.url === u.toString())) continue;
+    fresh.push({ url: u.toString(), id: await eventId("op", "web", u.toString()), c: { ...c, url: u.toString() } });
+  }
   const known = new Set<string>();
-  if (valid.length) {
-    const r = await env.DB.prepare(`SELECT id FROM events WHERE id IN (${valid.map((_, i) => "?" + (i + 1)).join(",")})`).bind(...valid).all<{ id: string }>();
+  if (fresh.length) {
+    const r = await env.DB.prepare(`SELECT id FROM events WHERE id IN (${fresh.map((_, i) => "?" + (i + 1)).join(",")})`).bind(...fresh.map((f) => f.id)).all<{ id: string }>();
     for (const row of r.results ?? []) known.add(row.id);
   }
-  const robotsCache = new Map<string, string | null>();
-  const events: Event[] = [];
-  for (let i = 0; i < candidates.length; i++) {
-    if (!ids[i] || known.has(ids[i]!) || events.some((e) => e.id === ids[i])) continue;
-    const e = await verify(candidates[i]!, now, robotsCache);
-    if (e) events.push(e);
+  const queue = fresh.filter((f) => !known.has(f.id));
+  if (queue.length) {
+    const ins = env.DB.prepare(`INSERT OR IGNORE INTO discovery_queue (url, candidate, queued_at) VALUES (?1, ?2, ?3)`);
+    await env.DB.batch(queue.map((f) => ins.bind(f.url, JSON.stringify(f.c), now.toISOString())));
   }
-  console.log(`[collector:discovery] proposed=${candidates.length} known=${known.size} verified=${events.length}`);
-  return insertEvents(env, events);
+  console.log(`[collector:discovery] proposed=${candidates.length} queued=${queue.length}`);
+  return 0;
 }

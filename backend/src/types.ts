@@ -37,5 +37,6 @@ export type Event = {
   };
   deadline?: string;
   storedAt?: string; // when the backend stored it (read API only); `since` compares against this
+  seq?: number;      // read API only: polling cursor, pass the largest seen as `after`
   requirements?: { skills?: string[]; region?: string[]; remote?: boolean; seniority?: string; eligibility?: string };
 };

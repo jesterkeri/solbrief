@@ -78,37 +78,79 @@ describe("discovery: nothing the agent says is trusted", () => {
     stubWeb({ "https://hack.example.org/robots.txt": { status: 503, body: "" }, "https://hack.example.org/solana": { status: 200, body: page("Solana. Submissions close December 20, 2026") } });
     expect(await verify(cand, NOW, new Map())).toBeUndefined();
   });
-  it("without the key the run is recorded as failed, naming the secret, and nothing is fetched", async () => {
+  // In-memory stand-in for the D1 statements the discovery collector uses.
+  function fakeDb() {
+    const queue = new Map<string, { candidate: string; queued_at: string }>();
+    const state = new Map<string, string>();
+    const events: unknown[][] = [];
+    const runs: unknown[][] = [];
+    const stmt = (sql: string, args: unknown[] = []) => ({
+      sql, args,
+      bind: (...a: unknown[]) => stmt(sql, a),
+      first: async () => {
+        if (sql.includes("FROM discovery_queue")) {
+          const [url, v] = [...queue.entries()].sort((x, y) => (x[1].queued_at + x[0]).localeCompare(y[1].queued_at + y[0]))[0] ?? [];
+          return url ? { url, candidate: v!.candidate } : null;
+        }
+        if (sql.includes("FROM discovery_state")) return state.has("last_call") ? { v: state.get("last_call") } : null;
+        return null;
+      },
+      run: async () => {
+        if (sql.startsWith("DELETE FROM discovery_queue")) queue.delete(String(args[0]));
+        else if (sql.startsWith("INSERT INTO discovery_state")) state.set("last_call", String(args[0]));
+        else if (sql.includes("collector_runs")) runs.push(args);
+        return {};
+      },
+      all: async () => ({ results: [] }),
+    });
+    const db = {
+      prepare: (sql: string) => stmt(sql),
+      batch: async (st: { sql: string; args: unknown[] }[]) => st.map((x) => {
+        if (x.sql.includes("INTO discovery_queue")) { if (!queue.has(String(x.args[0]))) queue.set(String(x.args[0]), { candidate: String(x.args[1]), queued_at: String(x.args[2]) }); }
+        else if (x.sql.includes("INTO events")) events.push(x.args);
+        return { meta: { changes: 1 } };
+      }),
+    };
+    return { db, queue, state, events, runs };
+  }
+
+  it("without the key a due call is recorded as failed, naming the secret, and nothing is fetched", async () => {
     const fetchSpy = vi.fn(); vi.stubGlobal("fetch", fetchSpy);
-    const writes: unknown[][] = [];
-    const db = { prepare: () => ({ bind: (...a: unknown[]) => ({ run: async () => { writes.push(a); return {}; } }) }) };
-    const env = { DB: db } as unknown as Env;
+    const f = fakeDb();
+    const env = { DB: f.db } as unknown as Env;
     await runCollector(env, "discovery", () => collectDiscovery(env));
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(writes[0]?.[2]).toBe(0);
-    expect(writes[0]?.[4]).toBe("missing OPENROUTER_API_KEY");
+    expect(f.runs[0]?.[2]).toBe(0);
+    expect(f.runs[0]?.[4]).toBe("missing OPENROUTER_API_KEY");
   });
-  it("the key never appears in a stored row or a log line", async () => {
+
+  it("one OpenRouter call a day queues candidates; each later run verifies one page; the key is never stored or logged", async () => {
     const KEY = "SENTINEL_OR_KEY_123";
     const logs: string[] = [];
     vi.spyOn(console, "log").mockImplementation((...a) => { logs.push(a.join(" ")); });
     vi.spyOn(console, "error").mockImplementation((...a) => { logs.push(a.join(" ")); });
+    let orCalls = 0;
     vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
       if (u.startsWith("https://openrouter.ai/")) {
+        orCalls++;
         expect(String((init?.headers as Record<string, string>).authorization)).toBe(`Bearer ${KEY}`);
-        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ items: [cand] }) } }] }));
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ items: [cand, { ...cand, url: "https://other.example.org/x?utm_source=a" }] }) } }] }));
       }
       if (u === "https://hack.example.org/solana") return new Response(page("Solana hackathon. Submissions close December 20, 2026"));
       return new Response("", { status: 404 });
     });
-    const stored: unknown[][] = [];
-    const db = {
-      prepare: (sql: string) => ({ bind: (...a: unknown[]) => ({ sql, a, all: async () => ({ results: [] }), run: async () => ({}) }) }),
-      batch: async (st: { sql: string; a: unknown[] }[]) => st.map((x) => { stored.push(x.a); return { meta: { changes: 1 } }; }),
-    };
-    const env = { DB: db, OPENROUTER_API_KEY: KEY } as unknown as Env;
-    expect(await collectDiscovery(env)).toBe(1);
-    expect(JSON.stringify(stored)).not.toContain(KEY);
+    const f = fakeDb();
+    const env = { DB: f.db, OPENROUTER_API_KEY: KEY } as unknown as Env;
+    expect(await collectDiscovery(env)).toBe(0); // the call: queues 2, verifies none
+    expect(orCalls).toBe(1);
+    expect([...f.queue.keys()].sort()).toEqual(["https://hack.example.org/solana", "https://other.example.org/x"]); // tracking tag stripped
+    expect(await collectDiscovery(env)).toBe(1); // verifies hack.example.org: stored
+    expect(await collectDiscovery(env)).toBe(0); // verifies other.example.org: 404, not stored
+    expect(await collectDiscovery(env)).toBe(0); // queue empty, call not due: nothing
+    expect(orCalls).toBe(1);
+    expect(f.queue.size).toBe(0);
+    expect(JSON.stringify(f.events)).not.toContain(KEY);
+    expect(JSON.stringify([...f.queue.values()])).not.toContain(KEY);
     expect(logs.join("\n")).not.toContain(KEY);
     vi.restoreAllMocks();
   });

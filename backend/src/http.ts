@@ -9,7 +9,7 @@ export class UpstreamError extends Error {
 
 export async function boundedFetch(
   url: string,
-  opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch; method?: "GET" | "POST"; body?: string },
+  opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch; method?: "GET" | "POST"; body?: string; truncate?: boolean },
 ): Promise<{ status: number; text: string }> {
   const f = opts.fetchImpl ?? fetch;
   let res: Response;
@@ -27,7 +27,7 @@ export async function boundedFetch(
     throw new UpstreamError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
   const declared = Number(res.headers.get("content-length") ?? "0");
-  if (declared > opts.maxBytes) {
+  if (declared > opts.maxBytes && !opts.truncate) {
     await res.body?.cancel();
     throw new UpstreamError("too_large");
   }
@@ -39,11 +39,15 @@ export async function boundedFetch(
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        total += value.byteLength;
-        if (total > opts.maxBytes) {
+        if (total + value.byteLength > opts.maxBytes) {
           await reader.cancel();
-          throw new UpstreamError("too_large");
+          // truncate: keep the first maxBytes and stop reading (a page's start is enough to check it).
+          if (!opts.truncate) throw new UpstreamError("too_large");
+          chunks.push(value.subarray(0, opts.maxBytes - total));
+          total = opts.maxBytes;
+          break;
         }
+        total += value.byteLength;
         chunks.push(value);
       }
     } catch (e) {

@@ -28,5 +28,6 @@ export function rowToEvent(r: Record<string, unknown>): Event {
     ...(r.deadline ? { deadline: r.deadline as string } : {}),
     ...(r.requirements ? { requirements: JSON.parse(r.requirements as string) } : {}),
     ...(typeof r.created_at === "string" ? { storedAt: r.created_at } : {}),
+    ...(typeof r.seq === "number" ? { seq: r.seq } : {}),
   };
 }

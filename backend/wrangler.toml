@@ -9,7 +9,7 @@ crons = [
   "*/15 * * * *",  # CoinGecko: prices + pool liquidity events
   "7 * * * *",     # Superteam Earn listings
   "23 */6 * * *",  # npm registry
-  "41 5 * * *",    # Discovery agent (OpenRouter): open Solana hackathons and bounties, once a day
+  "*/20 * * * *",  # Discovery agent: one queued page verified per run; one OpenRouter call a day
 ]
 
 [[d1_databases]]

@@ -32,7 +32,7 @@ Free plan: CPU is 10 ms per invocation. Parsing is small, but if a collector eve
 ## Endpoints
 
 - `GET /health`
-- `GET /events?since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|opportunity|sdk_major>&limit=<1..100, default 50>`. Without `since`: newest observed first. With `since`: oldest stored first, each row carrying `storedAt`; poll again with `since` = the last row's `storedAt` minus 60 s and dedupe by `id` (two collectors can commit a few ms out of order).
+- `GET /events?after=<seq>&since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|opportunity|sdk_major>&limit=<1..100, default 50>`. Every row carries `seq` and `storedAt`. To poll, pass the largest `seq` you have as `after`: rows come oldest first and none is ever skipped or repeated (seq is assigned in commit order). Without `after`: newest observed first.
 - Known limit: the Superteam collector reads at most 3 pages of 50 open listings per run (7 were open on 2026-12-10).
 - `GET /coingecko/price?ids=bonk,jupiter-exchange-solana`, `/coingecko/ohlcv?pool=<tracked>&timeframe=hour&aggregate=1` (100 candles), `/coingecko/pool?pool=<tracked>`. Allowlist only, tracked pools/ids only, cached in D1 (60 s / 300 s / 60 s); a failed upstream call is cached for 30 s.
 
@@ -46,9 +46,11 @@ Event ids: `<pm|lw|bt|jb|sdk>_<32 hex>`, SHA-256 of the natural key (price move:
 
 - Solana jobs (jobs.solana.com): Getro's Terms of Use (https://www.getro.com/terms, v3.1 June 2025) forbid "crawls, scrapes or spiders" and the site answers 403 to plain requests. Getro offers a paid API (api@getro.com). Fallback: Superteam "project" listings.
 
-## Discovery agent (once a day, 05:41 UTC)
+## Discovery agent (runs every 20 minutes, one OpenRouter call a day)
 
-One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search, about $0.05 a run) proposes open Solana
+Each run does one small job, so CPU stays inside the Free plan's 10 ms: verify the oldest queued
+candidate (one robots.txt, the first 128 KB of one page), or, when the queue is empty and 23 hours have
+passed, make the day's single OpenRouter call and queue what it proposes. One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search, about $0.05 a run) proposes open Solana
 hackathons and bounties from anywhere on the web. Nothing it says is trusted. An item is stored only if the Worker
 itself fetches the page (robots.txt permitting; superteam.fun, devpost.com, x.com, twitter.com and jobs.solana.com
 are never fetched), finds "Solana" on it, finds the quoted deadline sentence on it, and the quote names the claimed

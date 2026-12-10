@@ -14,9 +14,14 @@ const J = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
 
 const MAX_LIMIT = 100, DEFAULT_LIMIT = 50;
 
-export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: string; limit: number } | null {
-  for (const k of q.keys()) if (!["since", "type", "limit"].includes(k) || q.getAll(k).length > 1) return null;
-  const out: { since?: string; type?: string; limit: number } = { limit: DEFAULT_LIMIT };
+export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: string; limit: number; after?: number } | null {
+  for (const k of q.keys()) if (!["since", "type", "limit", "after"].includes(k) || q.getAll(k).length > 1) return null;
+  const out: { since?: string; type?: string; limit: number; after?: number } = { limit: DEFAULT_LIMIT };
+  const after = q.get("after");
+  if (after !== null) {
+    if (!/^\d{1,15}$/.test(after)) return null;
+    out.after = Number(after);
+  }
   const since = q.get("since");
   if (since !== null) {
     if (since.length > 40 || !/^\d{4}-\d{2}-\d{2}/.test(since)) return null;
@@ -57,10 +62,11 @@ export default {
         // since = stored at or after (created_at), so a poller never misses an event with an older original time.
         if (p.since) { where.push("created_at >= ?"); args.push(p.since); }
         if (p.type) { where.push("type = ?"); args.push(p.type); }
-        // With `since`, page forward in stored order (oldest stored first) so a poller that advances
-        // `since` to the last row's storedAt never skips rows; without it, newest observed first.
-        const order = p.since ? "created_at ASC, id ASC" : "observed_at DESC, id";
-        const sql = `SELECT * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`;
+        // Polling: `after` = the largest `seq` already seen. seq is SQLite's rowid, assigned in commit
+        // order by D1's single writer, so rows never appear behind a cursor and paging never sticks.
+        if (p.after !== undefined) { where.push("rowid > ?"); args.push(p.after); }
+        const order = p.after !== undefined ? "rowid ASC" : "observed_at DESC, id";
+        const sql = `SELECT rowid AS seq, * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`;
         const rows = await env.DB.prepare(sql).bind(...args, p.limit).all();
         return J({ events: rows.results.map(rowToEvent), count: rows.results.length }, 200, { "cache-control": "public, max-age=30" });
       }
@@ -85,7 +91,7 @@ export default {
       case "23 */6 * * *":
         ctx.waitUntil(runCollector(env, "npm", () => collectNpm(env)));
         break;
-      case "41 5 * * *":
+      case "*/20 * * * *":
         ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
         break;
       default:
