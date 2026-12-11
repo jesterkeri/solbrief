@@ -115,3 +115,13 @@ describe("be21 follow-up: case-sensitive names in attributes", () => {
     expect(scanPage(`<title>Real title</title><body><div style="color&#58;red">Submissions close December 20, 2026</div></body>`).text).toContain("december 20");
   });
 });
+
+describe("be22 follow-up: robots product token", () => {
+  it("SolBriefBot/1.0 and 'SolBriefBot (compatible)' name us; SolBriefBot2 does not", async () => {
+    const { robotsAllows } = await import("../src/collectors/discovery");
+    expect(robotsAllows("User-agent: SolBriefBot/1.0\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "/page")).toBe(false);
+    expect(robotsAllows("User-agent: SolBriefBot (compatible)\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "/page")).toBe(false);
+    expect(robotsAllows("User-agent: solbriefbot\nDisallow: /x\n", "/x/y")).toBe(false);
+    expect(robotsAllows("User-agent: SolBriefBot2\nDisallow: /\n", "/page")).toBe(true);
+  });
+});

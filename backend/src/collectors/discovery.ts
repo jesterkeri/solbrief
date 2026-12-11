@@ -109,8 +109,9 @@ export function robotsAllows(robots: string, path: string): boolean {
     const key = m[1]!.toLowerCase(), val = m[2]!.trim();
     if (key === "user-agent") {
       if (!cur || inRules) { cur = { agents: [], rules: [] }; groups.push(cur); inRules = false; }
-      // RFC 9309 2.2.1: match on the product token, so "SolBriefBot/1.0" names us too.
-      cur.agents.push(/^[a-z_-]+/i.exec(val)?.[0].toLowerCase() ?? val.toLowerCase());
+      // RFC 9309 2.2.1: match on the whole product token (the value up to a "/" version or a space),
+      // so "SolBriefBot/1.0" names us, but "SolBriefBot2" or "SolBriefBot.old" is another crawler.
+      cur.agents.push(val.split(/[\/\s]/, 1)[0]!.toLowerCase());
     } else if ((key === "allow" || key === "disallow") && cur) {
       inRules = true;
       if (val) cur.rules.push({ allow: key === "allow", pattern: val });
