@@ -362,6 +362,12 @@ const TRACKED = new Set(("address applet article aside blockquote body button ca
   "template tfoot th thead tr ul mi mo mn ms mtext annotation-xml foreignobject desc").split(" "));
 const IMPLIED_END = new Set(["dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc"]);
 const FORMATTING = new Set("a b big code em font i nobr s small strike strong tt u".split(" "));
+// Elements that exist only inside a table: in body a browser ignores their tags, so a hidden one may not
+// exist at all, and a hidden element inside it is then the real hidden element (tracked, below).
+const TABLE_ONLY = new Set("caption col colgroup tbody td tfoot th thead tr".split(" "));
+// Start tags that close an open element of the same group on top of the stack (HTML "li" and "dd/dt"
+// start tag rules; elements in between that are not special do not block it).
+const CLOSES_ITEM: Record<string, Set<string>> = { li: new Set(["li"]), dd: new Set(["dd", "dt"]), dt: new Set(["dd", "dt"]) };
 const HIDDEN_SPECIAL = `(?:${SPECIAL}|(?:${[...TRACKED].join("|")})(?![a-z0-9-]))`;
 const HIDDEN_TOKEN = new RegExp(tokenSource(HIDDEN_SPECIAL), "g");
 const IS_HIDDEN_SPECIAL = new RegExp(`^${HIDDEN_SPECIAL}$`);
@@ -457,7 +463,19 @@ export function scanPage(html: string): { text: string; title?: string } {
       else if (lower.charCodeAt(re.lastIndex - 2) !== 47) foreign++;
     }
     const empty = VOID.has(name) || selfClosing;
+    // A hidden <html> or <body> tag, even a stray later one, puts its attributes on the root element in
+    // a browser: then nothing on the page is shown.
+    if ((name === "html" || name === "body") && !isClose && isHidden(name, m[7]!)) { parts.length = 0; stopped = true; break; }
     if (hidden) {
+      if (isClose && name === "form") {
+        // </form> takes the form off the stack without closing what was opened inside it. Elements this
+        // stack does not track may still be open, so if nothing tracked is left the text stays hidden
+        // to the end (fail closed).
+        const at = hidden.lastIndexOf("form");
+        if (at >= 0) hidden.splice(at, 1);
+        if (!hidden.length) { stopped = true; break; }
+        continue;
+      }
       if (isClose) {
         // For a special element's end tag the browser first closes elements whose end tags are
         // optional (<li>, <p>, <dd>...) and then the element, if nothing else is in between. For any
@@ -466,9 +484,27 @@ export function scanPage(html: string): { text: string; title?: string } {
         if (TRACKED.has(name)) while (top > 0 && hidden[top] !== name && IMPLIED_END.has(hidden[top]!)) top--;
         if (hidden[top] === name) hidden.length = top;
         if (!hidden.length) { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
-      } else if (!empty && (TRACKED.has(name) || name === hidden[0] || (FORMATTING.has(name) && isHidden(name, m[7]!)))) {
-        if (hidden.length >= MAX_HIDDEN_DEPTH) { stopped = true; break; }
-        hidden.push(name);
+      } else if (!empty) {
+        // <li>, <dd> or <dt> closes an item of its group on top. If that was the hidden element, the new
+        // one is outside it: hidden only if hidden itself.
+        if (CLOSES_ITEM[name]?.has(hidden[hidden.length - 1]!)) {
+          hidden.pop();
+          if (!hidden.length) {
+            if (isHidden(name, m[7]!)) hidden = [name];
+            else { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
+            continue;
+          }
+        }
+        // Tracked: scope markers and the like; same-name elements; a hidden element that may outlive the
+        // one it sits in (a formatting element the browser re-opens, an option or optgroup over an open
+        // option, anything inside a table-only element a browser may have ignored). An untracked end tag
+        // then never pops it, which only keeps the text hidden longer (fail closed).
+        const selfHidden = (FORMATTING.has(name) || TABLE_ONLY.has(hidden[0]!) ||
+          ((name === "option" || name === "optgroup") && hidden[hidden.length - 1] === "option")) && isHidden(name, m[7]!);
+        if (TRACKED.has(name) || name === hidden[0] || selfHidden) {
+          if (hidden.length >= MAX_HIDDEN_DEPTH) { stopped = true; break; }
+          hidden.push(name);
+        }
       }
       continue;
     }

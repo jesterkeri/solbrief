@@ -152,3 +152,27 @@ describe("be23 follow-up: failed details", () => {
     expect(db.runs[0]![3]).toBe(4);
   });
 });
+
+describe("be24 follow-ups: tree construction", () => {
+  const vis = (body: string) => scanPage(`<title>Real title</title><body>${body}`).text;
+  it("a hidden table-only element with a hidden element inside: the inner one outlives </tr>", () => {
+    expect(vis("<tr hidden><label hidden></tr> w0 ")).not.toContain("w0");
+  });
+  it("a hidden <html> or <body> tag anywhere hides the whole page", () => {
+    expect(vis(" w0 <body hidden>")).not.toContain("w0");
+    expect(vis(" w0 <html style='display:none'>")).not.toContain("w0");
+  });
+  it("an <li> or <dt> after a hidden item starts a visible sibling (recall kept)", () => {
+    const a = vis("<ul><li hidden> w0 <li> w1 </ul>");
+    expect(a).not.toContain("w0");
+    expect(a).toContain("w1");
+    const b = vis("<dl><dd hidden> w0 <dt> w1 </dl>");
+    expect(b).not.toContain("w0");
+    expect(b).toContain("w1");
+  });
+  it("a hidden form closed cleanly ends the visible text (fail closed), never shows its contents", () => {
+    const t = vis(" before <form hidden> w0 </form> after");
+    expect(t).toContain("before");
+    expect(t).not.toContain("w0");
+  });
+});
