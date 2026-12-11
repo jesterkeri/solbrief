@@ -27,15 +27,22 @@ export const WITHDRAWAL_MIN_USD = 25_000;     // collectors give no pool TVL, so
 export const FOLLOW_POINTS = 40;
 export const EXPOSURE_MAX_POINTS = 15;        // cap: a big holding cannot add more than this
 export const EXPOSURE_FULL_USD = 1_000;       // holding at which the cap is reached
-export const SIZE_MAX_POINTS = 25;
+export const SIZE_MIN_POINTS = 12.5;          // size at the threshold (8% move, $25,000 withdrawal)
+export const SIZE_MAX_POINTS = 30;            // size at twice the move (16%) or four times the floor ($100,000)
 export const FRESH_MAX_POINTS = 10;
 export const FRESH_WINDOW_HOURS = 24;
 export const DEADLINE_MAX_POINTS = 20;
 export const DEADLINE_WINDOW_HOURS = 168;     // deadline closer than a week starts to score
 export const DEADLINE_FULL_HOURS = 24;        // closing within a day scores full deadline points
 export const NO_DEADLINE_POINTS = 14;         // no deadline: fit and freshness decide (handoff 4c). A match
-                                              // on two skills clears the bar for about 9 hours after it is
-                                              // published (15 + 14 + freshness >= 35); one skill never does.
+                                              // on two skills clears the opportunity bar for about 9 hours
+                                              // after it is published; one skill never does.
+// Cross-type urgency (Joshua, 2026-12-11): a skill match is explicit interest, like a follow, so it earns
+// base points, and opportunities clear a bar raised by the same amount (their push rules are unchanged).
+// With these values an opportunity closing within a day on two skills (63+) or an SDK major published
+// a few hours ago (63+) beats a fresh followed 8% move with no holding (62.5); a fresh 16% move (80)
+// beats every opportunity (at most 78) and SDK major (at most 65).
+export const OPP_MATCH_POINTS = 28;
 export const MAX_PUSH_AGE_HOURS = 48;         // market events older than this stay in the feed but never push
 export const SDK_MAX_PUSH_AGE_HOURS = 168;    // a major release older than a week no longer pushes
                                               // (opportunities have no age cap: their deadline decides)
@@ -44,8 +51,9 @@ const MAX_PCT = 10_000, MAX_USD = 1e12;       // beyond these a value is corrupt
 export const FIT_BASE_POINTS = 10;            // first matching skill
 export const FIT_EXTRA_POINTS = 5;            // each further matching skill
 export const FIT_MAX_POINTS = 20;
-export const SDK_POINTS = 40;
+export const SDK_POINTS = 55;
 export const PUSH_BAR = 35;
+export const OPP_PUSH_BAR = PUSH_BAR + OPP_MATCH_POINTS;
 
 const HOUR = 3_600_000;
 const norm = (s: string) => s.trim().toLowerCase();
@@ -55,7 +63,8 @@ const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
 const hours = (n: number) => (n < 1 ? "under an hour" : n < 48 ? plural(Math.round(n), "hour") : plural(Math.round(n / 24), "day"));
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-type Scored = { e: Event; score: number; pushable: boolean; why: string[]; label: string; held: boolean };
+type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: string[]; label: string; held: boolean };
+type Blocked = "held" | "web" | "pushed" | "old" | undefined;
 
 function freshness(e: Event, now: Date): number {
   const age = Math.max(0, (now.getTime() - Date.parse(e.observedAt)) / HOUR);
@@ -81,14 +90,14 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     if (e.type === "price_move") {
       const pct = e.evidence.pctMove;
       if (!num(pct) || Math.abs(pct) < PRICE_MOVE_MIN_PCT || pct < -100 || pct > MAX_PCT) return undefined;
-      size = SIZE_MAX_POINTS * clamp01(Math.abs(pct) / (2 * PRICE_MOVE_MIN_PCT));
+      size = SIZE_MIN_POINTS + (SIZE_MAX_POINTS - SIZE_MIN_POINTS) * clamp01((Math.abs(pct) - PRICE_MOVE_MIN_PCT) / PRICE_MOVE_MIN_PCT);
       const shown = (Math.round(Math.abs(pct) * 10) / 10).toString();
       why.push(`${who} ${pct < 0 ? "fell" : "rose"} ${shown}% in 24 hours.`);
       label = `${who}'s ${shown}% ${pct < 0 ? "fall" : "rise"}`;
     } else {
       const amt = e.evidence.amountUsd;
       if (!num(amt) || amt < WITHDRAWAL_MIN_USD || amt > MAX_USD) return undefined;
-      size = SIZE_MAX_POINTS * clamp01(amt / (4 * WITHDRAWAL_MIN_USD));
+      size = SIZE_MIN_POINTS + (SIZE_MAX_POINTS - SIZE_MIN_POINTS) * clamp01((amt - WITHDRAWAL_MIN_USD) / (3 * WITHDRAWAL_MIN_USD));
       why.push(`${usd(amt)} was withdrawn from the ${who} pool in one transaction.`);
       label = `The ${usd(amt)} withdrawal from the ${who} pool`;
     }
@@ -96,68 +105,93 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     else if (poolFollowed) why.unshift("You follow this pool.");
     if (held) why.push(`You hold ${tok}, which counts a little but never wins on its own.`);
     const exposure = EXPOSURE_MAX_POINTS * clamp01(heldUsd / EXPOSURE_FULL_USD);
-    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, pushable: followed, why, label, held };
+    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, bar: PUSH_BAR, pushable: followed, why, label, held };
   }
   if (e.type === "opportunity") {
     const dl = e.deadline ? Date.parse(e.deadline) : undefined;
     if (dl !== undefined && (!Number.isFinite(dl) || dl <= now.getTime())) return undefined;
+    const title = e.evidence.title ? `"${e.evidence.title}"` : "The opportunity";
+    const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
+    const closes = left === undefined ? [] : [`It closes in ${hours(left)}.`];
+    // Found on the open web, with no skills to match (Joshua, 2026-12-11): shown in the feed, labelled,
+    // never pushed. No skills are invented for it.
+    if (e.evidence.source === "web" && !(e.requirements?.skills ?? []).length) {
+      const dlPts = left === undefined ? 0 : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
+      return { e, score: dlPts + fresh, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
+        why: ["Found on the web; not matched to your skills.", ...closes] };
+    }
     const have = new Set(user.skills.map(norm));
     const matched = [...new Map((e.requirements?.skills ?? []).filter((s) => have.has(norm(s))).map((s) => [norm(s), s])).values()];
     if (!matched.length) return undefined;
     const regions = (e.requirements?.region ?? []).map(norm);
-    const openToAll = !regions.length || regions.includes("global");
-    const regionOk = openToAll || (!!user.region && regions.includes(norm(user.region)));
+    const unstated = !regions.length;
+    const openToAll = regions.includes("global");
+    const regionOk = unstated || openToAll || (!!user.region && regions.includes(norm(user.region)));
     const remoteOk = e.requirements?.remote === true && user.remoteOk;
     if (!regionOk && !remoteOk) return undefined;
     const fit = Math.min(FIT_MAX_POINTS, FIT_BASE_POINTS + FIT_EXTRA_POINTS * (matched.length - 1));
-    const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
     // Closing within a day is as urgent as it gets (full points); from a day to a week, points fall away.
     const dlPts = left === undefined ? NO_DEADLINE_POINTS
       : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
-    const where = openToAll ? "It is open to everyone." : regionOk ? "It is open to your region." : "It can be done remotely.";
+    // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
+    // listing states it (free text the ranker does not evaluate).
+    const elig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
+    const where = openToAll ? "It is open to everyone."
+      : unstated ? `Its region is not stated${elig ? `; the listing asks: "${elig.length > 120 ? elig.slice(0, 119) + "\u2026" : elig}"` : ""}.`
+      : regionOk ? "It is open to your region." : "It can be done remotely.";
     const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, where];
-    if (left !== undefined) why.push(`It closes in ${hours(left)}.`);
-    const title = e.evidence.title ? `"${e.evidence.title}"` : "The opportunity";
-    return { e, score: fit + fresh + dlPts, pushable: true, why, label: title, held: false };
+    why.push(...closes);
+    return { e, score: OPP_MATCH_POINTS + fit + fresh + dlPts, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false };
   }
   // sdk_major
   const pkg = e.subject.pkg ?? "";
   const declared = Object.hasOwn(user.declaredPackages, pkg) ? user.declaredPackages[pkg] : undefined;
   if (!num(declared) || !num(e.evidence.major) || e.evidence.major <= declared) return undefined;
   return {
-    e, score: SDK_POINTS + fresh, pushable: true, held: false, label: `The ${pkg} release`,
+    e, score: SDK_POINTS + fresh, bar: PUSH_BAR, pushable: true, held: false, label: `The ${pkg} release`,
     why: [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
   };
 }
 
 export function rank(user: UserProfile, events: Event[], now: Date): RankResult {
-  // One entry per event id (the first wins), so a duplicate never lists twice or runs up against itself.
-  const unique = [...new Map(events.map((e) => [e.id, e] as const).reverse()).values()].reverse();
+  // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
+  // unique ids (D1 keys events by id); if two differ anyway, the later observedAt wins, then the
+  // larger JSON, so the result never depends on input order.
+  const byId = new Map<string, Event>();
+  for (const e of events) {
+    const had = byId.get(e.id);
+    if (!had) { byId.set(e.id, e); continue; }
+    const d = Date.parse(e.observedAt) - Date.parse(had.observedAt);
+    if (d > 0 || (!(d < 0) && JSON.stringify(e) > JSON.stringify(had))) byId.set(e.id, e);
+  }
+  const unique = [...byId.values()];
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
     .sort((a, b) => Number(b.pushable) - Number(a.pushable) || b.score - a.score || a.e.id.localeCompare(b.e.id));
   const pushed = new Set(user.pushedEventIds);
-  const recent = (s: Scored) => {
-    const age = (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
-    if (s.e.type === "opportunity") return true;
-    return age <= (s.e.type === "sdk_major" ? SDK_MAX_PUSH_AGE_HOURS : MAX_PUSH_AGE_HOURS);
-  };
-  const top = scored.find((s) => s.pushable && s.score >= PUSH_BAR && !pushed.has(s.e.id) && recent(s));
+  const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
+  const recent = (s: Scored) =>
+    s.e.type === "opportunity" || ageHours(s) <= (s.e.type === "sdk_major" ? SDK_MAX_PUSH_AGE_HOURS : MAX_PUSH_AGE_HOURS);
+  // Why an event could not be the push, whatever its score.
+  const blocked = (s: Scored): Blocked => (s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent(s) ? "old" : undefined);
+  const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = {};
   for (const s of scored) reasons[s.e.id] = s.why;
-  const first = top ?? scored[0];
-  const next = scored.find((s) => s !== first);
+  // The runner-up line explains the push: with no push there is nothing to explain against.
+  const next = top && scored.find((s) => s !== top);
   let runnerUp: string | undefined;
-  if (first && next) {
-    runnerUp = !next.pushable
-      ? `${next.label} also qualified, but you only hold it and do not follow it, so it stayed in your feed.`
-      : next.score >= PUSH_BAR && pushed.has(next.e.id)
-        ? `${next.label} already reached you earlier, so it stayed in your feed.`
-        : next.label === first.label
-          ? `Another event like it also qualified, but this one mattered more to you, so it stayed in your feed.`
-          : `${next.label} also qualified, but ${first.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
+  if (top && next) {
+    const b = blocked(next);
+    const name = next.label === top.label ? "Another event like it" : next.label;
+    runnerUp = b === "held" ? `${name} also qualified, but you only hold it and do not follow it, so it stayed in your feed.`
+      : b === "pushed" ? `${name} already reached you earlier, so it stayed in your feed.`
+      : b === "web" ? `${name} was found on the web and is not matched to your skills, so it stayed in your feed.`
+      : b === "old" ? `${name} is from ${hours(ageHours(next))} ago, too old to send as an alert, so it stayed in your feed.`
+      : next.score < next.bar ? `${name} is not urgent or close enough to your interests for an alert, so it stayed in your feed.`
+      : next.score === top.score ? `${name} mattered just as much, but only one alert is sent at a time, so it stayed in your feed.`
+      : `${name} also qualified, but ${next.label === top.label ? "this one" : top.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
   }
   return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp } : {}) };
 }

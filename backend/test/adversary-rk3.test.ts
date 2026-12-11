@@ -28,9 +28,10 @@ describe("adversary rk3 order independence", () => {
     const evs: Event[] = [bonk("a", 12, 1), bonk("b", 12, 1), bonk("c", 9, 5), { id: "s", type: "sdk_major", observedAt: ago(2), subject: { pkg: "@solana/kit" }, evidence: { source: "npm", major: 3 } }];
     const u = { ...base, followedTokens: ["BONK"], declaredPackages: { "@solana/kit": 2 } };
     const want = JSON.stringify(rank(u, evs, now));
-    for (let i = 0; i < 24; i++) {
-      const p = [...evs].sort(() => Math.random() - 0.5);
-      expect(JSON.stringify(rank(u, p, now))).toBe(want);
-    }
+    // Every one of the 24 orders, not a random sample (Codex ranker r1 finding 5).
+    const perms = (xs: Event[]): Event[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]));
+    const all = perms(evs);
+    expect(all.length).toBe(24);
+    for (const p of all) expect(JSON.stringify(rank(u, p, now))).toBe(want);
   });
 });
