@@ -119,7 +119,8 @@ export function robotsAllows(robots: string, path: string): boolean {
   const ours = groups.filter((g) => g.agents.includes(UA.toLowerCase()));
   const chosen = ours.length ? ours : groups.filter((g) => g.agents.includes("*"));
   const raw = chosen.flatMap((g) => g.rules);
-  if (raw.length > MAX_ROBOTS_RULES || raw.some((r) => r.pattern.length > 4096)) return false;
+  // Rules that apply to us, in all, past 16 KB: real files stay far below, so stop (fail closed).
+  if (raw.length > MAX_ROBOTS_RULES || raw.reduce((n, r) => n + r.pattern.length, 0) > 16 * 1024) return false;
   const rules = raw.map((r) => ({ ...r, pattern: encodePath(r.pattern) }));
   path = encodePath(path);
   const budget = { steps: MAX_ROBOTS_STEPS };
@@ -137,12 +138,14 @@ export function robotsAllows(robots: string, path: string): boolean {
 // of unreserved characters (letters, digits, "-", ".", "_", "~") are decoded, and other escapes are
 // upper-cased, in both the rule and the path. So /%61dmin is /admin and /%7Esecret is /~secret.
 export function encodePath(s: string): string {
-  let out = "";
-  for (const ch of s) out += ch.charCodeAt(0) > 0x7e ? encodeURIComponent(ch) : ch;
-  return out.replace(/%([0-9a-f]{2})/gi, (m, h: string) => {
+  // The written escapes are normalised first; encodeURIComponent's own output is already upper-case
+  // and never an unreserved character, so it needs no second pass.
+  const escapes = s.includes("%") ? s.replace(/%([0-9a-f]{2})/gi, (m, h: string) => {
     const c = String.fromCharCode(parseInt(h, 16));
     return /[A-Za-z0-9\-._~]/.test(c) ? c : m.toUpperCase();
-  });
+  }) : s;
+  return escapes.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd")
+    .replace(/[^\x00-\x7e]+/g, (run) => encodeURIComponent(run));
 }
 
 // Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
@@ -247,9 +250,9 @@ function cssHides(style: string): boolean {
 // <datalist> and <rp> (ruby fallback); a closed <details> (its <summary> shows, but the whole element
 // is skipped: fail closed); and SVG elements that only describe or define, never draw on their own.
 const SVG_UNRENDERED = ["desc", "defs", "metadata", "symbol", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "filter", "marker"];
-// <video>, <audio> and <canvas> show their fallback content only in a browser without media or canvas
-// support, so it counts as hidden (fail closed).
-const MEDIA = ["video", "audio", "canvas"];
+// <video>, <audio>, <canvas> and <object> show their fallback content only when the media cannot be
+// shown, so it counts as hidden (fail closed).
+const MEDIA = ["video", "audio", "canvas", "object"];
 const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp", ...MEDIA, ...SVG_UNRENDERED]);
 function isHidden(name: string, tag: string): boolean {
   if (ALWAYS_HIDDEN.has(name)) return true;
@@ -271,34 +274,24 @@ function isHidden(name: string, tag: string): boolean {
   return openable && !open;
 }
 
-// Index just past the end of the element whose open tag ends at `gt`, counting nested same-name
-// elements; -1 if unclosed. It finds the next close tag, then counts same-name opens only between
-// here and there, so each part of the page is searched once (a page of many hidden elements with
-// names that never recur must not rescan the rest of the page for each one).
-function skipElement(lower: string, name: string, gt: number): number {
-  const open = "<" + name, close = "</" + name;
-  const boundary = (i: number) => { const c = lower.charCodeAt(i); return c === 62 || c === 47 || c === 32 || c === 9 || c === 10 || c === 13 || c === 12; };
-  let depth = 1, pos = gt + 1;
-  while (depth > 0) {
-    let c = lower.indexOf(close, pos);
-    while (c >= 0 && !boundary(c + close.length)) c = lower.indexOf(close, c + 1);
-    if (c < 0) return -1;
-    // Search only up to the close tag (+1 char for the boundary check), never the rest of the page.
-    const seg = lower.slice(pos, c + 1);
-    for (let o = seg.indexOf(open); o >= 0 && pos + o < c; o = seg.indexOf(open, o + 1)) {
-      if (boundary(pos + o + open.length)) depth++;
-    }
-    depth--;
-    pos = c + close.length;
-  }
-  const end = lower.indexOf(">", pos);
-  return end < 0 ? -1 : end + 1;
-}
-
 // One pass, so "&amp;lt;" becomes the text "&lt;" as a browser shows it. Numeric references are
 // decoded; a named entity we do not know is left as written.
-const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
+const NAMED: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ",
+  zwj: "", zwnj: "", shy: "", ndash: "\u2013", mdash: "\u2014", hyphen: "\u2010", minus: "\u2212",
+  lsquo: "\u2018", rsquo: "\u2019", sbquo: "\u201a", ldquo: "\u201c", rdquo: "\u201d", bdquo: "\u201e",
+  laquo: "\u00ab", raquo: "\u00bb", hellip: "\u2026", bull: "\u2022", middot: "\u00b7", prime: "\u2032",
+  copy: "\u00a9", reg: "\u00ae", trade: "\u2122", sect: "\u00a7", para: "\u00b6", deg: "\u00b0",
+  euro: "\u20ac", pound: "\u00a3", yen: "\u00a5", cent: "\u00a2", dollar: "$", percnt: "%", num: "#",
+  times: "\u00d7", divide: "\u00f7", plusmn: "\u00b1", frac12: "\u00bd", frac14: "\u00bc", frac34: "\u00be",
+  larr: "\u2190", rarr: "\u2192", uarr: "\u2191", darr: "\u2193", dagger: "\u2020", iexcl: "\u00a1", iquest: "\u00bf",
+  aacute: "\u00e1", agrave: "\u00e0", acirc: "\u00e2", atilde: "\u00e3", auml: "\u00e4", aring: "\u00e5",
+  ccedil: "\u00e7", eacute: "\u00e9", egrave: "\u00e8", ecirc: "\u00ea", euml: "\u00eb", iacute: "\u00ed",
+  igrave: "\u00ec", icirc: "\u00ee", iuml: "\u00ef", ntilde: "\u00f1", oacute: "\u00f3", ograve: "\u00f2",
+  ocirc: "\u00f4", otilde: "\u00f5", ouml: "\u00f6", oslash: "\u00f8", uacute: "\u00fa", ugrave: "\u00f9",
+  ucirc: "\u00fb", uuml: "\u00fc", yacute: "\u00fd", szlig: "\u00df",
+};
+const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,7});/gi, (m, e: string) => {
   if (e[0] !== "#") return NAMED[e.toLowerCase()] ?? m;
   const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
   if (n === 160) return " ";
@@ -320,15 +313,20 @@ const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg
 // Inline elements add no space where their tags sit ("December 20<sup>th</sup>" reads "December 20th").
 const INLINE = "a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr";
 const NOT_HS = (q: string) => `[^${q}hsp]|h(?!idden)|s(?!tyle)|p(?!opover)`;
-const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
-const TOKEN = new RegExp(
-  `((?:[^<]+|<(?![a-z!/?])|${PLAIN_TAG})+)` +
-    `|<!--(?:>|->|[\\s\\S]*?(?:--!?>|$))|<[!?][^>]*>` +
-    `|<(${RAW})(?![a-z0-9-])((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
-    `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`,
-  "g",
-);
-const PLAIN_TAGS = new RegExp(PLAIN_TAG, "g");
+const plainTag = (special: string) => `<\\/?(?!${special})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
+const tokenSource = (special: string) =>
+  `((?:[^<]+|<(?![a-z!/?])|${plainTag(special)})+)` +
+  `|<!--(?:>|->|[\\s\\S]*?(?:--!?>|$))|<[!?][^>]*>` +
+  `|<(${RAW})(?![a-z0-9-])((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
+  `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`;
+const TOKEN = new RegExp(tokenSource(SPECIAL), "g");
+const PLAIN_TAGS = new RegExp(plainTag(SPECIAL), "g");
+const IS_SPECIAL = new RegExp(`^${SPECIAL}$`);
+// Inside a hidden element the same tokenizer runs with that element's own name made special, so its
+// nested opens and closes are seen as tokens while comments, raw text and quoted attribute values are
+// still consumed whole (a "</div>" inside any of them does not end a hidden <div>). One regex per
+// distinct hidden name per page; past this many the visible text ends there (fail closed).
+const MAX_HIDDEN_NAMES = 32;
 const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])(?:[^>"'<]|"[^"]*"|'[^']*')*>`, "g");
 const INLINE_NAME = new RegExp(`^(?:${INLINE})$`);
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
@@ -339,27 +337,33 @@ const MAX_SPECIAL_TOKENS = 2000;
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
-  const lower = html.toLowerCase();
+  // ASCII-only lowercasing keeps every offset equal to the original's ("\u0130".toLowerCase() is two
+  // characters), so slices of `lower` and `html` line up.
+  const lower = html.replace(/[A-Z]+/g, (r) => r.toLowerCase());
   const parts: string[] = [];
   let title: string | undefined, titleSeen = false, inBody = false, foreign = 0, last = 0, stopped = false, special = 0;
-  const re = new RegExp(TOKEN.source, "g");
+  let hidden: { name: string; depth: number } | undefined;
+  const tokenizers = new Map<string, RegExp>();
+  let re = new RegExp(TOKEN.source, "g");
+  const switchTo = (next: RegExp) => { next.lastIndex = re.lastIndex; re = next; };
+  const out = (t: string) => { if (!hidden) parts.push(t); };
   const text = (from: number, to: number) => {
     if (to <= from) return true;
     // One character past the gap: a plain run can start right after an unterminated "<a".
     const t = lower.slice(from, to), u = lower.slice(from, to + 1).search(UNTERMINATED);
-    if (u >= 0 && u < t.length) { parts.push(t.slice(0, u)); return false; }
-    parts.push(t);
+    if (u >= 0 && u < t.length) { out(t.slice(0, u)); return false; }
+    out(t);
     return true;
   };
   for (let m = re.exec(lower); m; m = re.exec(lower)) {
     if (!text(last, m.index)) { stopped = true; break; }
     last = re.lastIndex;
     if (m[1]) { // plain run: inline tags vanish, other tags become spaces
-      parts.push(m[1].replace(INLINE_TAGS, "").replace(PLAIN_TAGS, " "));
+      if (!hidden) parts.push(m[1].replace(INLINE_TAGS, "").replace(PLAIN_TAGS, " "));
       continue;
     }
     // Comments and inline elements add no space; other elements separate words.
-    parts.push(m[0].startsWith("<!") || (m[6] && INLINE_NAME.test(m[6])) ? "" : " ");
+    out(m[0].startsWith("<!") || (m[6] && INLINE_NAME.test(m[6])) ? "" : " ");
     if (++special > MAX_SPECIAL_TOKENS) { stopped = true; break; }
     if (m[2]) { // raw-text element: visible only for textarea and xmp; a closed <title> before <body> is the page title
       const start = m.index + 2 + m[2].length + m[3]!.length;
@@ -368,34 +372,50 @@ export function scanPage(html: string): { text: string; title?: string } {
       // "<!--" then "<script" inside a script enters the double-escaped state, where "</script>" does
       // not end the script. Rare on real pages, so the visible text simply ends here (fail closed).
       if (m[2] === "script" && /<!--(?:(?!-->)[\s\S])*<script[\s/>]/.test(m[4]!)) { stopped = true; break; }
-      if (m[2] === "textarea" || m[2] === "xmp") parts.push(m[4]!, " ");
-      // The page title is the first <title> (one inside <svg> or <math> titles that drawing, not the
-      // page). A first title too short to name anything means no title, not the next one.
-      if (m[2] === "title" && !titleSeen && !inBody && foreign === 0) {
+      const body = html.slice(start, start + m[4]!.length);
+      // <textarea> decodes entities; <xmp> shows them as written.
+      if (m[2] === "textarea") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()) + " ");
+      if (m[2] === "xmp") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()).replace(/&/g, "&amp;") + " ");
+      // The page title is the first <title> (one inside <svg> or <math> titles that drawing, and one in
+      // hidden or inert content is not an element of the page). A first title too short to name
+      // anything means no title, not the next one.
+      if (m[2] === "title" && !titleSeen && !inBody && foreign === 0 && !hidden) {
         titleSeen = true;
-        const t = decode(html.slice(start, start + m[4]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+        const t = decode(body).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = t.slice(0, 200);
       }
       continue;
     }
     const name = m[6];
+    if (!name) continue; // comment, doctype
+    // "/>" closes an element only inside <svg> or <math>; in HTML "<div/>" opens a <div>.
+    const selfClosing = lower.charCodeAt(re.lastIndex - 2) === 47 && foreign > 0;
+    const isClose = !!m[5];
     if (name === "svg" || name === "math") {
-      const selfClosing = lower.charCodeAt(re.lastIndex - 2) === 47;
-      if (m[5]) foreign = Math.max(0, foreign - 1);
-      else if (!selfClosing) foreign++;
+      if (isClose) foreign = Math.max(0, foreign - 1);
+      else if (lower.charCodeAt(re.lastIndex - 2) !== 47) foreign++;
     }
-    if (!name || m[5]) continue; // comment, doctype, or a closing tag
+    const empty = VOID.has(name) || selfClosing;
+    if (hidden) {
+      if (name === hidden.name && !empty) hidden.depth += isClose ? -1 : 1;
+      if (hidden.depth === 0) { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
+      continue;
+    }
+    if (isClose) continue;
     if (name === "body") inBody = true;
-    if (!isHidden(name, m[7]!)) continue;
-    const gt = re.lastIndex - 1;
-    if (VOID.has(name) || lower.charCodeAt(gt - 1) === 47) continue; // no content to hide
-    const end = skipElement(lower, name, gt);
-    if (end < 0) { stopped = true; break; }
-    re.lastIndex = last = end;
+    if (empty || !isHidden(name, m[7]!)) continue;
+    let tok = tokenizers.get(name);
+    if (!tok) {
+      if (tokenizers.size >= MAX_HIDDEN_NAMES) { stopped = true; break; }
+      tok = new RegExp(IS_SPECIAL.test(name) ? TOKEN.source : tokenSource(`(?:${SPECIAL}|${name}(?![a-z0-9-]))`), "g");
+      tokenizers.set(name, tok);
+    }
+    hidden = { name, depth: 1 };
+    switchTo(tok);
   }
   if (!stopped) text(last, lower.length);
   const joined = parts.join("");
-  return { text: (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " "), ...(title ? { title } : {}) };
+  return { text: (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " ").toLowerCase(), ...(title ? { title } : {}) };
 }
 
 export const pageText = (html: string) => scanPage(html).text;
@@ -444,6 +464,8 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   if (!deadline || new Date(deadline).getTime() <= now.getTime()) return undefined;
   const quote = c.deadlineQuote.trim();
   if (quote.length < 8 || quote.length > 300 || !quoteNamesDate(quote, deadline)) return undefined;
+  // A quote with no year ("closes December 20") names that day's next occurrence, not one years ahead.
+  if (!/(?<![0-9])(19|20)[0-9]{2}(?![0-9])/.test(quote) && new Date(deadline).getTime() - now.getTime() > 366 * 86_400_000) return undefined;
 
   if (!robotsCache.has(u.host)) {
     try {
@@ -464,7 +486,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // Cheap pre-check on the raw page before the full scan (saves CPU on pages that cannot pass).
   if (!html.toLowerCase().includes("solana")) return undefined;
   const { text, title } = scanPage(html);
-  if (!text.includes("solana") || !text.includes(norm(quote))) return undefined;
+  if (!text.includes("solana") || !norm(text).includes(norm(quote))) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
