@@ -144,13 +144,22 @@ export function useNotificationDeepLink() {
         }
         record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
         notFound()
-      } else if (handled === null) {
+      } else if (handled === 'unreadable') {
         // The app cannot tell whether this tap was already opened (the record could not be read and
-        // this process has not seen it, or too many taps could not be saved), so it may be Android
-        // replaying an old launch tap. Not opening it is the safer mistake: the user sees why and can
-        // try again. If storage stays broken, taps keep showing this message instead of opening.
+        // this process has not seen it), so it may be Android replaying an old launch tap. Not
+        // opening it is the safer mistake: the user sees why and can try again. If storage stays
+        // broken, taps keep showing this message instead of opening.
         record('tap record unreadable')
         cannotOpen('The app could not check whether this notification was already opened.')
+        return
+      } else if (handled === 'full') {
+        // The record was read, but this process could not save its last taps, so it cannot tell a
+        // new tap from a repeat. Try again cannot clear that; a restart does (it starts with an empty
+        // unsaved set, at the stated risk that one of those unsaved taps opens once more).
+        record('too many taps could not be saved')
+        cannotOpen(
+          'The app could not save the notifications it opened recently, so it cannot tell whether this one is new. Restart the app to open it.',
+        )
         return
       } else {
         let opened = false

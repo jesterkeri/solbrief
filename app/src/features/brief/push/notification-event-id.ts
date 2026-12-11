@@ -71,9 +71,16 @@ const isObject = (v: unknown) => typeof v === 'object' && v !== null && !Array.i
 const absentOr = (v: unknown, ok: (v: unknown) => boolean) => v == null || ok(v)
 
 export function dataContainersOk(response: Tapped | null | undefined): boolean {
-  const request = response?.notification?.request
-  const trigger: unknown = request?.trigger
-  if (!absentOr(request?.content?.data, isObject) || !absentOr(trigger, isObject)) {
+  // The envelopes too: optional chaining would read a number or string there as "no data" and let
+  // another place's eventId through.
+  const notification: unknown = response?.notification
+  const request: unknown = response?.notification?.request
+  const content: unknown = response?.notification?.request?.content
+  if (!absentOr(notification, isObject) || !absentOr(request, isObject) || !absentOr(content, isObject)) {
+    return false
+  }
+  const trigger: unknown = response?.notification?.request?.trigger
+  if (!absentOr(response?.notification?.request?.content?.data, isObject) || !absentOr(trigger, isObject)) {
     return false
   }
   const remote: unknown = (trigger as { remoteMessage?: unknown } | null | undefined)?.remoteMessage
@@ -101,9 +108,13 @@ export function pushIdFromResponse(response: Tapped | null | undefined): string 
   return fieldFromResponse(response, 'pushId').value
 }
 
+// The action as received: its text, missing, or present with another type (named by its JS type,
+// never its value), so the diagnostic never shows a value that was not sent.
+export type ActionSeen = { value: string } | { missing: true } | { malformedType: string }
+
 // Keys only (never values) for the on-screen diagnostic.
 export function describeResponse(response: Tapped | null | undefined): {
-  action: string
+  action: ActionSeen
   contentKeys: string[]
   remoteKeys: string[]
 } {
@@ -112,8 +123,15 @@ export function describeResponse(response: Tapped | null | undefined): {
   const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
     ?.data
   return {
-    action: typeof response?.actionIdentifier === 'string' ? response.actionIdentifier : 'none',
+    action: actionSeen(response?.actionIdentifier),
     contentKeys: data && typeof data === 'object' ? Object.keys(data) : [],
     remoteKeys: remote && typeof remote === 'object' ? Object.keys(remote) : [],
   }
+}
+
+function actionSeen(action: unknown): ActionSeen {
+  if (typeof action === 'string') {
+    return { value: action }
+  }
+  return action == null ? { missing: true } : { malformedType: Array.isArray(action) ? 'array' : typeof action }
 }

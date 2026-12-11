@@ -175,9 +175,12 @@ test('the in-memory record is bounded in count and in size', async () => {
   // Holding every key whole would be about 200 MB; compact keys are about 2000 x 230 chars.
   assert.ok(grown < 20 * 1024 * 1024, `heap grew ${Math.round(grown / 1024 / 1024)} MB`)
   // Codex day1 r4 F1: unsaved taps are never dropped (nothing else remembers them); once 2000 pile
-  // up, a new tap gets "cannot tell" (null) instead of a false "not handled".
+  // up, a new tap gets "cannot tell" instead of a false "not handled". Since Codex day1 r5 F3 that
+  // answer says why ('unreadable' or 'full'), not the old null shared by both.
   assert.equal(taps.wasHandled(long(0)), true, 'the oldest unsaved tap is still remembered')
   assert.equal(taps.wasHandled(long(1999)), true)
-  assert.equal(taps.wasHandled(long(2000)), null, 'past the bound, a new tap cannot be tracked')
+  // Reads fail in this test, so the reason given is the failed read; 'full' with a readable record is
+  // tested in codex-day1-r5.test.ts.
+  assert.equal(taps.wasHandled(long(2000)), 'unreadable', 'past the bound, a new tap cannot be tracked')
   stub.state.failReads = false
 })

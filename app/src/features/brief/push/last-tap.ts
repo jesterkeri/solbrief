@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
+import type { ActionSeen } from '@/features/brief/push/notification-event-id'
+
 // What happened to the most recent notification tap, shown on the Notification test screen so a
 // failed deep link can be diagnosed from a screenshot (no device logs needed). Data keys and the
 // eventId, never other values. Those come from push data, so setLastTap shows each one in quotes
@@ -20,7 +22,7 @@ export type LastTap = {
 // eventIdInvalid is true when one was there but unusable (wrong type, empty, or copies disagree).
 // action and the key lists are null when the response could not be read (shown as unknown, unquoted).
 export type TapReport = Omit<LastTap, 'action' | 'contentKeys' | 'eventId' | 'remoteKeys'> & {
-  action: string | null
+  action: ActionSeen | string | null // a plain string is a received action
   contentKeys: string[] | null
   remoteKeys: string[] | null
   eventId: string | null
@@ -49,9 +51,23 @@ function quoteKeys(keys: string[]): string[] {
   return keys.length > MAX_KEYS_SHOWN ? [...shown, `(+${keys.length - MAX_KEYS_SHOWN} more)`] : shown
 }
 
+// Only a received string is quoted; the other cases are the app's own words.
+function showAction(action: ActionSeen | string | null): string {
+  if (action === null) {
+    return 'unknown'
+  }
+  if (typeof action === 'string') {
+    return quote(action)
+  }
+  if ('value' in action) {
+    return quote(action.value)
+  }
+  return 'missing' in action ? 'none given' : `malformed (${action.malformedType}, not text)`
+}
+
 export function setLastTap(tap: TapReport) {
   current = {
-    action: tap.action === null ? 'unknown' : quote(tap.action),
+    action: showAction(tap.action),
     at: tap.at,
     contentKeys: tap.contentKeys === null ? ['unknown'] : quoteKeys(tap.contentKeys),
     eventId: tap.eventIdUnknown

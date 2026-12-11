@@ -83,8 +83,9 @@ const pressTryAgain = () => {
   retry.onPress()
 }
 
-// Finding 1: with writes failing, a repeat of the same listener delivery after 2000 later taps still acts once.
-test('review probe: same listener delivery under write failure after cache fills acts once', async () => {
+// Finding 1: with writes failing, a repeat of the same listener delivery after 1998 later taps (one
+// short of filling the unsaved set) still acts once. Filling the set is tested separately.
+test('review probe: same listener delivery under write failure, after 1998 later unsaved taps, acts once', async () => {
   stub.disk.clear()
   const hook = await newProcess()
   hook()

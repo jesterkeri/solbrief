@@ -4,8 +4,9 @@ import { createMMKV } from 'react-native-mmkv'
 // process: when it restores the activity after process death, expo-notifications re-reads the
 // launch intent's extras in onCreate and reports that tap again. This record is what stops it. A
 // tap the app never handled (navigation failed, or the process died first) is not in it, so the
-// replay opens it then, as it should. Bounded to the newest MAX_KEYS taps: an old launch tap would
-// act again only after more than MAX_KEYS newer distinct taps (years of a few pushes a day).
+// replay opens it then, as it should. Bounded to the newest MAX_KEYS taps, the tap itself included:
+// an old launch tap can act again once MAX_KEYS or more newer distinct taps were saved after it
+// (years of a few pushes a day).
 // Read from storage on every call, never cached in memory, so a new process sees what an old one
 // saved.
 const storage = createMMKV({ id: 'notification-taps' })
@@ -14,8 +15,8 @@ const storage = createMMKV({ id: 'notification-taps' })
 const inMemory = new Set<string>()
 // Taps this process handled but could not save (the read or the write failed). These are never
 // dropped, since nothing else remembers them. When MAX_KEYS of them pile up, the app can no longer
-// tell a repeat from a new tap, so wasHandled answers null for every new tap (the caller then holds
-// it back rather than risk opening a delivery twice).
+// tell a repeat from a new tap, so wasHandled answers 'full' for every new tap (the caller then holds
+// it back rather than risk opening a delivery twice, and tells the user a restart clears it).
 const unsaved = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 2000
@@ -71,23 +72,23 @@ function rememberInMemory(saved: string): void {
   }
 }
 
-// true when the tap was handled, false when it was not, null when the app cannot tell: the record
-// could not be read and this process has not seen the tap, or too many of this process's taps could
-// not be saved to keep tracking new ones.
-export function wasHandled(key: string): boolean | null {
+// true when the tap was handled, false when it was not; when the app cannot tell, why: 'unreadable'
+// (the record could not be read and this process has not seen the tap) or 'full' (the record was
+// read, but MAX_KEYS of this process's taps could not be saved, so new ones cannot be tracked).
+export function wasHandled(key: string): boolean | 'unreadable' | 'full' {
   const saved = diskKey(key)
   if (inMemory.has(saved) || unsaved.has(saved)) {
     return true
   }
   const stored = load()
   if (stored === null) {
-    return null
+    return 'unreadable'
   }
   if (stored.includes(saved)) {
     rememberInMemory(saved)
     return true
   }
-  return unsaved.size >= MAX_KEYS ? null : false
+  return unsaved.size >= MAX_KEYS ? 'full' : false
 }
 
 // Throws when the write fails (after remembering the tap in this process).
