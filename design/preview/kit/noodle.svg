@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -60 412 700">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C4A6FF"/><stop offset=".45" stop-color="#9945FF"/><stop offset="1" stop-color="#4A12B8"/>
+    </linearGradient>
+    <filter id="soft" filterUnits="userSpaceOnUse" x="-100" y="-160" width="620" height="900"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="soft2" filterUnits="userSpaceOnUse" x="-100" y="-160" width="620" height="900"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <filter id="bumps" filterUnits="userSpaceOnUse" x="-100" y="-160" width="620" height="900">
+      <feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="2" seed="4" result="n"/>
+      <feDiffuseLighting in="n" surfaceScale="1.6" lighting-color="#fff" result="l"><feDistantLight azimuth="225" elevation="55"/></feDiffuseLighting>
+      <feComposite in="l" in2="SourceGraphic" operator="in" result="t"/>
+      <feBlend in="SourceGraphic" in2="t" mode="multiply"/>
+    </filter>
+    <path id="p" d="M470 60 C320 30 180 80 165 185 C150 300 330 310 318 210 C306 120 122 142 96 268 C70 392 214 430 156 552 C134 598 60 618 -60 600"/>
+  </defs>
+  <g fill="none" stroke-linecap="round">
+    <use href="#p" stroke="#22075E" stroke-width="104"/>
+    <g filter="url(#bumps)"><use href="#p" stroke="url(#body)" stroke-width="92"/></g>
+    <use href="#p" stroke="#3A0E94" stroke-width="40" transform="translate(9 12)" opacity=".55" filter="url(#soft)"/>
+    <use href="#p" stroke="#D9C2FF" stroke-width="26" transform="translate(-12 -14)" opacity=".75" filter="url(#soft)"/>
+    <use href="#p" stroke="#F6EEFF" stroke-width="6" transform="translate(-18 -21)" opacity=".8" filter="url(#soft2)"/>
+  </g>
+</svg>
