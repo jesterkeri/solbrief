@@ -29,7 +29,10 @@ function readTap(response: Notifications.NotificationResponse) {
     eventId ?? null,
     pushId ?? null,
   ])
-  return { eventId, key, source, wellFormed: identifierOk && dateOk }
+  // Expo gives every real tap an identifier and a date. Without either there is nothing to tell
+  // two deliveries apart, so such a tap is never deduped.
+  const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
+  return { eventId, identified, key, source, wellFormed: identifierOk && dateOk }
 }
 
 function safeDescribe(response: Notifications.NotificationResponse) {
@@ -74,6 +77,11 @@ export function useNotificationDeepLink() {
         return
       }
       const { eventId, key, source } = tap
+      const opens = tap.wellFormed && isValidEventId(eventId)
+      // A tap that opens a card is always deduped. One that only shows "Event not found" is deduped
+      // only when it can be told apart from other bad taps; otherwise every bad tap would share one
+      // key and only the first would ever show the error.
+      const deduped = opens || (tap.wellFormed && tap.identified)
       // One key per delivered notification. The identifier alone is not unique (Android uses a
       // push's `tag`, or a message id that can be null), so the key adds the send time, the event id
       // and the pushId our backend puts in every push. A hand-sent push has no pushId, so two of them
@@ -82,7 +90,7 @@ export function useNotificationDeepLink() {
       // new process) matches and acts once. Our pushes keep autoDismiss's default (true), so a tapped
       // notification leaves the shade; one kept with autoDismiss false would open only on its first
       // tap. A tap is recorded only once it was handled, so a failed navigation can be retried.
-      if (wasHandled(key)) {
+      if (deduped && wasHandled(key)) {
         return
       }
       const shown = eventId ?? 'none'
@@ -94,8 +102,10 @@ export function useNotificationDeepLink() {
           result,
           source,
         })
-      if (!tap.wellFormed || !isValidEventId(eventId)) {
-        remember(key)
+      if (!opens || !isValidEventId(eventId)) {
+        if (deduped) {
+          remember(key)
+        }
         record(tap.wellFormed ? 'invalid event id' : 'malformed response')
         notFound()
       } else {
