@@ -133,12 +133,16 @@ export function robotsAllows(robots: string, path: string): boolean {
   return best ? best.allow : true;
 }
 
-// RFC 9309 2.2.2: compare in one encoding. Non-ASCII characters are percent-encoded (UTF-8) and
-// existing escapes are upper-cased, in both the rule and the path.
+// RFC 9309 2.2.2: compare in one encoding. Non-ASCII characters are percent-encoded (UTF-8), escapes
+// of unreserved characters (letters, digits, "-", ".", "_", "~") are decoded, and other escapes are
+// upper-cased, in both the rule and the path. So /%61dmin is /admin and /%7Esecret is /~secret.
 export function encodePath(s: string): string {
   let out = "";
   for (const ch of s) out += ch.charCodeAt(0) > 0x7e ? encodeURIComponent(ch) : ch;
-  return out.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase());
+  return out.replace(/%([0-9a-f]{2})/gi, (m, h: string) => {
+    const c = String.fromCharCode(parseInt(h, 16));
+    return /[A-Za-z0-9\-._~]/.test(c) ? c : m.toUpperCase();
+  });
 }
 
 // Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
@@ -179,13 +183,18 @@ export function tagEnd(lower: string, lt: number): number {
   return -1;
 }
 
+// Reads the attributes as a browser does (names outside quotes, values with entities decoded), so
+// neither the word "hidden" inside some other value nor an entity-encoded style fools it.
+const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 function isHidden(tag: string): boolean {
-  if (/(^|[\s"'])hidden([\s=/]|$)/.test(tag)) return true;
-  if (/aria-hidden\s*=\s*["']?true/.test(tag)) return true;
-  const st = tag.indexOf("style");
-  if (st >= 0) {
-    const css = tag.slice(st).replace(/\s+/g, "");
-    if (css.includes("display:none") || css.includes("visibility:hidden")) return true;
+  for (const m of tag.matchAll(ATTR)) {
+    const name = m[1]!, value = decode(m[2] ?? m[3] ?? m[4] ?? "").toLowerCase();
+    if (name === "hidden") return true;
+    if (name === "aria-hidden" && value.trim() === "true") return true;
+    if (name === "style") {
+      const css = value.replace(/\s+/g, "");
+      if (css.includes("display:none") || css.includes("visibility:hidden")) return true;
+    }
   }
   return false;
 }
@@ -227,13 +236,14 @@ const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6
 // other tag (closing slash, name, attributes). An unclosed comment or raw-text body runs to the end.
 // Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
 // alternative, so a failed match is cheap and the scan stays linear.
-const SPECIAL = "(?:script|style|textarea|title|template|noscript|body)(?![a-z0-9-])";
+const RAW = "script|style|textarea|title|iframe|noembed|noframes";
+const SPECIAL = `(?:${RAW}|template|noscript|body|svg|math)(?![a-z0-9-])`;
 const NOT_HS = (q: string) => `[^${q}hs]|h(?!idden)|s(?!tyle)`;
 const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
 const TOKEN = new RegExp(
   `((?:[^<]+|<(?![a-z!/?])|${PLAIN_TAG})+)` +
-    `|<!--[\\s\\S]*?(?:-->|$)|<[!?][^>]*>` +
-    `|<(script|style|textarea|title)\\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2[\\s/]*>|$)` +
+    `|<!--(?:>|->|[\\s\\S]*?(?:--!?>|$))|<[!?][^>]*>` +
+    `|<(${RAW})\\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
     `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`,
   "g",
 );
@@ -248,7 +258,7 @@ export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   const lower = html.toLowerCase();
   const parts: string[] = [];
-  let title: string | undefined, inBody = false, last = 0, stopped = false, special = 0;
+  let title: string | undefined, inBody = false, foreign = 0, last = 0, stopped = false, special = 0;
   const re = new RegExp(TOKEN.source, "g");
   const text = (from: number, to: number) => {
     if (to <= from) return true;
@@ -271,13 +281,22 @@ export function scanPage(html: string): { text: string; title?: string } {
       const start = m.index + 2 + m[2].length + m[3]!.length;
       const closed = re.lastIndex > start + m[4]!.length;
       if (!closed) { stopped = true; break; }
-      if (m[2] === "title" && !title && !inBody) {
+      // "<!--" then "<script" inside a script enters the double-escaped state, where "</script>" does
+      // not end the script. Rare on real pages, so the visible text simply ends here (fail closed).
+      if (m[2] === "script" && /<!--(?:(?!-->)[\s\S])*<script[\s/>]/.test(m[4]!)) { stopped = true; break; }
+      // A <title> inside <svg> or <math> titles that drawing, not the page.
+      if (m[2] === "title" && !title && !inBody && foreign === 0) {
         const t = decode(html.slice(start, start + m[4]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = t.slice(0, 200);
       }
       continue;
     }
     const name = m[6];
+    if (name === "svg" || name === "math") {
+      const selfClosing = lower.charCodeAt(re.lastIndex - 2) === 47;
+      if (m[5]) foreign = Math.max(0, foreign - 1);
+      else if (!selfClosing) foreign++;
+    }
     if (!name || m[5]) continue; // comment, doctype, or a closing tag
     if (name === "body") inBody = true;
     const attrs = m[7]!;
