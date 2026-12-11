@@ -13,10 +13,19 @@ const storage = createMMKV({ id: 'notification-taps' })
 const inMemory = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 2000
+const MAX_KEY_LENGTH = 1000
 
-function load(): string[] {
+// The stored keys, [] when there are none or the stored value is unusable, or null when the read
+// itself failed. A failed read must never be saved over the record: that would erase every older tap.
+function load(): string[] | null {
+  let raw: string | undefined
   try {
-    const parsed: unknown = JSON.parse(storage.getString(KEY) ?? '[]')
+    raw = storage.getString(KEY)
+  } catch {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '[]')
     return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : []
   } catch {
     return []
@@ -24,12 +33,21 @@ function load(): string[] {
 }
 
 export function wasHandled(key: string): boolean {
-  return inMemory.has(key) || load().includes(key)
+  return inMemory.has(key) || (load()?.includes(key) ?? false)
 }
 
 export function markHandled(key: string): void {
   inMemory.add(key)
-  const keys = load().filter((k) => k !== key)
+  // Only hostile push data makes a key this long (a valid event id is at most 64 characters); keeping
+  // it in memory only stops 2000 of them filling the disk.
+  if (key.length > MAX_KEY_LENGTH) {
+    return
+  }
+  const stored = load()
+  if (stored === null) {
+    return
+  }
+  const keys = stored.filter((k) => k !== key)
   keys.push(key)
   storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
 }

@@ -11,7 +11,7 @@ export const useSyncExternalStore = () => null
 export const useRef = (v) => (state.ref ??= { current: v })
 export const useEffect = (fn) => { state.cleanup = fn() }
 export const useRouter = () => ({ navigate: (a) => { if (state.throwNext) { state.throwNext = false; throw new Error('navigator busy') } state.navigations.push(a.params.id) } })
-export const useRootNavigationState = () => ({ key: 'k' })
+export const useRootNavigationState = () => (state.notReady ? undefined : { key: 'k' })
 export const getLastNotificationResponse = () => state.last
 export const addNotificationResponseReceivedListener = (l) => { state.listeners.push(l); return { remove() {} } }
 export const clearLastNotificationResponseAsync = () => { state.last = null; return Promise.resolve() }
@@ -126,4 +126,36 @@ test('the disk record still knows a tap after 1500 newer taps, in a new process'
   for (let i = 0; i < 1500; i++) first.markHandled(`later-${i}`)
   const reloaded = (await import(readerUrl)) as typeof import('./handled-taps.ts')
   assert.equal(reloaded.wasHandled('oldest-launch-tap'), true)
+})
+
+// Adversary r13 coverage gaps: the readiness gate and clearing the launch response were untested.
+test('nothing is handled before the root navigator is ready', () => {
+  freshProcess()
+  stub.state.notReady = true
+  stub.state.last = tap('msg-not-ready', 1765400000001, 'evt-wait')
+  useNotificationDeepLink()
+  assert.deepEqual(stub.state.navigations, [])
+  assert.equal(stub.state.listeners.length, 0)
+  stub.state.notReady = false
+  useNotificationDeepLink()
+  assert.deepEqual(stub.state.navigations, ['evt-wait'])
+})
+
+test('a handled launch response is cleared', () => {
+  freshProcess()
+  stub.state.last = tap('msg-clear', 1765400000002, 'evt-clear')
+  useNotificationDeepLink()
+  assert.deepEqual(stub.state.navigations, ['evt-clear'])
+  assert.equal(stub.state.last, null)
+})
+
+test('an oversized key (hostile data) is remembered in memory but never written to disk', async () => {
+  const writerUrl: string = './handled-taps.ts?long-writer'
+  const readerUrl: string = './handled-taps.ts?long-reader'
+  const writer = (await import(writerUrl)) as typeof import('./handled-taps.ts')
+  const huge = 'x'.repeat(1001)
+  writer.markHandled(huge)
+  assert.equal(writer.wasHandled(huge), true)
+  const reader = (await import(readerUrl)) as typeof import('./handled-taps.ts')
+  assert.equal(reader.wasHandled(huge), false)
 })

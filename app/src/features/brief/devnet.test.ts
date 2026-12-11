@@ -15,3 +15,8 @@ test('rejects mainnet and anything else, even when the cluster is labelled devne
     assert.throws(() => assertDevnetGenesis(hash), /not Solana devnet/)
   }
 })
+
+test('the devnet genesis hash is the real one (adversary r13: no test pinned the constant)', () => {
+  // Read from https://api.devnet.solana.com (getGenesisHash).
+  assert.equal(DEVNET_GENESIS_HASH, 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG')
+})
