@@ -32,9 +32,14 @@ export const FRESH_MAX_POINTS = 10;
 export const FRESH_WINDOW_HOURS = 24;
 export const DEADLINE_MAX_POINTS = 20;
 export const DEADLINE_WINDOW_HOURS = 168;     // deadline closer than a week starts to score
+export const DEADLINE_FULL_HOURS = 24;        // closing within a day scores full deadline points
 export const NO_DEADLINE_POINTS = 10;         // no deadline: fit and freshness decide, so a fresh match on
                                               // two or more skills clears the bar (handoff 4c)
-export const MAX_PUSH_AGE_HOURS = 48;         // older events stay in the feed but never push
+export const MAX_PUSH_AGE_HOURS = 48;         // market events older than this stay in the feed but never push
+export const SDK_MAX_PUSH_AGE_HOURS = 168;    // a major release older than a week no longer pushes
+                                              // (opportunities have no age cap: their deadline decides)
+export const CLOCK_SKEW_MS = 5 * 60_000;      // an event stamped later than now + this is not known yet
+const MAX_PCT = 10_000, MAX_USD = 1e12;       // beyond these a value is corrupt, not news
 export const FIT_BASE_POINTS = 10;            // first matching skill
 export const FIT_EXTRA_POINTS = 5;            // each further matching skill
 export const FIT_MAX_POINTS = 20;
@@ -57,33 +62,40 @@ function freshness(e: Event, now: Date): number {
 }
 
 function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
+  // An event from after `now` (a replay clock behind live data, or a bad stamp) does not exist yet.
+  if (Date.parse(e.observedAt) > now.getTime() + CLOCK_SKEW_MS) return undefined;
   const fresh = freshness(e, now);
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token ?? "";
-    const followed = user.followedTokens.some((t) => norm(t) === norm(tok)) ||
-      (e.type === "liquidity_withdrawal" && !!e.subject.pool && user.followedPools.includes(e.subject.pool));
+    const tokenFollowed = !!tok && user.followedTokens.some((t) => norm(t) === norm(tok));
+    const poolFollowed = e.type === "liquidity_withdrawal" && !!e.subject.pool && user.followedPools.includes(e.subject.pool);
+    const followed = tokenFollowed || poolFollowed;
     const found = Object.entries(user.holdings).find(([t]) => norm(t) === norm(tok))?.[1];
     const heldUsd = num(found) && found > 0 ? found : 0;
     const held = heldUsd > 0;
     if (!followed && !held) return undefined;
-    let size: number;
+    let size: number, label: string;
     const why: string[] = [];
     const who = tok || "this pool";
     if (e.type === "price_move") {
       const pct = e.evidence.pctMove;
-      if (!num(pct) || Math.abs(pct) < PRICE_MOVE_MIN_PCT) return undefined;
+      if (!num(pct) || Math.abs(pct) < PRICE_MOVE_MIN_PCT || pct < -100 || pct > MAX_PCT) return undefined;
       size = SIZE_MAX_POINTS * clamp01(Math.abs(pct) / (2 * PRICE_MOVE_MIN_PCT));
-      why.push(`${who} ${pct < 0 ? "fell" : "rose"} ${Math.abs(Math.round(pct * 10) / 10)}% in 24 hours.`);
+      const shown = (Math.round(Math.abs(pct) * 10) / 10).toString();
+      why.push(`${who} ${pct < 0 ? "fell" : "rose"} ${shown}% in 24 hours.`);
+      label = `${who}'s ${shown}% ${pct < 0 ? "fall" : "rise"}`;
     } else {
       const amt = e.evidence.amountUsd;
-      if (!num(amt) || amt < WITHDRAWAL_MIN_USD) return undefined;
+      if (!num(amt) || amt < WITHDRAWAL_MIN_USD || amt > MAX_USD) return undefined;
       size = SIZE_MAX_POINTS * clamp01(amt / (4 * WITHDRAWAL_MIN_USD));
       why.push(`${usd(amt)} was withdrawn from the ${who} pool in one transaction.`);
+      label = `The ${usd(amt)} withdrawal from the ${who} pool`;
     }
-    if (followed) why.unshift(`You follow ${who}.`);
+    if (tokenFollowed) why.unshift(`You follow ${tok}.`);
+    else if (poolFollowed) why.unshift("You follow this pool.");
     if (held) why.push(`You hold ${tok}, which counts a little but never wins on its own.`);
     const exposure = EXPOSURE_MAX_POINTS * clamp01(heldUsd / EXPOSURE_FULL_USD);
-    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, pushable: followed, why, label: `The ${who} ${e.type === "price_move" ? "move" : "withdrawal"}`, held };
+    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, pushable: followed, why, label, held };
   }
   if (e.type === "opportunity") {
     const dl = e.deadline ? Date.parse(e.deadline) : undefined;
@@ -98,7 +110,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     if (!regionOk && !remoteOk) return undefined;
     const fit = Math.min(FIT_MAX_POINTS, FIT_BASE_POINTS + FIT_EXTRA_POINTS * (matched.length - 1));
     const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
-    const dlPts = left === undefined ? NO_DEADLINE_POINTS : DEADLINE_MAX_POINTS * clamp01(1 - left / DEADLINE_WINDOW_HOURS);
+    // Closing within a day is as urgent as it gets (full points); from a day to a week, points fall away.
+    const dlPts = left === undefined ? NO_DEADLINE_POINTS
+      : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
     const where = openToAll ? "It is open to everyone." : regionOk ? "It is open to your region." : "It can be done remotely.";
     const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, where];
     if (left !== undefined) why.push(`It closes in ${hours(left)}.`);
@@ -123,7 +137,11 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
     .sort((a, b) => Number(b.pushable) - Number(a.pushable) || b.score - a.score || a.e.id.localeCompare(b.e.id));
   const pushed = new Set(user.pushedEventIds);
-  const recent = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR <= MAX_PUSH_AGE_HOURS;
+  const recent = (s: Scored) => {
+    const age = (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
+    if (s.e.type === "opportunity") return true;
+    return age <= (s.e.type === "sdk_major" ? SDK_MAX_PUSH_AGE_HOURS : MAX_PUSH_AGE_HOURS);
+  };
   const top = scored.find((s) => s.pushable && s.score >= PUSH_BAR && !pushed.has(s.e.id) && recent(s));
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = {};
@@ -136,7 +154,9 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
       ? `${next.label} also qualified, but you only hold it and do not follow it, so it stayed in your feed.`
       : next.score >= PUSH_BAR && pushed.has(next.e.id)
         ? `${next.label} already reached you earlier, so it stayed in your feed.`
-        : `${next.label} also qualified, but ${first.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
+        : next.label === first.label
+          ? `Another event like it also qualified, but this one mattered more to you, so it stayed in your feed.`
+          : `${next.label} also qualified, but ${first.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
   }
   return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp } : {}) };
 }
