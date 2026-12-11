@@ -186,17 +186,44 @@ export function tagEnd(lower: string, lt: number): number {
 // Reads the attributes as a browser does (names outside quotes, values with entities decoded), so
 // neither the word "hidden" inside some other value nor an entity-encoded style fools it.
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-function isHidden(tag: string): boolean {
+// Inline CSS as a browser reads it: comments removed, the last display or visibility declaration
+// wins unless an earlier one is !important.
+function cssHides(style: string): boolean {
+  if (!style.includes("none") && !style.includes("hidden")) return false;
+  const last: Record<string, { value: string; important: boolean }> = {};
+  for (const decl of style.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "").split(";")) {
+    const i = decl.indexOf(":");
+    if (i < 0) continue;
+    const prop = decl.slice(0, i).trim();
+    if (prop !== "display" && prop !== "visibility") continue;
+    let value = decl.slice(i + 1).replace(/\s+/g, " ").trim();
+    const important = /!\s*important$/.test(value);
+    if (important) value = value.replace(/!\s*important$/, "").trim();
+    if (!last[prop]?.important || important) last[prop] = { important, value };
+  }
+  return last.display?.value === "none" || last.visibility?.value === "hidden";
+}
+
+// Elements a browser does not render: hidden ones, and by the HTML rendering rules a closed
+// <dialog>, a <datalist> and <rp> (ruby fallback).
+const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp"]);
+function isHidden(name: string, tag: string): boolean {
+  if (ALWAYS_HIDDEN.has(name)) return true;
+  if (name !== "dialog" && !tag.includes("hidden") && !tag.includes("style")) return false;
+  // A repeated attribute is ignored by browsers: the first one counts.
+  let open = false, aria = false, style = false;
   for (const m of tag.matchAll(ATTR)) {
-    const name = m[1]!, value = decode(m[2] ?? m[3] ?? m[4] ?? "").toLowerCase();
-    if (name === "hidden") return true;
-    if (name === "aria-hidden" && value.trim() === "true") return true;
-    if (name === "style") {
-      const css = value.replace(/\s+/g, "");
-      if (css.includes("display:none") || css.includes("visibility:hidden")) return true;
+    const n = m[1]!;
+    if (n === "hidden") return true;
+    if (n === "open") open = true;
+    if ((n === "aria-hidden" && !aria) || (n === "style" && !style)) {
+      let v = m[2] ?? m[3] ?? m[4] ?? "";
+      if (v.includes("&")) v = decode(v).toLowerCase();
+      if (n === "aria-hidden") { aria = true; if (v.trim() === "true") return true; }
+      else { style = true; if (cssHides(v)) return true; }
     }
   }
-  return false;
+  return name === "dialog" && !open;
 }
 
 // Index just past the end of the element whose open tag ends at `gt`, counting nested same-name
@@ -237,13 +264,13 @@ const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6
 // Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
 // alternative, so a failed match is cheap and the scan stays linear.
 const RAW = "script|style|textarea|title|iframe|noembed|noframes";
-const SPECIAL = `(?:${RAW}|template|noscript|body|svg|math)(?![a-z0-9-])`;
+const SPECIAL = `(?:${RAW}|template|noscript|dialog|datalist|rp|body|svg|math)(?![a-z0-9-])`;
 const NOT_HS = (q: string) => `[^${q}hs]|h(?!idden)|s(?!tyle)`;
 const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
 const TOKEN = new RegExp(
   `((?:[^<]+|<(?![a-z!/?])|${PLAIN_TAG})+)` +
     `|<!--(?:>|->|[\\s\\S]*?(?:--!?>|$))|<[!?][^>]*>` +
-    `|<(${RAW})\\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
+    `|<(${RAW})(?![a-z0-9-])((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
     `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`,
   "g",
 );
@@ -299,8 +326,7 @@ export function scanPage(html: string): { text: string; title?: string } {
     }
     if (!name || m[5]) continue; // comment, doctype, or a closing tag
     if (name === "body") inBody = true;
-    const attrs = m[7]!;
-    if (name !== "template" && name !== "noscript" && !(attrs && isHidden(attrs))) continue;
+    if (!isHidden(name, m[7]!)) continue;
     const gt = re.lastIndex - 1;
     if (VOID.has(name) || lower.charCodeAt(gt - 1) === 47) continue; // no content to hide
     const end = skipElement(lower, name, gt);
