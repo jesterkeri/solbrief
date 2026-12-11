@@ -21,8 +21,8 @@ function pick(obj: unknown, field: string): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined
 }
 
-function findField(response: Tapped, field: string): { value: string | undefined; source: EventIdSource } {
-  const request = response.notification?.request
+function findField(response: Tapped | null | undefined, field: string): { value: string | undefined; source: EventIdSource } {
+  const request = response?.notification?.request
   const fromContent = pick(request?.content?.data, field)
   if (fromContent !== undefined) {
     return { source: 'content.data', value: fromContent }
@@ -46,23 +46,23 @@ function findField(response: Tapped, field: string): { value: string | undefined
   return { source: 'none', value: undefined }
 }
 
-export function eventIdFromResponse(response: Tapped): { eventId: string | undefined; source: EventIdSource } {
+export function eventIdFromResponse(response: Tapped | null | undefined): { eventId: string | undefined; source: EventIdSource } {
   const { source, value } = findField(response, 'eventId')
   return { eventId: value, source }
 }
 
 // Our backend gives every push its own pushId. A push without one (sent by hand) still works.
-export function pushIdFromResponse(response: Tapped): string | undefined {
+export function pushIdFromResponse(response: Tapped | null | undefined): string | undefined {
   return findField(response, 'pushId').value
 }
 
 // Keys only (never values) for the on-screen diagnostic.
-export function describeResponse(response: Tapped): { action: string; contentKeys: string[]; remoteKeys: string[] } {
-  const request = response.notification?.request
+export function describeResponse(response: Tapped | null | undefined): { action: string; contentKeys: string[]; remoteKeys: string[] } {
+  const request = response?.notification?.request
   const data = request?.content?.data
   const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage?.data
   return {
-    action: response.actionIdentifier ?? 'none',
+    action: typeof response?.actionIdentifier === 'string' ? response.actionIdentifier : 'none',
     contentKeys: data && typeof data === 'object' ? Object.keys(data) : [],
     remoteKeys: remote && typeof remote === 'object' ? Object.keys(remote) : [],
   }
