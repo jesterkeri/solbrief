@@ -186,3 +186,53 @@ test('F3: a non-string action is shown as malformed with its type, and a missing
     assert.equal((await lastTap())?.action, shown)
   }
 })
+
+// Adversary r24 follow-ups: a held-back delivery alerts once per process; Try again still re-checks.
+const pressTryAgain = () => {
+  const buttons = stub.state.alerts.at(-1)?.[2] as { onPress?: () => void; text: string }[] | undefined
+  const retry = buttons?.find((b) => b.text === 'Try again')
+  assert.ok(retry?.onPress, 'the alert offers Try again')
+  retry.onPress()
+}
+test('r24: held back with an unreadable record, the second sighting adds no alert, and Try again opens once reads work', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  const tap = launchTap('h1', { eventId: 'evt-h', pushId: 'h1' })
+  stub.state.last = tap
+  stub.state.failReads = true
+  quiet(hook)
+  quiet(() => stub.state.listeners[0](tap))
+  assert.equal(stub.state.alerts.length, 1)
+  assert.deepEqual(stub.state.navigations, [])
+  stub.state.failReads = false
+  quiet(pressTryAgain)
+  assert.deepEqual(stub.state.navigations, ['evt-h'])
+  quiet(() => stub.state.listeners[0](tap))
+  assert.deepEqual(stub.state.navigations, ['evt-h'], 'opened once')
+})
+test('r24: Try again while still unreadable shows the alert again (the user asked)', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  stub.state.last = launchTap('h2', { eventId: 'evt-h2', pushId: 'h2' })
+  stub.state.failReads = true
+  quiet(hook)
+  quiet(pressTryAgain)
+  assert.equal(stub.state.alerts.length, 2)
+  assert.deepEqual(stub.state.navigations, [])
+})
+test('r24: in the full state, the same delivery seen twice shows one alert', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  hook()
+  stub.state.failWrites = true
+  const listener = stub.state.listeners[0]
+  quiet(() => {
+    for (let i = 0; i < 2000; i++) listener(launchTap(`f${i}`, { eventId: 'evt', pushId: `f${i}` }))
+  })
+  stub.state.failWrites = false
+  stub.state.alerts.length = 0
+  const fresh = launchTap('f-new', { eventId: 'evt-new', pushId: 'f-new' })
+  quiet(() => listener(fresh))
+  quiet(() => listener(fresh))
+  assert.equal(stub.state.alerts.length, 1)
+})

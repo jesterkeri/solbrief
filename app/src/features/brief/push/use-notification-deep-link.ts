@@ -68,6 +68,22 @@ function safeDescribe(response: Notifications.NotificationResponse) {
   }
 }
 
+// Deliveries this process held back (it could not tell whether they were already opened), newest
+// HELD_MAX. A second sighting of one (getLastNotificationResponse and the listener) shows no second
+// alert; only Try again re-checks it.
+const heldBack = new Set<string>()
+const HELD_MAX = 100
+function hold(key: string): boolean {
+  if (heldBack.has(key)) {
+    return false
+  }
+  heldBack.add(key)
+  if (heldBack.size > HELD_MAX) {
+    heldBack.delete(heldBack.values().next().value as string)
+  }
+  return true
+}
+
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
   try {
@@ -86,14 +102,14 @@ export function useNotificationDeepLink() {
       return
     }
     let active = true
-    const handle = (response: Notifications.NotificationResponse) => {
+    const handle = (response: Notifications.NotificationResponse, retry = false) => {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
       // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
       // it once more. Nothing retries on its own.
       const cannotOpen = (message: string) =>
         Alert.alert('Could not open the event', message, [
           { style: 'cancel', text: 'Cancel' },
-          { onPress: () => active && handle(response), text: 'Try again' },
+          { onPress: () => active && handle(response, true), text: 'Try again' },
         ])
       let tap: ReturnType<typeof readTap>
       try {
@@ -113,7 +129,9 @@ export function useNotificationDeepLink() {
       }
       const { eventId, key, source } = tap
       const opens = tap.wellFormed && tap.pushOk && isValidEventId(eventId)
-      // A tap that opens a card is always deduped. One that only shows "Event not found" is deduped
+      // A tap that opens a card is always deduped (Expo gives every real response an identifier and a
+      // date; one with neither is keyed by its eventId and pushId alone, a stated limit). One that only
+      // shows "Event not found" is deduped
       // only when it can be told apart from other bad taps; otherwise every bad tap would share one
       // key and only the first would ever show the error.
       const deduped = opens || (tap.wellFormed && tap.identified)
@@ -144,6 +162,8 @@ export function useNotificationDeepLink() {
         }
         record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
         notFound()
+      } else if ((handled === 'unreadable' || handled === 'full') && !hold(key) && !retry) {
+        return // already held back and shown once in this process
       } else if (handled === 'unreadable') {
         // The app cannot tell whether this tap was already opened (the record could not be read and
         // this process has not seen it), so it may be Android replaying an old launch tap. Not
@@ -176,6 +196,7 @@ export function useNotificationDeepLink() {
         if (!opened) {
           return
         }
+        heldBack.delete(key)
         remember(key)
         record('opened event card')
       }
