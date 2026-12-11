@@ -13,7 +13,7 @@ import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/fea
 // until cleared) plus taps while it runs (addNotificationResponseReceivedListener). Both start only
 // once the root navigator is ready, so a cold-start tap is not navigated into the void.
 // Read everything the handler needs from the response in one place. Expo always gives a string
-// identifier (or none) and a numeric date; a response with any other type is malformed and must not
+// identifier and action (or none) and a numeric date; a response with any other type is malformed and must not
 // navigate, even with a valid eventId. A hostile object (throwing getter, proxy) makes this throw,
 // and the caller treats that as malformed too.
 function readTap(response: Notifications.NotificationResponse) {
@@ -21,8 +21,12 @@ function readTap(response: Notifications.NotificationResponse) {
   const date: unknown = response?.notification?.date
   const identifierOk = identifier == null || typeof identifier === 'string'
   const dateOk = date == null || (typeof date === 'number' && Number.isFinite(date))
+  const action: unknown = response?.actionIdentifier
+  const actionOk = action == null || typeof action === 'string'
   const { eventId, source } = eventIdFromResponse(response)
   const pushId = pushIdFromResponse(response)
+  // Read here too (not only for the diagnostic), so a field that throws makes the whole tap unreadable.
+  const described = describeResponse(response)
   const key = JSON.stringify([
     identifierOk ? (identifier ?? null) : null,
     dateOk ? (date ?? null) : null,
@@ -32,7 +36,7 @@ function readTap(response: Notifications.NotificationResponse) {
   // Expo gives every real tap an identifier and a date. A bad tap (one that only shows "Event not
   // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
-  return { eventId, identified, key, source, wellFormed: identifierOk && dateOk }
+  return { described, eventId, identified, key, source, wellFormed: identifierOk && dateOk && actionOk }
 }
 
 function safeDescribe(response: Notifications.NotificationResponse) {
@@ -97,7 +101,7 @@ export function useNotificationDeepLink() {
       const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({
-          ...safeDescribe(response),
+          ...tap.described,
           at: new Date().toISOString(),
           eventId: shown.length > 80 ? `${shown.slice(0, 80)}... (${shown.length} chars)` : shown,
           result,
