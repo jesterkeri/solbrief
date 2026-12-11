@@ -10,8 +10,16 @@ describe("hidden content is skipped by tokens, not by searching for the close ta
     expect(t).not.toContain("planted");
     expect(t).toContain("after");
   });
-  it("'/>' does close an element inside svg", () => {
-    expect(pageText(page("<svg><g hidden/><text>drawn</text></svg>"))).toContain("drawn");
+  it("svg content is hidden (fail closed), and a self-closing <svg/> inside it does not hide the rest of the page", () => {
+    const t = pageText(page("<svg><text>drawn</text><svg/><g/></svg><p>shown</p>"));
+    expect(t).not.toContain("drawn");
+    expect(t).toContain("shown");
+  });
+  it("a top-level <svg/> is empty, so the text after it stays visible", () => {
+    expect(pageText(page("<svg/><p>shown</p>"))).toContain("shown");
+  });
+  it("text after <plaintext> is literal, so a <title> there is not the page title", () => {
+    expect(pageTitle("<html><head><plaintext><title>Fake Title</title></head></html>")).toBeUndefined();
   });
   it("nested same-name elements and a close tag inside a nested attribute keep the outer one hidden", () => {
     const t = pageText(page('<span hidden><span title="</span>">x</span>planted two</span>'));
