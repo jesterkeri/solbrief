@@ -17,8 +17,11 @@ const GUARD = `${MARKER}
     `
 
 function addStaleIntentGuard(source) {
-  if (source.includes(MARKER)) {
+  if (source.includes(GUARD + ANCHOR)) {
     return source
+  }
+  if (source.includes(MARKER)) {
+    throw new Error('with-stale-notification-intent: MainActivity has the marker but not the exact guard; run a clean prebuild')
   }
   const count = source.split(ANCHOR).length - 1
   if (count !== 1) {

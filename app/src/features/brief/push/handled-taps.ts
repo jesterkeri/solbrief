@@ -8,6 +8,8 @@ import { createMMKV } from 'react-native-mmkv'
 // MAX_KEYS. Read from storage on every call, never cached in memory, so a new process sees what an
 // old one saved.
 const storage = createMMKV({ id: 'notification-taps' })
+// This process's taps, so a failed disk write still stops the same delivery acting twice.
+const inMemory = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 100
 
@@ -21,10 +23,11 @@ function load(): string[] {
 }
 
 export function wasHandled(key: string): boolean {
-  return load().includes(key)
+  return inMemory.has(key) || load().includes(key)
 }
 
 export function markHandled(key: string): void {
+  inMemory.add(key)
   const keys = load().filter((k) => k !== key)
   keys.push(key)
   storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))

@@ -40,8 +40,8 @@ export function useNotificationDeepLink() {
       // the record on disk is a second guard. A tap is recorded only once it was handled, so a
       // navigation that throws can be retried by the same tap's second delivery.
       const key = JSON.stringify([
-        response.notification.request.identifier,
-        response.notification.date,
+        response.notification?.request?.identifier ?? null,
+        response.notification?.date ?? null,
         eventId,
         pushIdFromResponse(response) ?? null,
       ])
