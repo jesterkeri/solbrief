@@ -16,34 +16,44 @@ export type EventIdSource = 'content.data' | 'remoteMessage.data' | 'remoteMessa
 
 // Only a non-empty string counts as found; anything else falls through to the next place (and,
 // if nowhere has one, to 'none', which the caller reports as "Event not found").
-function pick(obj: unknown): string | undefined {
-  const v = obj && typeof obj === 'object' ? (obj as Record<string, unknown>).eventId : undefined
+function pick(obj: unknown, field: string): string | undefined {
+  const v = obj && typeof obj === 'object' ? (obj as Record<string, unknown>)[field] : undefined
   return typeof v === 'string' && v !== '' ? v : undefined
 }
 
-export function eventIdFromResponse(response: Tapped): { eventId: string | undefined; source: EventIdSource } {
+function findField(response: Tapped, field: string): { value: string | undefined; source: EventIdSource } {
   const request = response.notification?.request
-  const fromContent = pick(request?.content?.data)
+  const fromContent = pick(request?.content?.data, field)
   if (fromContent !== undefined) {
-    return { eventId: fromContent, source: 'content.data' }
+    return { source: 'content.data', value: fromContent }
   }
   const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
-  const fromRemote = pick(remote?.data)
+  const fromRemote = pick(remote?.data, field)
   if (fromRemote !== undefined) {
-    return { eventId: fromRemote, source: 'remoteMessage.data' }
+    return { source: 'remoteMessage.data', value: fromRemote }
   }
   const body = remote?.data?.body
   if (typeof body === 'string') {
     try {
-      const fromBody = pick(JSON.parse(body))
+      const fromBody = pick(JSON.parse(body), field)
       if (fromBody !== undefined) {
-        return { eventId: fromBody, source: 'remoteMessage.data.body' }
+        return { source: 'remoteMessage.data.body', value: fromBody }
       }
     } catch {
-      // not JSON: no eventId here
+      // not JSON: nothing here
     }
   }
-  return { eventId: undefined, source: 'none' }
+  return { source: 'none', value: undefined }
+}
+
+export function eventIdFromResponse(response: Tapped): { eventId: string | undefined; source: EventIdSource } {
+  const { source, value } = findField(response, 'eventId')
+  return { eventId: value, source }
+}
+
+// Our backend gives every push its own pushId. A push without one (sent by hand) still works.
+export function pushIdFromResponse(response: Tapped): string | undefined {
+  return findField(response, 'pushId').value
 }
 
 // Keys only (never values) for the on-screen diagnostic.

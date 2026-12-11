@@ -6,7 +6,7 @@ import { Alert } from 'react-native'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { markHandled, wasHandled } from '@/features/brief/push/handled-taps'
 import { setLastTap } from '@/features/brief/push/last-tap'
-import { describeResponse, eventIdFromResponse } from '@/features/brief/push/notification-event-id'
+import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/features/brief/push/notification-event-id'
 
 // A tapped notification carries { eventId } in its data. Open that exact event card.
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
@@ -22,15 +22,23 @@ export function useNotificationDeepLink() {
     }
     const handle = (response: Notifications.NotificationResponse) => {
       const { eventId, source } = eventIdFromResponse(response)
-      // The identifier alone is not unique per tap: Android uses a push's `tag`, or a message id that
-      // can be null. Its time plus the event id tells two taps apart; the same tap seen twice (the
-      // launch replay and the listener, or Android replaying the launch tap in a new process after
-      // restoring the app from Recents) still matches, because handled keys are kept on disk.
-      const key = JSON.stringify([response.notification.request.identifier, response.notification.date, eventId])
+      // One tap is one delivered notification: a tapped notification is removed from the shade
+      // (autoDismiss defaults to true), so it cannot be tapped twice. The identifier alone is not
+      // unique (Android uses a push's `tag`, or a message id that can be null), so the key adds the
+      // send time, the event id and the pushId our backend puts in every push. The same tap seen
+      // twice (getLastNotificationResponse and the listener) matches and acts once. Android
+      // replaying an old launch intent is stopped natively (plugins/with-stale-notification-intent);
+      // the record on disk is a second guard. A tap is recorded only once it was handled, so a
+      // navigation that throws can be retried by the same tap's second delivery.
+      const key = JSON.stringify([
+        response.notification.request.identifier,
+        response.notification.date,
+        eventId,
+        pushIdFromResponse(response) ?? null,
+      ])
       if (wasHandled(key)) {
         return
       }
-      markHandled(key)
       const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({
@@ -41,11 +49,13 @@ export function useNotificationDeepLink() {
           source,
         })
       if (!isValidEventId(eventId)) {
+        markHandled(key)
         record('invalid event id')
         Alert.alert('Event not found', 'This notification does not point to a valid event.')
       } else {
         try {
           router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
+          markHandled(key)
           record('opened event card')
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)

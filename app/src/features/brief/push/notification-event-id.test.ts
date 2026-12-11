@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { eventIdFromResponse } from './notification-event-id.ts'
+import { eventIdFromResponse, pushIdFromResponse } from './notification-event-id.ts'
 
 const tap = (content: unknown, remoteData?: Record<string, unknown>) => ({
   actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
@@ -25,4 +25,10 @@ test('reports none when no eventId exists anywhere, without throwing on junk', (
 test('an empty or non-string id in content.data does not hide a valid one in the Firebase data', () => {
   assert.deepEqual(eventIdFromResponse(tap({ eventId: '' }, { eventId: 'op_2' })), { eventId: 'op_2', source: 'remoteMessage.data' })
   assert.deepEqual(eventIdFromResponse(tap({ eventId: { toString: 1 } }, {})), { eventId: undefined, source: 'none' })
+})
+
+test('reads pushId from the same places as eventId', () => {
+  assert.equal(pushIdFromResponse(tap({ eventId: 'e', pushId: 'p-1' })), 'p-1')
+  assert.equal(pushIdFromResponse(tap({}, { body: JSON.stringify({ pushId: 'p-2' }) })), 'p-2')
+  assert.equal(pushIdFromResponse(tap({ eventId: 'e' })), undefined)
 })

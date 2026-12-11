@@ -14,7 +14,7 @@
     "lint:check": "expo lint",
     "start": "expo start",
     "web": "expo start --web",
-    "test": "node --test 'src/**/*.test.ts'"
+    "test": "node --test 'src/**/*.test.ts' 'plugins/**/*.test.js'"
   },
   "displayName": "Sol Brief",
   "description": "Sol Brief: what matters in Solana today, for you. Native Android app (Expo, Solana Kit, Mobile Wallet Adapter).",

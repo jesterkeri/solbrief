@@ -48,7 +48,8 @@
           "color": "#208AEF",
           "defaultChannel": "brief"
         }
-      ]
+      ],
+      "./plugins/with-stale-notification-intent"
     ],
     "scheme": "solbrief",
     "slug": "solbrief",
