@@ -1,9 +1,10 @@
 import * as Notifications from 'expo-notifications'
 import { useRootNavigationState, useRouter } from 'expo-router'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
+import { markHandled, wasHandled } from '@/features/brief/push/handled-taps'
 import { setLastTap } from '@/features/brief/push/last-tap'
 import { describeResponse, eventIdFromResponse } from '@/features/brief/push/notification-event-id'
 
@@ -14,7 +15,6 @@ import { describeResponse, eventIdFromResponse } from '@/features/brief/push/not
 export function useNotificationDeepLink() {
   const router = useRouter()
   const ready = !!useRootNavigationState()?.key
-  const handled = useRef(new Set<string>())
 
   useEffect(() => {
     if (!ready) {
@@ -24,12 +24,13 @@ export function useNotificationDeepLink() {
       const { eventId, source } = eventIdFromResponse(response)
       // The identifier alone is not unique per tap: Android uses a push's `tag`, or a message id that
       // can be null. Its time plus the event id tells two taps apart; the same tap seen twice (the
-      // launch replay and the listener) still matches.
+      // launch replay and the listener, or Android replaying the launch tap in a new process after
+      // restoring the app from Recents) still matches, because handled keys are kept on disk.
       const key = JSON.stringify([response.notification.request.identifier, response.notification.date, eventId])
-      if (handled.current.has(key)) {
+      if (wasHandled(key)) {
         return
       }
-      handled.current.add(key)
+      markHandled(key)
       const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({

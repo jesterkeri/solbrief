@@ -5,6 +5,8 @@ import { test } from 'node:test'
 // Round 2. Drives the real use-notification-deep-link.ts with stubbed react, expo-notifications, expo-router,
 // react-native and the '@/' alias, via a resolve/load hook.
 const stubs = `
+const disk = new Map() // stands in for MMKV's file: outlives a simulated process restart
+export const createMMKV = () => ({ getString: (k) => disk.get(k), set: (k, v) => { disk.set(k, v) } })
 export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = () => null
 export const useRef = (v) => (state.ref ??= { current: v })
@@ -18,7 +20,7 @@ export const Alert = { alert: (...a) => state.alerts.push(a) }
 `
 const hooks = `
 export async function resolve(spec, ctx, next) {
-  if (spec === 'react' || spec === 'expo-notifications' || spec === 'expo-router' || spec === 'react-native') {
+  if (spec === 'react' || spec === 'expo-notifications' || spec === 'expo-router' || spec === 'react-native' || spec === 'react-native-mmkv') {
     return { url: 'stub:all', shortCircuit: true }
   }
   if (spec.startsWith('@/')) {
@@ -38,9 +40,9 @@ const stubUrl: string = 'stub:all'
 const stub = (await import(stubUrl)) as any
 const { useNotificationDeepLink } = await import('./use-notification-deep-link.ts')
 
-const tap = (data: unknown) => ({
+const tap = (data: unknown, date = 1) => ({
   actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
-  notification: { date: 1, request: { content: { data }, identifier: 'id-1' } },
+  notification: { date, request: { content: { data }, identifier: 'id-1' } },
 })
 
 // A push sender controls the JSON `data`. JSON.parse of {"eventId":{"toString":1}} gives an object whose
@@ -58,7 +60,9 @@ test('the same payload as a cold-start tap (getLastNotificationResponse) does no
   stub.state.listeners.length = 0
   stub.state.alerts.length = 0
   stub.state.ref = undefined
-  stub.state.last = tap(JSON.parse('{"eventId":{"toString":1}}'))
+  // A different notification (its own time): the same one again would rightly be ignored as already
+  // handled, since handled taps are kept on disk (see adversary-push-r3.test.ts).
+  stub.state.last = tap(JSON.parse('{"eventId":{"toString":1}}'), 2)
   assert.doesNotThrow(() => useNotificationDeepLink())
   assert.equal(stub.state.alerts.length, 1)
 })

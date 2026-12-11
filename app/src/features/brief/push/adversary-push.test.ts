@@ -5,6 +5,8 @@ import { test } from 'node:test'
 // Drives the real use-notification-deep-link.ts with stubbed react, expo-notifications, expo-router,
 // react-native and the '@/' alias, via a resolve/load hook.
 const stubs = `
+const disk = new Map() // stands in for MMKV's file: outlives a simulated process restart
+export const createMMKV = () => ({ getString: (k) => disk.get(k), set: (k, v) => { disk.set(k, v) } })
 export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = () => null
 export const useRef = (v) => (state.ref ??= { current: v })
@@ -18,7 +20,7 @@ export const Alert = { alert: (...a) => state.alerts.push(a) }
 `
 const hooks = `
 export async function resolve(spec, ctx, next) {
-  if (spec === 'react' || spec === 'expo-notifications' || spec === 'expo-router' || spec === 'react-native') {
+  if (spec === 'react' || spec === 'expo-notifications' || spec === 'expo-router' || spec === 'react-native' || spec === 'react-native-mmkv') {
     return { url: 'stub:all', shortCircuit: true }
   }
   if (spec.startsWith('@/')) {
