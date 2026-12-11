@@ -2,8 +2,10 @@ import { useSyncExternalStore } from 'react'
 
 // What happened to the most recent notification tap, shown on the Notification test screen so a
 // failed deep link can be diagnosed from a screenshot (no device logs needed). Data keys and the
-// eventId, never other values. They come from push data, so setLastTap cleans them before they are
-// shown: a line break or a direction control inside one could otherwise fake a line of the report.
+// eventId, never other values. Those come from push data, so setLastTap shows each one in quotes
+// (JSON-escaped, control and direction characters replaced): push text then cannot pass itself off
+// as part of the report, such as a line break plus "result: ...", or a key "b, c" that reads as two
+// keys. Text outside quotes is always the app's own.
 export type LastTap = {
   action: string
   at: string
@@ -14,6 +16,9 @@ export type LastTap = {
   source: string
 }
 
+// What the handler passes in: raw strings from the push, and eventId null when there was none.
+export type TapReport = Omit<LastTap, 'eventId'> & { eventId: string | null }
+
 let current: LastTap | null = null
 const listeners = new Set<() => void>()
 
@@ -22,24 +27,25 @@ const MAX_TEXT = 80
 // C0 and C1 controls (line breaks included), line and paragraph separators, and bidi controls.
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
 
-function clean(text: string): string {
+function quote(text: string): string {
   const safe = text.replace(UNSAFE, '?')
-  return safe.length > MAX_TEXT ? `${safe.slice(0, MAX_TEXT)}... (${safe.length} chars)` : safe
+  const shown = JSON.stringify(safe.slice(0, MAX_TEXT))
+  return safe.length > MAX_TEXT ? `${shown}... (${safe.length} chars)` : shown
 }
 
-function cleanKeys(keys: string[]): string[] {
-  const shown = keys.slice(0, MAX_KEYS_SHOWN).map(clean)
+function quoteKeys(keys: string[]): string[] {
+  const shown = keys.slice(0, MAX_KEYS_SHOWN).map(quote)
   return keys.length > MAX_KEYS_SHOWN ? [...shown, `(+${keys.length - MAX_KEYS_SHOWN} more)`] : shown
 }
 
-export function setLastTap(tap: LastTap) {
+export function setLastTap(tap: TapReport) {
   current = {
-    action: clean(tap.action),
+    action: quote(tap.action),
     at: tap.at,
-    contentKeys: cleanKeys(tap.contentKeys),
-    eventId: clean(tap.eventId),
-    remoteKeys: cleanKeys(tap.remoteKeys),
-    result: clean(tap.result),
+    contentKeys: quoteKeys(tap.contentKeys),
+    eventId: tap.eventId === null ? 'none' : quote(tap.eventId),
+    remoteKeys: quoteKeys(tap.remoteKeys),
+    result: tap.result.replace(UNSAFE, '?'), // the app's own text, but may hold a router error message
     source: tap.source,
   }
   for (const l of listeners) l()

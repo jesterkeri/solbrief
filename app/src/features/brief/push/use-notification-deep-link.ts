@@ -88,7 +88,7 @@ export function useNotificationDeepLink() {
         setLastTap({
           ...safeDescribe(response),
           at: new Date().toISOString(),
-          eventId: 'unreadable',
+          eventId: null,
           result: 'unreadable response',
           source: 'none',
         })
@@ -118,7 +118,7 @@ export function useNotificationDeepLink() {
         setLastTap({
           ...tap.described,
           at: new Date().toISOString(),
-          eventId: eventId ?? 'none', // setLastTap shortens and cleans it
+          eventId: eventId ?? null, // setLastTap quotes and shortens it
           result,
           source,
         })
