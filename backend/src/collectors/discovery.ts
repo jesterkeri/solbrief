@@ -95,11 +95,12 @@ export function normalizeUrl(raw: string): URL | undefined {
 // group(s) apply (2.2.1). Rules may use * and a final $. Longest match wins; Allow wins ties.
 // Work is capped (a hostile file must not burn the 10 ms CPU budget): over the cap means "not allowed".
 const MAX_ROBOTS_RULES = 200;
+const MAX_ROBOTS_TOTAL_RULES = 1000; // across all groups, so parsing a hostile file stays cheap
 const MAX_ROBOTS_STEPS = 200_000;
 export function robotsAllows(robots: string, path: string): boolean {
   type Group = { agents: string[]; rules: { allow: boolean; pattern: string }[] };
   const groups: Group[] = [];
-  let cur: Group | undefined, inRules = false;
+  let cur: Group | undefined, inRules = false, total = 0;
   for (const raw of robots.slice(0, 64 * 1024).split(/\r?\n/)) {
     const line = raw.replace(/#.*/, "").trim();
     const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
@@ -111,6 +112,8 @@ export function robotsAllows(robots: string, path: string): boolean {
     } else if ((key === "allow" || key === "disallow") && cur) {
       inRules = true;
       if (val) cur.rules.push({ allow: key === "allow", pattern: val });
+      // A file with this many rules in all would rarely leave ours under the cap: stop reading (fail closed).
+      if (++total > MAX_ROBOTS_TOTAL_RULES) return false;
     }
   }
   const ours = groups.filter((g) => g.agents.includes(UA.toLowerCase()));
@@ -215,45 +218,69 @@ const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6
 });
 
 // One token per match, left to right, so a tag's quoted attributes are consumed before anything inside
-// them can look like a comment or a tag: a comment; a doctype or processing instruction; a raw-text
-// element with its body (script, style, textarea, title: their bodies never nest); or any other tag
-// (closing slash, name, attributes). An unclosed comment or raw-text body runs to the end. Unquoted
-// attribute text excludes "<", so a failed match is cheap and the scan stays linear.
-const TOKEN = /<!--[\s\S]*?(?:-->|$)|<[!?][^>]*>|<(script|style|textarea|title)\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\s\S]*?)(?:<\/\1[\s/]*>|$)|<(\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>/g;
+// them can look like a comment or a tag. Group 1: a "plain run" of text and ordinary tags, consumed
+// inside the regex engine in one match (a page of 16,000 tiny tags must not cost 16,000 JavaScript
+// steps). An ordinary tag is any tag except the special names below whose text (quoted values
+// included) does not contain "hidden" or "style"; a "<" not followed by a letter, "!", "/" or "?" is
+// plain text. Otherwise, one special token per match: a comment; a doctype or processing instruction;
+// a raw-text element with its body (script, style, textarea, title: their bodies never nest); or any
+// other tag (closing slash, name, attributes). An unclosed comment or raw-text body runs to the end.
+// Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
+// alternative, so a failed match is cheap and the scan stays linear.
+const SPECIAL = "(?:script|style|textarea|title|template|noscript|body)(?![a-z0-9-])";
+const NOT_HS = (q: string) => `[^${q}hs]|h(?!idden)|s(?!tyle)`;
+const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
+const TOKEN = new RegExp(
+  `((?:[^<]+|<(?![a-z!/?])|${PLAIN_TAG})+)` +
+    `|<!--[\\s\\S]*?(?:-->|$)|<[!?][^>]*>` +
+    `|<(script|style|textarea|title)\\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2[\\s/]*>|$)` +
+    `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`,
+  "g",
+);
+const PLAIN_TAGS = new RegExp(PLAIN_TAG, "g");
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
 const UNTERMINATED = /<[a-z!/?]/;
+// Special tokens cost one JavaScript step each. Past this many, the visible text ends there (fail
+// closed: a deadline quote after it is not found, so the page is not accepted).
+const MAX_SPECIAL_TOKENS = 2000;
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   const lower = html.toLowerCase();
   const parts: string[] = [];
-  let title: string | undefined, inBody = false, last = 0, stopped = false;
+  let title: string | undefined, inBody = false, last = 0, stopped = false, special = 0;
   const re = new RegExp(TOKEN.source, "g");
   const text = (from: number, to: number) => {
     if (to <= from) return true;
-    const t = lower.slice(from, to), u = t.search(UNTERMINATED);
-    if (u >= 0) { parts.push(t.slice(0, u)); return false; }
+    // One character past the gap: a plain run can start right after an unterminated "<a".
+    const t = lower.slice(from, to), u = lower.slice(from, to + 1).search(UNTERMINATED);
+    if (u >= 0 && u < t.length) { parts.push(t.slice(0, u)); return false; }
     parts.push(t);
     return true;
   };
   for (let m = re.exec(lower); m; m = re.exec(lower)) {
     if (!text(last, m.index)) { stopped = true; break; }
-    parts.push(" ");
     last = re.lastIndex;
-    if (m[1]) { // raw-text element: never visible; a closed <title> before <body> is the page title
-      const start = m.index + 2 + m[1].length + m[2]!.length;
-      const closed = re.lastIndex > start + m[3]!.length;
+    if (m[1]) { // plain run: its tags become spaces
+      parts.push(m[1].replace(PLAIN_TAGS, " "));
+      continue;
+    }
+    parts.push(" ");
+    if (++special > MAX_SPECIAL_TOKENS) { stopped = true; break; }
+    if (m[2]) { // raw-text element: never visible; a closed <title> before <body> is the page title
+      const start = m.index + 2 + m[2].length + m[3]!.length;
+      const closed = re.lastIndex > start + m[4]!.length;
       if (!closed) { stopped = true; break; }
-      if (m[1] === "title" && !title && !inBody) {
-        const t = decode(html.slice(start, start + m[3]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+      if (m[2] === "title" && !title && !inBody) {
+        const t = decode(html.slice(start, start + m[4]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = t.slice(0, 200);
       }
       continue;
     }
-    const name = m[5];
-    if (!name || m[4]) continue; // comment, doctype, or a closing tag
+    const name = m[6];
+    if (!name || m[5]) continue; // comment, doctype, or a closing tag
     if (name === "body") inBody = true;
-    const attrs = m[6]!;
+    const attrs = m[7]!;
     if (name !== "template" && name !== "noscript" && !(attrs && isHidden(attrs))) continue;
     const gt = re.lastIndex - 1;
     if (VOID.has(name) || lower.charCodeAt(gt - 1) === 47) continue; // no content to hide
