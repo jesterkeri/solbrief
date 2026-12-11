@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import { useRootNavigationState, useRouter } from 'expo-router'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
@@ -50,6 +50,7 @@ function readTap(response: Notifications.NotificationResponse) {
     // A missing pushId is fine (a push sent by hand); an invalid one is not.
     pushOk: push.state !== 'invalid',
     source: event.source,
+    containersOk: dataContainersOk(response),
     wellFormed: identifierOk && dateOk && actionOk && dataContainersOk(response),
   }
 }
@@ -83,6 +84,13 @@ function setPending(key: string) {
   }
 }
 
+// The handler of the effect running now, in any mounted instance of the hook. Try again calls it, so an
+// alert shown before the effect re-ran or the hook remounted still works; with no hook mounted it does
+// nothing.
+const live: { current: ((response: Notifications.NotificationResponse, retry?: boolean) => void) | null } = {
+  current: null,
+}
+
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
   try {
@@ -95,9 +103,6 @@ function remember(key: string) {
 export function useNotificationDeepLink() {
   const router = useRouter()
   const ready = !!useRootNavigationState()?.key
-  // The handler of the effect that is running now. Try again calls it, so an alert shown before the
-  // effect re-ran (router or ready changed) still works; after unmount there is none and it does nothing.
-  const live = useRef<((response: Notifications.NotificationResponse, retry?: boolean) => void) | null>(null)
 
   useEffect(() => {
     if (!ready) {
@@ -162,6 +167,8 @@ export function useNotificationDeepLink() {
           at: new Date().toISOString(),
           eventId: eventId ?? null, // setLastTap quotes and shortens it
           eventIdInvalid: tap.eventIdInvalid,
+          // No eventId found, but a place that could hold one was unreadable: unknown, not none.
+          eventIdUnknown: eventId === undefined && !tap.containersOk,
           result,
           source,
         })

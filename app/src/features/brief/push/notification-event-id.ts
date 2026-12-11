@@ -94,20 +94,6 @@ export function dataContainersOk(response: Tapped | null | undefined): boolean {
   return absentOr((data as { body?: unknown } | null | undefined)?.body, (b) => isObject(parseBody(b)))
 }
 
-export function eventIdFromResponse(response: Tapped | null | undefined): {
-  eventId: string | undefined
-  source: EventIdSource
-} {
-  const { source, value } = fieldFromResponse(response, 'eventId')
-  return { eventId: value, source }
-}
-
-// Our backend gives every push its own pushId. A push without one (sent by hand) still works; one
-// with an invalid pushId does not open (the handler checks fieldFromResponse's state).
-export function pushIdFromResponse(response: Tapped | null | undefined): string | undefined {
-  return fieldFromResponse(response, 'pushId').value
-}
-
 // The action as received: its text, missing, or present with another type (named by its JS type,
 // never its value), so the diagnostic never shows a value that was not sent.
 export type ActionSeen = { value: string } | { missing: true } | { malformedType: string }

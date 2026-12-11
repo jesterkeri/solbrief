@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { eventIdFromResponse, pushIdFromResponse } from './notification-event-id.ts'
+import { fieldFromResponse } from './notification-event-id.ts'
+
+// What the handler reads (it calls fieldFromResponse directly); kept here, as only tests use them.
+const eventIdFromResponse = (response: Parameters<typeof fieldFromResponse>[0]) => {
+  const { source, value } = fieldFromResponse(response, 'eventId')
+  return { eventId: value, source }
+}
+const pushIdFromResponse = (response: Parameters<typeof fieldFromResponse>[0]) =>
+  fieldFromResponse(response, 'pushId').value
 
 const tap = (content: unknown, remoteData?: Record<string, unknown>) => ({
   actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
