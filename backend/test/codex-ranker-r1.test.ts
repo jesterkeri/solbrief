@@ -84,3 +84,19 @@ describe("codex ranker r1 F4: web finds are in the feed, labelled, never pushed"
     expect(r.runnerUp).toBe('"Web Hack" was found on the web and is not matched to your skills, so it stayed in your feed.');
   });
 });
+
+describe("rk4 follow-ups", () => {
+  it("holdings under two spellings count the largest, in either key order", () => {
+    const e: Event = { id: "pm", type: "price_move", observedAt: ago(0), subject: { token: "JUP" }, evidence: { source: "coingecko", pctMove: 9 } };
+    const u1 = { ...base, followedTokens: ["JUP"], holdings: { JUP: 0, jup: 5000 } };
+    const u2 = { ...base, followedTokens: ["JUP"], holdings: { jup: 5000, JUP: 0 } };
+    expect(JSON.stringify(rank(u1, [e], now))).toBe(JSON.stringify(rank(u2, [e], now)));
+    expect(rank(u1, [e], now).reasons.pm!.join(" ")).toContain("You hold JUP");
+  });
+  it("a pool-only withdrawal with no token reads 'this pool', never 'the this pool pool'", () => {
+    const e: Event = { id: "lw", type: "liquidity_withdrawal", observedAt: ago(0), subject: { pool: "p1" }, evidence: { source: "coingecko", amountUsd: 50_000 } };
+    const text = rank({ ...base, followedPools: ["p1"] }, [e], now).reasons.lw!.join(" ");
+    expect(text).toContain("withdrawn from this pool");
+    expect(text).not.toContain("this pool pool");
+  });
+});

@@ -72,16 +72,18 @@ function freshness(e: Event, now: Date): number {
 }
 
 function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
-  // An event from after `now` (a replay clock behind live data, or a bad stamp) does not exist yet.
-  if (Date.parse(e.observedAt) > now.getTime() + CLOCK_SKEW_MS) return undefined;
+  // An event with no readable time, or from after `now` (a replay clock behind live data, or a bad
+  // stamp), is not ranked.
+  const at = Date.parse(e.observedAt);
+  if (!Number.isFinite(at) || at > now.getTime() + CLOCK_SKEW_MS) return undefined;
   const fresh = freshness(e, now);
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token ?? "";
     const tokenFollowed = !!tok && user.followedTokens.some((t) => norm(t) === norm(tok));
     const poolFollowed = e.type === "liquidity_withdrawal" && !!e.subject.pool && user.followedPools.includes(e.subject.pool);
     const followed = tokenFollowed || poolFollowed;
-    const found = Object.entries(user.holdings).find(([t]) => norm(t) === norm(tok))?.[1];
-    const heldUsd = num(found) && found > 0 ? found : 0;
+    // The same token under two spellings ("JUP", "jup"): the largest holding counts, in any key order.
+    const heldUsd = Math.max(0, ...Object.entries(user.holdings).filter(([t]) => norm(t) === norm(tok)).map(([, v]) => (num(v) ? v : 0)));
     const held = heldUsd > 0;
     if (!followed && !held) return undefined;
     let size: number, label: string;
@@ -98,8 +100,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
       const amt = e.evidence.amountUsd;
       if (!num(amt) || amt < WITHDRAWAL_MIN_USD || amt > MAX_USD) return undefined;
       size = SIZE_MIN_POINTS + (SIZE_MAX_POINTS - SIZE_MIN_POINTS) * clamp01((amt - WITHDRAWAL_MIN_USD) / (3 * WITHDRAWAL_MIN_USD));
-      why.push(`${usd(amt)} was withdrawn from the ${who} pool in one transaction.`);
-      label = `The ${usd(amt)} withdrawal from the ${who} pool`;
+      const pool = tok ? `the ${tok} pool` : "this pool";
+      why.push(`${usd(amt)} was withdrawn from ${pool} in one transaction.`);
+      label = `The ${usd(amt)} withdrawal from ${pool}`;
     }
     if (tokenFollowed) why.unshift(`You follow ${tok}.`);
     else if (poolFollowed) why.unshift("You follow this pool.");
@@ -135,7 +138,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
       : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
     // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
     // listing states it (free text the ranker does not evaluate).
-    const elig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
+    // The Superteam collector writes "not specified" when a listing states nothing: that is not a quote.
+    const rawElig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
+    const elig = /^not specified$/i.test(rawElig) ? "" : rawElig;
     const where = openToAll ? "It is open to everyone."
       : unstated ? `Its region is not stated${elig ? `; the listing asks: "${elig.length > 120 ? elig.slice(0, 119) + "\u2026" : elig}"` : ""}.`
       : regionOk ? "It is open to your region." : "It can be done remotely.";
