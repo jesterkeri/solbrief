@@ -52,3 +52,18 @@ describe("robots product token", () => {
     expect(robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: SolBriefBot/1.0\nDisallow: /", "/x")).toBe(false);
   });
 });
+
+describe("optional end tags inside hidden content", () => {
+  it("a hidden list with omitted </li> still ends at </ul>, so the content after it is visible", () => {
+    expect(pageText(page("<ul hidden><li>a<li>b</ul><p>December 20 deadline</p>"))).toContain("december 20 deadline");
+  });
+  it("an omitted </p> inside a hidden div still ends at </div>", () => {
+    expect(pageText(page("<div hidden><p>a<p>b</div><p>December 20 deadline</p>"))).toContain("december 20 deadline");
+  });
+  it("an open <p> blocks the end tag of a non-special hidden element (the browser ignores it)", () => {
+    expect(pageText(page("<span hidden><p>a</span>planted</p>"))).not.toContain("planted");
+  });
+  it("a scope marker still blocks: an open <table> keeps </div> ignored", () => {
+    expect(pageText(page("<div hidden><table><li>x</div>planted</table></div>"))).not.toContain("planted");
+  });
+});

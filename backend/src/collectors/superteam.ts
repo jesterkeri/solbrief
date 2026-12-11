@@ -1,4 +1,4 @@
-import { boundedJson } from "../http";
+import { boundedFetch, UpstreamError } from "../http";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
@@ -27,7 +27,12 @@ const IN_CHUNK = 90;
 const SKIP_HOURS = { private: 24, failed: 3, closed: 24 * 7 } as const;
 // Listings considered per run, so the IN lookups stay a fixed few subrequests whatever upstream sends.
 const MAX_LISTINGS = 450;
-const OPTS = { maxBytes: 512 * 1024, timeoutMs: 8000 };
+// Bytes cost CPU (reading, decoding, JSON.parse: about 1.3 ms per 100 KB of tiny rows), and one run
+// has 10 ms. Real bodies (2026-12-10 fixtures): a 50-row list page is about 42 KB, a detail 1 to 8 KB.
+// Each body has a cap, and the whole run reads at most RUN_BYTES; details that do not fit wait for
+// the next run. A list body over its cap fails the run (reported), never read in part.
+const LIST_BYTES = 128 * 1024, DETAIL_BYTES = 64 * 1024, RUN_BYTES = 384 * 1024;
+const TIMEOUT_MS = 8000;
 
 type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null; sponsor?: unknown };
 
@@ -128,27 +133,36 @@ function chunks<T>(xs: T[], n: number): T[][] {
   return out;
 }
 
+const MAX_HACKATHONS = 200;
+
 export async function collectSuperteam(env: Env): Promise<number> {
+  let left = RUN_BYTES;
+  const read = async (url: string, cap: number) => {
+    const { text } = await boundedFetch(url, { maxBytes: Math.min(cap, left), timeoutMs: TIMEOUT_MS });
+    left -= text.length;
+    try { return JSON.parse(text) as unknown; } catch { throw new UpstreamError("parse"); }
+  };
   // Page with excludeIds[] until a page is short or adds nothing new (max 3 pages).
   const raw: unknown[] = [];
-  const seenIds: string[] = [];
+  const seenIds = new Set<string>();
   let pages = 0;
   for (; pages < MAX_LIST_PAGES; ) {
     const qs = new URLSearchParams({ take: String(LIVE_TAKE), deadline: new Date().toISOString() });
     for (const id of seenIds) qs.append("excludeIds[]", id);
-    const page = await boundedJson(`${LIVE}?${qs}`, OPTS);
+    const page = await read(`${LIVE}?${qs}`, LIST_BYTES);
     pages++;
     if (!Array.isArray(page)) throw new Error("unexpected superteam list");
-    // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows.
-    const fresh = page.filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
+    // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows. A page
+    // holding more rows than asked for is read only up to what was asked (CPU stays bounded).
+    const fresh = page.slice(0, LIVE_TAKE).filter((x) => !(typeof x?.id === "string" && seenIds.has(x.id)));
     raw.push(...fresh);
-    for (const x of fresh) if (typeof x?.id === "string") seenIds.push(x.id);
+    for (const x of fresh) if (typeof x?.id === "string") seenIds.add(x.id);
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
-  const hackathons = await boundedJson(HACKATHONS, OPTS);
+  const hackathons = await read(HACKATHONS, LIST_BYTES);
   pages++;
   if (!Array.isArray(hackathons)) throw new Error("unexpected superteam hackathon list");
-  raw.push(...hackathons);
+  raw.push(...hackathons.slice(0, MAX_HACKATHONS));
   const parsed = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && parsed.length === 0) throw new Error("no usable superteam listings");
@@ -187,8 +201,12 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (pages + lookups + 3 + 1)));
   const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
   for (const l of fresh) {
+    if (left < DETAIL_BYTES) {
+      console.error(`[collector:superteam] read budget reached; remaining listings wait for the next run`);
+      break;
+    }
     try {
-      const d = await boundedJson(`${BASE}/details/${l.slug}`, OPTS);
+      const d = await read(`${BASE}/details/${l.slug}`, DETAIL_BYTES);
       if (!d || typeof d !== "object") skips.push({ slug: l.slug, reason: "failed" });
       // A 200 body that is not this listing (rate-limit JSON, {}, another listing) is not stored:
       // the row would be permanent, since known ids are never re-fetched.
@@ -209,9 +227,11 @@ export async function collectSuperteam(env: Env): Promise<number> {
     );
     await env.DB.batch(skips.map((k) => ins.bind(k.slug, k.reason, new Date(Date.now() + SKIP_HOURS[k.reason] * 3600_000).toISOString())));
   }
-  // Every detail we tried failed (skips are saved above, so they retry): report the run as failed.
-  if (fresh.length > 0 && events.length === 0 && skips.every((k) => k.reason === "failed")) {
-    throw new Error(`all ${fresh.length} superteam detail fetches failed`);
+  // Nothing was stored and at least one detail fetch failed (skips are saved above, so they retry):
+  // report the run as failed, even if other listings were skipped as closed or private.
+  const failed = skips.filter((k) => k.reason === "failed").length;
+  if (fresh.length > 0 && events.length === 0 && failed > 0) {
+    throw new Error(`${failed} of ${fresh.length} superteam detail fetches failed and none was stored`);
   }
   return insertEvents(env, events);
 }

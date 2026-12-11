@@ -356,6 +356,7 @@ const TRACKED = new Set(("address applet article aside blockquote body button ca
   "dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup html " +
   "li listing main marquee menu nav noscript object ol p pre search section select summary table tbody td " +
   "template tfoot th thead tr ul mi mo mn ms mtext annotation-xml foreignobject desc").split(" "));
+const IMPLIED_END = new Set(["dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc"]);
 const FORMATTING = new Set("a b big code em font i nobr s small strike strong tt u".split(" "));
 const HIDDEN_SPECIAL = `(?:${SPECIAL}|(?:${[...TRACKED].join("|")})(?![a-z0-9-]))`;
 const HIDDEN_TOKEN = new RegExp(tokenSource(HIDDEN_SPECIAL), "g");
@@ -444,7 +445,12 @@ export function scanPage(html: string): { text: string; title?: string } {
     const empty = VOID.has(name) || selfClosing;
     if (hidden) {
       if (isClose) {
-        if (hidden[hidden.length - 1] === name) hidden.pop();
+        // For a special element's end tag the browser first closes elements whose end tags are
+        // optional (<li>, <p>, <dd>...) and then the element, if nothing else is in between. For any
+        // other end tag those elements block it, so they are only popped for a special one.
+        let top = hidden.length - 1;
+        if (TRACKED.has(name)) while (top > 0 && hidden[top] !== name && IMPLIED_END.has(hidden[top]!)) top--;
+        if (hidden[top] === name) hidden.length = top;
         if (!hidden.length) { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
       } else if (!empty && (TRACKED.has(name) || name === hidden[0] || (FORMATTING.has(name) && isHidden(name, m[7]!)))) {
         if (hidden.length >= MAX_HIDDEN_DEPTH) { stopped = true; break; }
