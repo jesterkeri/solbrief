@@ -4,7 +4,7 @@ import { test } from 'node:test'
 
 // Codex day1 r2 findings 1-3 (kept as regressions). Harness from adversary-push-r10.test.ts.
 const stubs = `
-const disk = new Map() // stands in for MMKV's file: outlives a simulated process restart
+export const disk = new Map() // stands in for MMKV's file: outlives a simulated process restart
 export const createMMKV = () => ({ getString: (k) => disk.get(k), set: (k, v) => { if (state.failWrites) throw new Error('disk full'); disk.set(k, v) } })
 export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = () => null
@@ -149,13 +149,18 @@ test('a handled launch response is cleared', () => {
   assert.equal(stub.state.last, null)
 })
 
-test('an oversized key (hostile data) is remembered in memory but never written to disk', async () => {
+test('a long key is stored compactly on disk and still remembered by a new process', async () => {
   const writerUrl: string = './handled-taps.ts?long-writer'
   const readerUrl: string = './handled-taps.ts?long-reader'
   const writer = (await import(writerUrl)) as typeof import('./handled-taps.ts')
-  const huge = 'x'.repeat(1001)
+  const huge = 'x'.repeat(4000)
   writer.markHandled(huge)
-  assert.equal(writer.wasHandled(huge), true)
   const reader = (await import(readerUrl)) as typeof import('./handled-taps.ts')
-  assert.equal(reader.wasHandled(huge), false)
+  assert.equal(reader.wasHandled(huge), true)
+  assert.equal(reader.wasHandled('x'.repeat(3999)), false)
+  const stored: string[] = JSON.parse(stub.disk.get('handled'))
+  assert.ok(
+    stored.every((k) => k.length <= 300),
+    'no stored entry is the full key',
+  )
 })

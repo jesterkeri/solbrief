@@ -29,8 +29,8 @@ function readTap(response: Notifications.NotificationResponse) {
     eventId ?? null,
     pushId ?? null,
   ])
-  // Expo gives every real tap an identifier and a date. Without either there is nothing to tell
-  // two deliveries apart, so such a tap is never deduped.
+  // Expo gives every real tap an identifier and a date. A bad tap (one that only shows "Event not
+  // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
   return { eventId, identified, key, source, wellFormed: identifierOk && dateOk }
 }
@@ -74,6 +74,7 @@ export function useNotificationDeepLink() {
           source: 'none',
         })
         notFound()
+        Notifications.clearLastNotificationResponseAsync().catch(() => {})
         return
       }
       const { eventId, key, source } = tap
