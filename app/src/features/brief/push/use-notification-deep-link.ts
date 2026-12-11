@@ -12,6 +12,15 @@ import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/fea
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
 // until cleared) plus taps while it runs (addNotificationResponseReceivedListener). Both start only
 // once the root navigator is ready, so a cold-start tap is not navigated into the void.
+// Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
+function remember(key: string) {
+  try {
+    markHandled(key)
+  } catch (error) {
+    console.warn('Could not record a handled notification tap', error)
+  }
+}
+
 export function useNotificationDeepLink() {
   const router = useRouter()
   const ready = !!useRootNavigationState()?.key
@@ -49,18 +58,22 @@ export function useNotificationDeepLink() {
           source,
         })
       if (!isValidEventId(eventId)) {
-        markHandled(key)
+        remember(key)
         record('invalid event id')
         Alert.alert('Event not found', 'This notification does not point to a valid event.')
       } else {
+        let opened = false
         try {
           router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
-          markHandled(key)
-          record('opened event card')
+          opened = true
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           record(`navigation failed: ${message}`)
           Alert.alert('Could not open the event', message)
+        }
+        if (opened) {
+          remember(key)
+          record('opened event card')
         }
       }
       // Cleanup only: navigation already happened. A failure here is logged, not shown.

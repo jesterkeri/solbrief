@@ -6,7 +6,7 @@ import { test } from 'node:test'
 // adversary-push-r3.test.ts, with a navigate that can be told to throw once.
 const stubs = `
 const disk = new Map() // stands in for MMKV's file: outlives a simulated process restart
-export const createMMKV = () => ({ getString: (k) => disk.get(k), set: (k, v) => { disk.set(k, v) } })
+export const createMMKV = () => ({ getString: (k) => disk.get(k), set: (k, v) => { if (state.failWrites) throw new Error('disk full'); disk.set(k, v) } })
 export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = () => null
 export const useRef = (v) => (state.ref ??= { current: v })
@@ -80,4 +80,20 @@ test('a navigation that throws is not recorded, so the second delivery of the sa
   assert.equal(stub.state.alerts.length, 1)
   stub.state.listeners[0](tap('evt-c', 'p-4'))
   assert.deepEqual(stub.state.navigations, ['evt-c'])
+})
+
+test('a storage failure after the card opened does not report a failed open', () => {
+  freshProcess()
+  stub.state.failWrites = true
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    stub.state.last = tap('evt-d', 'p-5')
+    useNotificationDeepLink()
+  } finally {
+    console.warn = warn
+    stub.state.failWrites = false
+  }
+  assert.deepEqual(stub.state.navigations, ['evt-d'])
+  assert.equal(stub.state.alerts.length, 0)
 })
