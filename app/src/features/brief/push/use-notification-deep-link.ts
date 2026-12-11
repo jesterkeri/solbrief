@@ -114,12 +114,11 @@ export function useNotificationDeepLink() {
       if (handled === true) {
         return
       }
-      const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({
           ...tap.described,
           at: new Date().toISOString(),
-          eventId: shown.length > 80 ? `${shown.slice(0, 80)}... (${shown.length} chars)` : shown,
+          eventId: eventId ?? 'none', // setLastTap shortens and cleans it
           result,
           source,
         })
