@@ -9,7 +9,9 @@ import { createMMKV } from 'react-native-mmkv'
 // Read from storage on every call, never cached in memory, so a new process sees what an old one
 // saved.
 const storage = createMMKV({ id: 'notification-taps' })
-// This process's taps, so a failed disk write still stops the same delivery acting twice.
+// This process's taps (as disk keys, same bound), so a failed disk write still stops the same
+// delivery acting twice. Also holds taps found on disk, so a later failed read in this process
+// still knows them.
 const inMemory = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 2000
@@ -21,7 +23,11 @@ const MAX_KEY_LENGTH = 300
 // 200 characters plus a 53-bit hash of the whole key and its length, so 2000 of them cannot fill the
 // disk and a long key is still remembered across processes.
 function diskKey(key: string): string {
-  return key.length <= MAX_KEY_LENGTH ? key : `${key.slice(0, 200)}#${cyrb53(key)}:${key.length}`
+  if (key.length <= MAX_KEY_LENGTH) {
+    return key
+  }
+  // JSON round trip makes a real copy: in V8 a slice can keep the whole long key alive behind it.
+  return JSON.parse(JSON.stringify(`${key.slice(0, 200)}#${cyrb53(key)}:${key.length}`)) as string
 }
 
 // cyrb53, a public-domain 53-bit string hash (not cryptographic; only needs to avoid accidental clashes).
@@ -53,17 +59,39 @@ function load(): string[] | null {
   }
 }
 
-export function wasHandled(key: string): boolean {
-  return inMemory.has(key) || (load()?.includes(diskKey(key)) ?? false)
+function rememberInMemory(saved: string): void {
+  inMemory.delete(saved)
+  inMemory.add(saved)
+  if (inMemory.size > MAX_KEYS) {
+    inMemory.delete(inMemory.values().next().value as string)
+  }
+}
+
+// true when the tap was handled, false when it was not, null when the record could not be read and
+// this process has not seen the tap: the app then cannot tell a replay from a fresh tap.
+export function wasHandled(key: string): boolean | null {
+  const saved = diskKey(key)
+  if (inMemory.has(saved)) {
+    return true
+  }
+  const stored = load()
+  if (stored === null) {
+    return null
+  }
+  if (stored.includes(saved)) {
+    rememberInMemory(saved)
+    return true
+  }
+  return false
 }
 
 export function markHandled(key: string): void {
-  inMemory.add(key)
+  const saved = diskKey(key)
+  rememberInMemory(saved)
   const stored = load()
   if (stored === null) {
     return
   }
-  const saved = diskKey(key)
   const keys = stored.filter((k) => k !== saved)
   keys.push(saved)
   storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))

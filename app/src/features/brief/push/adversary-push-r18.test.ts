@@ -96,7 +96,8 @@ test('fuzz: navigates exactly when every place that has an eventId holds the sam
     }
     // expected: collect places that "have" the field (non-null/undefined), after JSON round trip for body
     const places: unknown[] = []
-    const has = (v: unknown) => v !== null && v !== undefined
+    // Codex day1 r3 F2: a present null is invalid, not absent. Only a missing key (undefined) is absent.
+    const has = (v: unknown) => v !== undefined
     if (content && has(content.eventId)) places.push(content.eventId)
     if (remoteData && has(remoteData.eventId)) places.push(remoteData.eventId)
     if (remoteData && typeof remoteData.body === 'string') {

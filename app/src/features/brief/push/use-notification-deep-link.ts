@@ -6,7 +6,7 @@ import { Alert } from 'react-native'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { markHandled, wasHandled } from '@/features/brief/push/handled-taps'
 import { setLastTap } from '@/features/brief/push/last-tap'
-import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/features/brief/push/notification-event-id'
+import { describeResponse, type Field, fieldFromResponse } from '@/features/brief/push/notification-event-id'
 
 // A tapped notification carries { eventId } in its data. Open that exact event card.
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
@@ -23,20 +23,35 @@ function readTap(response: Notifications.NotificationResponse) {
   const dateOk = date == null || (typeof date === 'number' && Number.isFinite(date))
   const action: unknown = response?.actionIdentifier
   const actionOk = action == null || typeof action === 'string'
-  const { eventId, source } = eventIdFromResponse(response)
-  const pushId = pushIdFromResponse(response)
+  const event = fieldFromResponse(response, 'eventId')
+  const push = fieldFromResponse(response, 'pushId')
   // Read here too (not only for the diagnostic), so a field that throws makes the whole tap unreadable.
   const described = describeResponse(response)
   const key = JSON.stringify([
     identifierOk ? (identifier ?? null) : null,
     dateOk ? (date ?? null) : null,
-    eventId ?? null,
-    pushId ?? null,
+    keyPart(event),
+    keyPart(push),
   ])
   // Expo gives every real tap an identifier and a date. A bad tap (one that only shows "Event not
   // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
-  return { described, eventId, identified, key, source, wellFormed: identifierOk && dateOk && actionOk }
+  return {
+    described,
+    eventId: event.value,
+    identified,
+    key,
+    // A missing pushId is fine (a push sent by hand); an invalid one is not.
+    pushOk: push.state !== 'invalid',
+    source: event.source,
+    wellFormed: identifierOk && dateOk && actionOk,
+  }
+}
+
+// An invalid field gets a marker no real value can equal (real values are strings), so a bad tap
+// never shares a key with a good one.
+function keyPart(field: Field) {
+  return field.state === 'invalid' ? { invalid: true } : (field.value ?? null)
 }
 
 function safeDescribe(response: Notifications.NotificationResponse) {
@@ -82,7 +97,7 @@ export function useNotificationDeepLink() {
         return
       }
       const { eventId, key, source } = tap
-      const opens = tap.wellFormed && isValidEventId(eventId)
+      const opens = tap.wellFormed && tap.pushOk && isValidEventId(eventId)
       // A tap that opens a card is always deduped. One that only shows "Event not found" is deduped
       // only when it can be told apart from other bad taps; otherwise every bad tap would share one
       // key and only the first would ever show the error.
@@ -95,7 +110,8 @@ export function useNotificationDeepLink() {
       // new process) matches and acts once. Our pushes keep autoDismiss's default (true), so a tapped
       // notification leaves the shade; one kept with autoDismiss false would open only on its first
       // tap. A tap is recorded only once it was handled, so a failed navigation can be retried.
-      if (deduped && wasHandled(key)) {
+      const handled = deduped ? wasHandled(key) : false
+      if (handled === true) {
         return
       }
       const shown = eventId ?? 'none'
@@ -111,8 +127,17 @@ export function useNotificationDeepLink() {
         if (deduped) {
           remember(key)
         }
-        record(tap.wellFormed ? 'invalid event id' : 'malformed response')
+        record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
         notFound()
+      } else if (handled === null) {
+        // The record could not be read and this process has not seen the tap, so it may be Android
+        // replaying a launch tap that was already opened. Not opening it is the safer mistake: the
+        // user sees why, and the launch response is kept, so it opens on a later attempt once the
+        // record can be read (the effect runs again when the router changes). If storage stays
+        // broken, taps keep showing this message instead of opening.
+        record('tap record unreadable')
+        Alert.alert('Could not open the event', 'The app could not check this notification. Try again.')
+        return
       } else {
         let opened = false
         try {
