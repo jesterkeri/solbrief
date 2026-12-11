@@ -191,7 +191,9 @@ export function tagEnd(lower: string, lt: number): number {
 
 // Reads the attributes as a browser does (names outside quotes, values with entities decoded), so
 // neither the word "hidden" inside some other value nor an entity-encoded style fools it.
-const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+// Attributes as the HTML tokenizer reads them: a quote opens a value only right after "=" (in a name
+// or an unquoted value it is an ordinary character), whitespace is tab, LF, FF, CR and space.
+const ATTR = /([^\t\n\f\r "'>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/g;
 // Inline CSS as a browser reads it: declarations split on ";" outside strings and comments, CSS
 // escapes decoded (\6e is "n"), a declaration with a value the browser would reject is ignored, and
 // the last valid display or visibility declaration wins unless an earlier one is !important.
@@ -323,22 +325,50 @@ const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg
 // Inline elements add no space where their tags sit ("December 20<sup>th</sup>" reads "December 20th").
 const INLINE = "a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr";
 const NOT_HS = (q: string) => `[^${q}hsp]|h(?!idden)|s(?!tyle)|p(?!opover)`;
-const plainTag = (special: string) => `<\\/?(?!${special})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
+// A tag's attribute text, as the HTML tokenizer reads it: a quote opens a value only right after "="
+// (and must close), an unquoted value runs to whitespace or ">", and anywhere else a quote is not
+// allowed here, so such a tag does not match and the visible text ends at it (fail closed). "<" outside
+// a quoted value also ends the match (fail closed). `c(q)` is the pattern for one ordinary character
+// outside the characters q; the unquoted value must run to its end, so the pattern cannot split it two
+// ways (no backtracking blow-up).
+const WS = "\\t\\n\\f\\r ";
+const attrTail = (c: (q: string) => string) =>
+  `(?:=[${WS}]*(?:"(?:${c('"')})*"|'(?:${c("'")})*'|(?:${c(`${WS}>"'<`)})(?:${c(`${WS}><`)})*(?![^${WS}>])|(?=>))|${c(`>"'<=`)})*`;
+const ANY = (q: string) => `[^${q}]`;
+const TAG_TAIL = attrTail(ANY);
+const plainTag = (special: string) => `<\\/?(?!${special})[a-z][a-z0-9-]*${attrTail(NOT_HS)}>`;
 const tokenSource = (special: string) =>
   `((?:[^<]+|<(?![a-z!/?])|${plainTag(special)})+)` +
   `|<!--(?:>|->|[\\s\\S]*?(?:--!?>|$))|<[!?][^>]*>` +
-  `|<(${RAW})(?![a-z0-9-])((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
-  `|<(\\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>`;
+  `|<(${RAW})(?![a-z0-9-])(${TAG_TAIL})>([\\s\\S]*?)(?:<\\/\\2(?:[\\s/][^>]*)?>|$)` +
+  `|<(\\/?)([a-z][a-z0-9-]*)(${TAG_TAIL})>`;
 const TOKEN = new RegExp(tokenSource(SPECIAL), "g");
 const PLAIN_TAGS = new RegExp(plainTag(SPECIAL), "g");
-const IS_SPECIAL = new RegExp(`^${SPECIAL}$`);
-// Inside a hidden element the same tokenizer runs with that element's own name made special, so its
-// nested opens and closes are seen as tokens while comments, raw text and quoted attribute values are
-// still consumed whole (a "</div>" inside any of them does not end a hidden <div>). One regex per
-// distinct hidden name per page; past this many the visible text ends there (fail closed).
+// Inside a hidden element the scanner keeps a stack of the open elements that can stop a browser from
+// honouring an end tag: the hidden element itself and same-name ones, every element in the HTML
+// parser's "special" category (it includes all the scope markers: table, td, th, caption, marquee,
+// object, applet, template, html), MathML and SVG scope markers, and formatting elements that are
+// hidden themselves (the browser may re-open a clone of one, attributes and all, after a close). An end
+// tag counts only when its element is on top of that stack; anything else is ignored, which can only
+// keep the text hidden longer than a browser would (fail closed). The hidden element ends when the
+// stack is empty. The tokenizer runs with all these names made special so their tags are seen.
+const TRACKED = new Set(("address applet article aside blockquote body button caption center colgroup dd details " +
+  "dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup html " +
+  "li listing main marquee menu nav noscript object ol p pre search section select summary table tbody td " +
+  "template tfoot th thead tr ul mi mo mn ms mtext annotation-xml foreignobject desc").split(" "));
+const FORMATTING = new Set("a b big code em font i nobr s small strike strong tt u".split(" "));
+const HIDDEN_SPECIAL = `(?:${SPECIAL}|(?:${[...TRACKED].join("|")})(?![a-z0-9-]))`;
+const HIDDEN_TOKEN = new RegExp(tokenSource(HIDDEN_SPECIAL), "g");
+const IS_HIDDEN_SPECIAL = new RegExp(`^${HIDDEN_SPECIAL}$`);
+// Breakout tags: inside <svg> or <math> one of these returns the parser to HTML, so a raw-text element
+// there (which is not raw text in foreign content) holding one is not followed (fail closed).
+const BREAKOUT = /<(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)(?![a-z0-9-])/;
+const MAX_HIDDEN_DEPTH = 256;
+// One extra regex per distinct non-special hidden name per page; past this many the visible text ends
+// there (fail closed).
 const MAX_HIDDEN_NAMES = 32;
 const MAX_ENTITIES = 4000;
-const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])(?:[^>"'<]|"[^"]*"|'[^']*')*>`, "g");
+const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])${TAG_TAIL}>`, "g");
 const INLINE_NAME = new RegExp(`^(?:${INLINE})$`);
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
 const UNTERMINATED = /<[a-z!/?]/;
@@ -353,7 +383,7 @@ export function scanPage(html: string): { text: string; title?: string } {
   const lower = html.replace(/[A-Z]+/g, (r) => r.toLowerCase());
   const parts: string[] = [];
   let title: string | undefined, titleSeen = false, inBody = false, foreign = 0, last = 0, stopped = false, special = 0;
-  let hidden: { name: string; depth: number } | undefined;
+  let hidden: string[] | undefined;
   const tokenizers = new Map<string, RegExp>();
   let re = new RegExp(TOKEN.source, "g");
   const switchTo = (next: RegExp) => { next.lastIndex = re.lastIndex; re = next; };
@@ -383,6 +413,7 @@ export function scanPage(html: string): { text: string; title?: string } {
       // "<!--" then "<script" inside a script enters the double-escaped state, where "</script>" does
       // not end the script. Rare on real pages, so the visible text simply ends here (fail closed).
       if (m[2] === "script" && /<!--(?:(?!-->)[\s\S])*<script[\s/>]/.test(m[4]!)) { stopped = true; break; }
+      if (foreign > 0 && BREAKOUT.test(m[4]!)) { stopped = true; break; }
       const body = html.slice(start, start + m[4]!.length);
       // <textarea> decodes entities; <xmp> shows them as written.
       // A visible raw-text element's own attributes can still hide it (<textarea hidden>).
@@ -412,20 +443,25 @@ export function scanPage(html: string): { text: string; title?: string } {
     }
     const empty = VOID.has(name) || selfClosing;
     if (hidden) {
-      if (name === hidden.name && !empty) hidden.depth += isClose ? -1 : 1;
-      if (hidden.depth === 0) { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
+      if (isClose) {
+        if (hidden[hidden.length - 1] === name) hidden.pop();
+        if (!hidden.length) { hidden = undefined; switchTo(new RegExp(TOKEN.source, "g")); }
+      } else if (!empty && (TRACKED.has(name) || name === hidden[0] || (FORMATTING.has(name) && isHidden(name, m[7]!)))) {
+        if (hidden.length >= MAX_HIDDEN_DEPTH) { stopped = true; break; }
+        hidden.push(name);
+      }
       continue;
     }
     if (isClose) continue;
     if (name === "body") inBody = true;
     if (empty || !isHidden(name, m[7]!)) continue;
-    let tok = tokenizers.get(name);
+    let tok = IS_HIDDEN_SPECIAL.test(name) ? new RegExp(HIDDEN_TOKEN.source, "g") : tokenizers.get(name);
     if (!tok) {
       if (tokenizers.size >= MAX_HIDDEN_NAMES) { stopped = true; break; }
-      tok = new RegExp(IS_SPECIAL.test(name) ? TOKEN.source : tokenSource(`(?:${SPECIAL}|${name}(?![a-z0-9-]))`), "g");
+      tok = new RegExp(tokenSource(`(?:${HIDDEN_SPECIAL}|${name}(?![a-z0-9-]))`), "g");
       tokenizers.set(name, tok);
     }
-    hidden = { name, depth: 1 };
+    hidden = [name];
     switchTo(tok);
   }
   if (!stopped) text(last, lower.length);
