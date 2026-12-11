@@ -42,15 +42,6 @@ function AppTabs() {
           title: 'Wallet',
         }}
       />
-      <Tabs.Screen
-        name="tools"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'construct' : 'construct-outline'} size={size} />
-          ),
-          title: 'Tools',
-        }}
-      />
       {/* No tab button, but still a visible route. `href: null` marks the tab hidden, and expo-router
           58 sends a focused hidden tab straight back to the first tab, so a notification tap that
           navigated here showed home instead of the event card. */}

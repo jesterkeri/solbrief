@@ -135,7 +135,7 @@ No swipe deck, no categories, no chat, no widgets (see CUT list in the card).
 - Public GitHub repo, `.env.example`, no keys in history.
 - APK via GitHub release, tested by installing fresh on a second device or emulator with Fake Wallet.
 - Demo video <= 3 min showing the wallet flow on Android (follow the card's demo script).
-- README "For judges" section at the top: install the APK, use Fake Wallet or your wallet's testnet mode, no real funds move, the app only asks you to sign a devnet memo, and the app tops up an empty wallet with devnet SOL itself (one tap).
+- README "For judges" section at the top: install the APK, use Fake Wallet or your wallet's testnet mode, no real funds move, the app only asks you to sign a devnet memo. Write each claim only once the code makes it true, and check it against every screen that can reach the wallet: the template's wallet demos (Tools tab) were removed on 11 Dec for this reason, and the event card's memo is the only signing path. Mention the one-tap devnet SOL top-up only after the drip is built and tested.
 - README sections: setup, "How CoinGecko API is used", "How Solana Mobile is used", 2-4 screenshots/GIFs, what was built since 1 Dec (all of it, new repo).
 - Name + one-line pitch, CoinGecko role, Solana use (MWA), team X handle: @jester_keri.
 - "Data by CoinGecko API" visible on every screen with its data.
