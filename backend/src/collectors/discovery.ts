@@ -97,14 +97,15 @@ export function normalizeUrl(raw: string): URL | undefined {
 const MAX_ROBOTS_RULES = 200;
 const MAX_ROBOTS_TOTAL_RULES = 1000; // across all groups, so parsing a hostile file stays cheap
 const MAX_ROBOTS_STEPS = 200_000;
+const ROBOTS_LINE = /(?<![^\r\n])[^\S\r\n]*(user-agent|allow|disallow)[^\S\r\n]*:([^\r\n#]*)/gi;
 export function robotsAllows(robots: string, path: string): boolean {
   type Group = { agents: string[]; rules: { allow: boolean; pattern: string }[] };
   const groups: Group[] = [];
   let cur: Group | undefined, inRules = false, total = 0;
-  for (const raw of robots.slice(0, 64 * 1024).split(/\r\n|\r|\n/)) { // CR, LF or CRLF (RFC 9309 2.2)
-    const line = raw.replace(/#.*/, "").trim();
-    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
-    if (!m) continue;
+  // Only user-agent, allow and disallow lines matter, so one regex walks the file and blank, comment
+  // and other lines cost nothing in JavaScript (a 64 KB file of newlines must stay cheap). A line
+  // starts the file or follows CR or LF (RFC 9309 2.2); "#" starts a comment.
+  for (const m of robots.slice(0, 64 * 1024).matchAll(ROBOTS_LINE)) {
     const key = m[1]!.toLowerCase(), val = m[2]!.trim();
     if (key === "user-agent") {
       if (!cur || inRules) { cur = { agents: [], rules: [] }; groups.push(cur); inRules = false; }
@@ -145,7 +146,8 @@ export function encodePath(s: string): string {
     return /[A-Za-z0-9\-._~]/.test(c) ? c : m.toUpperCase();
   }) : s;
   return escapes.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd")
-    .replace(/[^\x00-\x7e]+/g, (run) => encodeURIComponent(run));
+    .replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) // controls, space and non-ASCII
+    .replace(/["<>`{}]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()); // as a URL path encodes them
 }
 
 // Does a robots pattern match the start of path? `*` = any run, trailing `$` = path must end there.
@@ -331,6 +333,7 @@ const IS_SPECIAL = new RegExp(`^${SPECIAL}$`);
 // still consumed whole (a "</div>" inside any of them does not end a hidden <div>). One regex per
 // distinct hidden name per page; past this many the visible text ends there (fail closed).
 const MAX_HIDDEN_NAMES = 32;
+const MAX_ENTITIES = 4000;
 const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])(?:[^>"'<]|"[^"]*"|'[^']*')*>`, "g");
 const INLINE_NAME = new RegExp(`^(?:${INLINE})$`);
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
@@ -420,7 +423,11 @@ export function scanPage(html: string): { text: string; title?: string } {
     switchTo(tok);
   }
   if (!stopped) text(last, lower.length);
-  const joined = parts.join("");
+  let joined = parts.join("");
+  // Each entity costs one JavaScript call to decode. Past this many the visible text ends (fail closed).
+  for (let i = 0, at = joined.indexOf("&"); at >= 0; at = joined.indexOf("&", at + 1)) {
+    if (++i > MAX_ENTITIES) { joined = joined.slice(0, at); break; }
+  }
   return { text: (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " ").toLowerCase(), ...(title ? { title } : {}) };
 }
 
@@ -457,6 +464,10 @@ export function statesExactly(text: string, needle: string): boolean {
   for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
     const before = text[at - 1], after = text[at + needle.length], after2 = text[at + needle.length + 1];
     if (alnum(before) || alnum(after)) continue;
+    // Part of a larger number: "5 SOL" inside "0.5 SOL" or "1,5 SOL".
+    if ((before === "." || before === ",") && /[0-9]/.test(text[at - 2] ?? "")) continue;
+    // Followed by a magnitude: "$5" inside "$5 million".
+    if (/^\s*(?:million|billion|thousand|trillion|mn|bn|mm|m|k|b)(?![a-z])/.test(text.slice(at + needle.length, at + needle.length + 12))) continue;
     if ((after === "," || after === ".") && after2 !== undefined && /[0-9]/.test(after2)) continue;
     return true;
   }
@@ -483,7 +494,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     }
   }
   const robots = robotsCache.get(u.host);
-  if (robots === null || robots === undefined || !robotsAllows(robots, u.pathname + u.search)) return undefined;
+  if (robots === null || robots === undefined || !robotsAllows(robots, u.href.slice(u.origin.length))) return undefined; // as sent, a bare "?" included
 
   let html: string;
   try {

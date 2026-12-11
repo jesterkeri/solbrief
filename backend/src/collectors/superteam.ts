@@ -114,8 +114,12 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
 // was still OPEN on 2026-12-10), so the deadline and the winners flag decide too.
 function isClosed(d: Record<string, unknown>, nowMs: number): boolean {
   if (d.isWinnersAnnounced === true) return true;
-  const deadline = typeof d.deadline === "string" ? Date.parse(d.deadline) : NaN;
-  return !Number.isNaN(deadline) && deadline <= nowMs;
+  // Read the deadline the way toEvent stores it (a string or a number), so an expired one is never stored.
+  if (d.deadline === undefined || d.deadline === null) return false;
+  // A deadline toEvent would not store (malformed, before 2000, far ahead) is not treated as "no
+  // deadline": the listing is skipped (fail closed), so an expired one can never be stored deadline-less.
+  const iso = isoOrUndefined(d.deadline, "deadline");
+  return !iso || Date.parse(iso) <= nowMs;
 }
 
 function chunks<T>(xs: T[], n: number): T[][] {
