@@ -62,6 +62,31 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
   return agree ? { source, state: 'valid', value: first.value } : { source, state: 'invalid', value: undefined }
 }
 
+// Each place that can hold push data must be absent (undefined or null) or the right container: an
+// object for content.data and remoteMessage.data, a JSON object in a string for the body. Anything
+// else is a malformed response, even if another place holds a valid field. Real Expo responses meet
+// this: expo-notifications parses content.data from JSON (leaving it unset if that fails) and reads
+// remoteMessage.data.body itself as a JSON object (NotificationData.kt).
+const isObject = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v)
+const absentOr = (v: unknown, ok: (v: unknown) => boolean) => v == null || ok(v)
+
+export function dataContainersOk(response: Tapped | null | undefined): boolean {
+  const request = response?.notification?.request
+  const trigger: unknown = request?.trigger
+  if (!absentOr(request?.content?.data, isObject) || !absentOr(trigger, isObject)) {
+    return false
+  }
+  const remote: unknown = (trigger as { remoteMessage?: unknown } | null | undefined)?.remoteMessage
+  if (!absentOr(remote, isObject)) {
+    return false
+  }
+  const data: unknown = (remote as { data?: unknown } | null | undefined)?.data
+  if (!absentOr(data, isObject)) {
+    return false
+  }
+  return absentOr((data as { body?: unknown } | null | undefined)?.body, (b) => isObject(parseBody(b)))
+}
+
 export function eventIdFromResponse(response: Tapped | null | undefined): {
   eventId: string | undefined
   source: EventIdSource

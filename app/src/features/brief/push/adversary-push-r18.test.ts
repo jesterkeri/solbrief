@@ -106,7 +106,17 @@ test('fuzz: navigates exactly when every place that has an eventId holds the sam
         if (p && typeof p === 'object' && has(p.eventId)) places.push(p.eventId)
       } catch {}
     }
-    const expectOpen = places.length > 0 && places.every((p) => isGood(p) && p === places[0])
+    // Codex day1 r4 F3: a body that is not a JSON object makes the response malformed.
+    let bodyOk = true
+    if (remoteData && typeof remoteData.body === 'string') {
+      try {
+        const p = JSON.parse(remoteData.body)
+        bodyOk = typeof p === 'object' && p !== null && !Array.isArray(p)
+      } catch {
+        bodyOk = false
+      }
+    }
+    const expectOpen = bodyOk && places.length > 0 && places.every((p) => isGood(p) && p === places[0])
     stub.state.last = response
     assert.doesNotThrow(() => useNotificationDeepLink())
     const nav = stub.state.navigations.length

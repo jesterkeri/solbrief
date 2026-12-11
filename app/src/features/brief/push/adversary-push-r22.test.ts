@@ -43,6 +43,16 @@ const stubUrl: string = 'stub:all'
 const stub = (await import(stubUrl)) as any
 
 let processes = 0
+// A failed write logs a warning; keep the test output readable.
+function quietly(fn: () => void) {
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    fn()
+  } finally {
+    console.warn = warn
+  }
+}
 async function newProcess(): Promise<() => void> {
   stub.state.ref = undefined
   stub.state.listeners.length = 0
@@ -77,10 +87,16 @@ test('fuzz: no delivery acts twice, a launch tap opens once, across restarts and
     const opened: Record<string, number> = {}
     let hook = await newProcess()
     const t0 = launchTap('m0-' + round, { eventId: 'L' + round, pushId: 'pl' + round })
+    // Codex day1 r4: every action goes through run, and writes can fail too. Limit (b): a launch tap
+    // opened while writes failed is not on disk, so a later process may open it again.
+    let launchUnsaved = false
     const run = (fn: () => void) => {
       const before = stub.state.navigations.length
-      fn()
-      for (const id of stub.state.navigations.slice(before)) opened[id] = (opened[id] ?? 0) + 1
+      quietly(fn)
+      for (const id of stub.state.navigations.slice(before)) {
+        opened[id] = (opened[id] ?? 0) + 1
+        if (id === 'L' + round && stub.state.failWrites) launchUnsaved = true
+      }
     }
     const flush = () => {
       stub.state.navigations.length = 0
@@ -89,8 +105,8 @@ test('fuzz: no delivery acts twice, a launch tap opens once, across restarts and
     run(() => hook())
     let n = 0
     const log: string[] = []
-    for (let step = 0; step < 12; step++) {
-      const a = pick(['listener', 'listener', 'restart', 'rerun', 'failon', 'failoff', 'dupl'])
+    for (let step = 0; step < 24; step++) {
+      const a = pick(['listener', 'listener', 'restart', 'rerun', 'failon', 'failoff', 'dupl', 'wfailon', 'wfailoff'])
       log.push(a)
       if (a === 'listener') {
         n++
@@ -99,13 +115,15 @@ test('fuzz: no delivery acts twice, a launch tap opens once, across restarts and
         stub.state.last = tap
         run(() => stub.state.listeners.at(-1)(tap))
         if (rnd() < 0.5) {
-          stub.state.listeners.at(-1)(tap)
+          run(() => stub.state.listeners.at(-1)(tap))
         } // duplicate delivery
         flush()
       } else if (a === 'restart') {
         const rf = stub.state.failReads
+        const wf = stub.state.failWrites
         hook = await newProcess()
         stub.state.failReads = rf
+        stub.state.failWrites = wf
         stub.state.last = t0
         run(() => hook())
       } else if (a === 'rerun') {
@@ -113,11 +131,17 @@ test('fuzz: no delivery acts twice, a launch tap opens once, across restarts and
       } else if (a === 'failon') stub.state.failReads = true
       else if (a === 'failoff') stub.state.failReads = false
       else if (a === 'dupl') run(() => stub.state.listeners.at(-1)(t0))
+      else if (a === 'wfailon') stub.state.failWrites = true
+      else if (a === 'wfailoff') stub.state.failWrites = false
     }
     stub.state.failReads = false
+    stub.state.failWrites = false
     run(() => hook())
-    for (const [id, c] of Object.entries(opened))
+    for (const [id, c] of Object.entries(opened)) {
+      if (id === 'L' + round && launchUnsaved) continue
       assert.ok(c <= 1, `round ${round} ${log.join()} : ${id} opened ${c} times`)
-    assert.equal(opened['L' + round], 1, `round ${round} ${log.join()} : launch tap opened ${opened['L' + round]}`)
+    }
+    if (launchUnsaved) assert.ok((opened['L' + round] ?? 0) >= 1)
+    else assert.equal(opened['L' + round], 1, `round ${round} ${log.join()} : launch tap opened ${opened['L' + round]}`)
   }
 })

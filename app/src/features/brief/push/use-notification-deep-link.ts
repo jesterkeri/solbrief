@@ -6,7 +6,12 @@ import { Alert } from 'react-native'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { markHandled, wasHandled } from '@/features/brief/push/handled-taps'
 import { setLastTap } from '@/features/brief/push/last-tap'
-import { describeResponse, type Field, fieldFromResponse } from '@/features/brief/push/notification-event-id'
+import {
+  dataContainersOk,
+  describeResponse,
+  type Field,
+  fieldFromResponse,
+} from '@/features/brief/push/notification-event-id'
 
 // A tapped notification carries { eventId } in its data. Open that exact event card.
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
@@ -45,7 +50,7 @@ function readTap(response: Notifications.NotificationResponse) {
     // A missing pushId is fine (a push sent by hand); an invalid one is not.
     pushOk: push.state !== 'invalid',
     source: event.source,
-    wellFormed: identifierOk && dateOk && actionOk,
+    wellFormed: identifierOk && dateOk && actionOk && dataContainersOk(response),
   }
 }
 
@@ -59,7 +64,7 @@ function safeDescribe(response: Notifications.NotificationResponse) {
   try {
     return describeResponse(response)
   } catch {
-    return { action: 'unreadable', contentKeys: [], remoteKeys: [] }
+    return { action: null, contentKeys: null, remoteKeys: null }
   }
 }
 
@@ -80,8 +85,16 @@ export function useNotificationDeepLink() {
     if (!ready) {
       return
     }
+    let active = true
     const handle = (response: Notifications.NotificationResponse) => {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
+      // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
+      // it once more. Nothing retries on its own.
+      const cannotOpen = (message: string) =>
+        Alert.alert('Could not open the event', message, [
+          { style: 'cancel', text: 'Cancel' },
+          { onPress: () => active && handle(response), text: 'Try again' },
+        ])
       let tap: ReturnType<typeof readTap>
       try {
         tap = readTap(response)
@@ -90,8 +103,9 @@ export function useNotificationDeepLink() {
           ...safeDescribe(response),
           at: new Date().toISOString(),
           eventId: null,
+          eventIdUnknown: true,
           result: 'unreadable response',
-          source: 'none',
+          source: 'unknown',
         })
         notFound()
         Notifications.clearLastNotificationResponseAsync().catch(() => {})
@@ -131,13 +145,12 @@ export function useNotificationDeepLink() {
         record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
         notFound()
       } else if (handled === null) {
-        // The record could not be read and this process has not seen the tap, so it may be Android
-        // replaying a launch tap that was already opened. Not opening it is the safer mistake: the
-        // user sees why, and the launch response is kept, so it opens on a later attempt once the
-        // record can be read (the effect runs again when the router changes). If storage stays
-        // broken, taps keep showing this message instead of opening.
+        // The app cannot tell whether this tap was already opened (the record could not be read and
+        // this process has not seen it, or too many taps could not be saved), so it may be Android
+        // replaying an old launch tap. Not opening it is the safer mistake: the user sees why and can
+        // try again. If storage stays broken, taps keep showing this message instead of opening.
         record('tap record unreadable')
-        Alert.alert('Could not open the event', 'The app could not check this notification. Try again.')
+        cannotOpen('The app could not check whether this notification was already opened.')
         return
       } else {
         let opened = false
@@ -149,11 +162,9 @@ export function useNotificationDeepLink() {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           record(`navigation failed: ${message}`)
-          Alert.alert('Could not open the event', message)
+          cannotOpen(message)
         }
         if (!opened) {
-          // Keep the launch response: a cold-start tap exists only there, so clearing it now would
-          // leave nothing for the next attempt (the effect runs again when the router changes).
           return
         }
         remember(key)
@@ -169,6 +180,9 @@ export function useNotificationDeepLink() {
       handle(last)
     }
     const sub = Notifications.addNotificationResponseReceivedListener(handle)
-    return () => sub.remove()
+    return () => {
+      active = false
+      sub.remove()
+    }
   }, [ready, router])
 }

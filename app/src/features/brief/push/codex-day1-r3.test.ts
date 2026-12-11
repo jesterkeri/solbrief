@@ -174,8 +174,10 @@ test('the in-memory record is bounded in count and in size', async () => {
   const grown = process.memoryUsage().heapUsed - before
   // Holding every key whole would be about 200 MB; compact keys are about 2000 x 230 chars.
   assert.ok(grown < 20 * 1024 * 1024, `heap grew ${Math.round(grown / 1024 / 1024)} MB`)
-  assert.equal(taps.wasHandled(long(2000)), true, 'the newest is remembered')
-  assert.equal(taps.wasHandled(long(1)), true, 'the 2000 newest are remembered')
-  assert.equal(taps.wasHandled(long(0)), null, 'the oldest fell out of the bounded set')
+  // Codex day1 r4 F1: unsaved taps are never dropped (nothing else remembers them); once 2000 pile
+  // up, a new tap gets "cannot tell" (null) instead of a false "not handled".
+  assert.equal(taps.wasHandled(long(0)), true, 'the oldest unsaved tap is still remembered')
+  assert.equal(taps.wasHandled(long(1999)), true)
+  assert.equal(taps.wasHandled(long(2000)), null, 'past the bound, a new tap cannot be tracked')
   stub.state.failReads = false
 })

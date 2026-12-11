@@ -18,7 +18,15 @@ export type LastTap = {
 
 // What the handler passes in: raw strings from the push. eventId is null when there was none, and
 // eventIdInvalid is true when one was there but unusable (wrong type, empty, or copies disagree).
-export type TapReport = Omit<LastTap, 'eventId'> & { eventId: string | null; eventIdInvalid?: boolean }
+// action and the key lists are null when the response could not be read (shown as unknown, unquoted).
+export type TapReport = Omit<LastTap, 'action' | 'contentKeys' | 'eventId' | 'remoteKeys'> & {
+  action: string | null
+  contentKeys: string[] | null
+  remoteKeys: string[] | null
+  eventId: string | null
+  eventIdInvalid?: boolean
+  eventIdUnknown?: boolean // the response could not be read, so whether it had one is unknown
+}
 
 let current: LastTap | null = null
 const listeners = new Set<() => void>()
@@ -43,15 +51,17 @@ function quoteKeys(keys: string[]): string[] {
 
 export function setLastTap(tap: TapReport) {
   current = {
-    action: quote(tap.action),
+    action: tap.action === null ? 'unknown' : quote(tap.action),
     at: tap.at,
-    contentKeys: quoteKeys(tap.contentKeys),
-    eventId: tap.eventIdInvalid
-      ? 'invalid (wrong type, empty, or copies disagree)'
-      : tap.eventId === null
-        ? 'none'
-        : quote(tap.eventId),
-    remoteKeys: quoteKeys(tap.remoteKeys),
+    contentKeys: tap.contentKeys === null ? ['unknown'] : quoteKeys(tap.contentKeys),
+    eventId: tap.eventIdUnknown
+      ? 'unknown (response unreadable)'
+      : tap.eventIdInvalid
+        ? 'invalid (wrong type, empty, or copies disagree)'
+        : tap.eventId === null
+          ? 'none'
+          : quote(tap.eventId),
+    remoteKeys: tap.remoteKeys === null ? ['unknown'] : quoteKeys(tap.remoteKeys),
     result: tap.result.replace(NOT_PRINTABLE_ASCII, '?'), // the app's own text, but may hold a router error message
     source: tap.source,
   }

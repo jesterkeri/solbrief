@@ -9,10 +9,14 @@ import { createMMKV } from 'react-native-mmkv'
 // Read from storage on every call, never cached in memory, so a new process sees what an old one
 // saved.
 const storage = createMMKV({ id: 'notification-taps' })
-// This process's taps (as disk keys, same bound), so a failed disk write still stops the same
-// delivery acting twice. Also holds taps found on disk, so a later failed read in this process
-// still knows them.
+// Taps known to be on disk, kept in memory too (as disk keys, newest MAX_KEYS), so a later failed
+// read in this process still knows them. Dropping the oldest is safe: it is still on disk.
 const inMemory = new Set<string>()
+// Taps this process handled but could not save (the read or the write failed). These are never
+// dropped, since nothing else remembers them. When MAX_KEYS of them pile up, the app can no longer
+// tell a repeat from a new tap, so wasHandled answers null for every new tap (the caller then holds
+// it back rather than risk opening a delivery twice).
+const unsaved = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 2000
 const MAX_KEY_LENGTH = 300
@@ -67,11 +71,12 @@ function rememberInMemory(saved: string): void {
   }
 }
 
-// true when the tap was handled, false when it was not, null when the record could not be read and
-// this process has not seen the tap: the app then cannot tell a replay from a fresh tap.
+// true when the tap was handled, false when it was not, null when the app cannot tell: the record
+// could not be read and this process has not seen the tap, or too many of this process's taps could
+// not be saved to keep tracking new ones.
 export function wasHandled(key: string): boolean | null {
   const saved = diskKey(key)
-  if (inMemory.has(saved)) {
+  if (inMemory.has(saved) || unsaved.has(saved)) {
     return true
   }
   const stored = load()
@@ -82,17 +87,30 @@ export function wasHandled(key: string): boolean | null {
     rememberInMemory(saved)
     return true
   }
-  return false
+  return unsaved.size >= MAX_KEYS ? null : false
 }
 
+// Throws when the write fails (after remembering the tap in this process).
 export function markHandled(key: string): void {
   const saved = diskKey(key)
-  rememberInMemory(saved)
+  const notSaved = () => {
+    if (unsaved.size < MAX_KEYS) {
+      unsaved.add(saved)
+    }
+  }
   const stored = load()
   if (stored === null) {
+    notSaved()
     return
   }
   const keys = stored.filter((k) => k !== saved)
   keys.push(saved)
-  storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
+  try {
+    storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
+  } catch (error) {
+    notSaved()
+    throw error
+  }
+  unsaved.delete(saved)
+  rememberInMemory(saved)
 }
