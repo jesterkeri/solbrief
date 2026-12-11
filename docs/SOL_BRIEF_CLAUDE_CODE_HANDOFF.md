@@ -108,7 +108,7 @@ Keep the ranker a pure function: `rank(user, events, now) -> { push?: Event, fee
 - Backend memo watcher reads the tx, checks the signer is the registered maintainer of that demo workspace, then attaches the update to the original event card.
 - Card shows two separate lines: **"What CoinGecko observed"** (amount, time, tx link) and **"What the maintainer said"** (status, signer, memo tx link).
 - Judges get their own labelled sandbox workspace where their connected wallet becomes the maintainer, so they can sign without our keys.
-- Fee: devnet SOL. Add an in-app "Get devnet SOL" link/airdrop helper so a judge with an empty wallet can still sign.
+- Fee: devnet SOL. **Drip (decided 11 Dec):** the backend sends a small devnet SOL amount from its own devnet-only wallet, so a judge never depends on the public faucet. When the connected wallet cannot cover a memo fee, the card offers one tap "Get devnet SOL". Limits: devnet only, a fixed small amount, only to wallets below a low balance, one drip per address per day and a daily total cap, all kept in D1. The drip wallet key is a Worker secret Joshua sets himself (`wrangler secret put DEVNET_DRIP_KEY`); it never appears in the repo, the app or chat, and holds devnet SOL only.
 
 ## 8. Push
 - Expo push notifications (FCM underneath). Needs a Firebase project + `google-services.json` (not committed if it holds secrets; follow Expo docs).
@@ -135,7 +135,7 @@ No swipe deck, no categories, no chat, no widgets (see CUT list in the card).
 - Public GitHub repo, `.env.example`, no keys in history.
 - APK via GitHub release, tested by installing fresh on a second device or emulator with Fake Wallet.
 - Demo video <= 3 min showing the wallet flow on Android (follow the card's demo script).
-- README "For judges" section at the top: install the APK, use Fake Wallet or your wallet's testnet mode, no real funds move, the app only asks you to sign a devnet memo, and Settings → Get devnet SOL if the wallet is empty.
+- README "For judges" section at the top: install the APK, use Fake Wallet or your wallet's testnet mode, no real funds move, the app only asks you to sign a devnet memo, and the app tops up an empty wallet with devnet SOL itself (one tap).
 - README sections: setup, "How CoinGecko API is used", "How Solana Mobile is used", 2-4 screenshots/GIFs, what was built since 1 Dec (all of it, new repo).
 - Name + one-line pitch, CoinGecko role, Solana use (MWA), team X handle: @jester_keri.
 - "Data by CoinGecko API" visible on every screen with its data.
