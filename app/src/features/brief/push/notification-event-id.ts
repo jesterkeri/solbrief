@@ -14,11 +14,17 @@ type Tapped = {
 
 export type EventIdSource = 'content.data' | 'remoteMessage.data' | 'remoteMessage.data.body' | 'none'
 
-// Only a non-empty string counts as found; anything else falls through to the next place (and,
-// if nowhere has one, to 'none', which the caller reports as "Event not found").
-function pick(obj: unknown, field: string): string | undefined {
+// The first place that has the field decides. A place has it when the value is anything but null or
+// undefined; only a non-empty string there is a value, so a wrong type or an empty string makes the
+// field invalid instead of falling through to a different value somewhere else.
+type Found = { has: false } | { has: true; value: string | undefined }
+
+function pick(obj: unknown, field: string): Found {
   const v = obj && typeof obj === 'object' ? (obj as Record<string, unknown>)[field] : undefined
-  return typeof v === 'string' && v !== '' ? v : undefined
+  if (v == null) {
+    return { has: false }
+  }
+  return { has: true, value: typeof v === 'string' && v !== '' ? v : undefined }
 }
 
 function findField(
@@ -27,23 +33,25 @@ function findField(
 ): { value: string | undefined; source: EventIdSource } {
   const request = response?.notification?.request
   const fromContent = pick(request?.content?.data, field)
-  if (fromContent !== undefined) {
-    return { source: 'content.data', value: fromContent }
+  if (fromContent.has) {
+    return { source: 'content.data', value: fromContent.value }
   }
   const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
   const fromRemote = pick(remote?.data, field)
-  if (fromRemote !== undefined) {
-    return { source: 'remoteMessage.data', value: fromRemote }
+  if (fromRemote.has) {
+    return { source: 'remoteMessage.data', value: fromRemote.value }
   }
   const body = remote?.data?.body
   if (typeof body === 'string') {
+    let parsed: unknown
     try {
-      const fromBody = pick(JSON.parse(body), field)
-      if (fromBody !== undefined) {
-        return { source: 'remoteMessage.data.body', value: fromBody }
-      }
+      parsed = JSON.parse(body)
     } catch {
-      // not JSON: nothing here
+      parsed = undefined // not JSON: nothing here
+    }
+    const fromBody = pick(parsed, field)
+    if (fromBody.has) {
+      return { source: 'remoteMessage.data.body', value: fromBody.value }
     }
   }
   return { source: 'none', value: undefined }

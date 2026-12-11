@@ -37,12 +37,17 @@ test('reports none when no eventId exists anywhere, without throwing on junk', (
   assert.deepEqual(eventIdFromResponse({}), { eventId: undefined, source: 'none' })
 })
 
-test('an empty or non-string id in content.data does not hide a valid one in the Firebase data', () => {
+// Changed in the adversary r16 fix: this used to fall through to the Firebase value. Data that
+// disagrees between the two places is malformed, and a malformed tap never navigates (spec 4).
+test('an empty or non-string id in content.data is invalid, and does not fall through to the Firebase data', () => {
   assert.deepEqual(eventIdFromResponse(tap({ eventId: '' }, { eventId: 'op_2' })), {
-    eventId: 'op_2',
-    source: 'remoteMessage.data',
+    eventId: undefined,
+    source: 'content.data',
   })
-  assert.deepEqual(eventIdFromResponse(tap({ eventId: { toString: 1 } }, {})), { eventId: undefined, source: 'none' })
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: { toString: 1 } }, {})), {
+    eventId: undefined,
+    source: 'content.data',
+  })
 })
 
 test('reads pushId from the same places as eventId', () => {
