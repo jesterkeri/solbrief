@@ -39,6 +39,7 @@ function readTap(response: Notifications.NotificationResponse) {
   return {
     described,
     eventId: event.value,
+    eventIdInvalid: event.state === 'invalid',
     identified,
     key,
     // A missing pushId is fine (a push sent by hand); an invalid one is not.
@@ -119,6 +120,7 @@ export function useNotificationDeepLink() {
           ...tap.described,
           at: new Date().toISOString(),
           eventId: eventId ?? null, // setLastTap quotes and shortens it
+          eventIdInvalid: tap.eventIdInvalid,
           result,
           source,
         })

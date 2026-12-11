@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 // What happened to the most recent notification tap, shown on the Notification test screen so a
 // failed deep link can be diagnosed from a screenshot (no device logs needed). Data keys and the
 // eventId, never other values. Those come from push data, so setLastTap shows each one in quotes
-// (JSON-escaped, control and direction characters replaced): push text then cannot pass itself off
+// (JSON-escaped, every character outside printable ASCII escaped): push text then cannot pass itself off
 // as part of the report, such as a line break plus "result: ...", or a key "b, c" that reads as two
 // keys. Text outside quotes is always the app's own.
 export type LastTap = {
@@ -16,21 +16,24 @@ export type LastTap = {
   source: string
 }
 
-// What the handler passes in: raw strings from the push, and eventId null when there was none.
-export type TapReport = Omit<LastTap, 'eventId'> & { eventId: string | null }
+// What the handler passes in: raw strings from the push. eventId is null when there was none, and
+// eventIdInvalid is true when one was there but unusable (wrong type, empty, or copies disagree).
+export type TapReport = Omit<LastTap, 'eventId'> & { eventId: string | null; eventIdInvalid?: boolean }
 
 let current: LastTap | null = null
 const listeners = new Set<() => void>()
 
 const MAX_KEYS_SHOWN = 20
 const MAX_TEXT = 80
-// C0 and C1 controls (line breaks included), line and paragraph separators, and bidi controls.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
+// Only printable ASCII is shown as itself. Anything else (line breaks, invisible, direction or
+// look-alike characters) could make push text read as something it is not, so it is shown as a
+// visible escape. An allowlist, because a list of bad characters is never complete.
+const NOT_PRINTABLE_ASCII = /[^\x20-\x7e]/g
+const escape = (c: string) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
 
 function quote(text: string): string {
-  const safe = text.replace(UNSAFE, '?')
-  const shown = JSON.stringify(safe.slice(0, MAX_TEXT))
-  return safe.length > MAX_TEXT ? `${shown}... (${safe.length} chars)` : shown
+  const shown = JSON.stringify(text.slice(0, MAX_TEXT)).replace(NOT_PRINTABLE_ASCII, escape)
+  return text.length > MAX_TEXT ? `${shown}... (${text.length} chars)` : shown
 }
 
 function quoteKeys(keys: string[]): string[] {
@@ -43,9 +46,13 @@ export function setLastTap(tap: TapReport) {
     action: quote(tap.action),
     at: tap.at,
     contentKeys: quoteKeys(tap.contentKeys),
-    eventId: tap.eventId === null ? 'none' : quote(tap.eventId),
+    eventId: tap.eventIdInvalid
+      ? 'invalid (wrong type, empty, or copies disagree)'
+      : tap.eventId === null
+        ? 'none'
+        : quote(tap.eventId),
     remoteKeys: quoteKeys(tap.remoteKeys),
-    result: tap.result.replace(UNSAFE, '?'), // the app's own text, but may hold a router error message
+    result: tap.result.replace(NOT_PRINTABLE_ASCII, '?'), // the app's own text, but may hold a router error message
     source: tap.source,
   }
   for (const l of listeners) l()
