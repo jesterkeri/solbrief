@@ -35,6 +35,7 @@ const MAX_LISTINGS = 450;
 // the next run. A list body over its cap fails the run (reported), never read in part.
 const LIST_BYTES = 128 * 1024, DETAIL_BYTES = 64 * 1024, RUN_BYTES = 256 * 1024;
 const TIMEOUT_MS = 8000;
+const MAX_FAILED_IN_A_ROW = 3;
 
 type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null; sponsor?: unknown };
 
@@ -140,7 +141,14 @@ const MAX_HACKATHONS = 200;
 export async function collectSuperteam(env: Env): Promise<number> {
   let left = RUN_BYTES;
   const read = async (url: string, cap: number) => {
-    const { text, bytes } = await boundedFetch(url, { maxBytes: Math.min(cap, left), timeoutMs: TIMEOUT_MS });
+    let got: { text: string; bytes: number };
+    try {
+      got = await boundedFetch(url, { maxBytes: Math.min(cap, left), timeoutMs: TIMEOUT_MS });
+    } catch (e) {
+      if (e instanceof UpstreamError) left -= e.bytes; // a failed read still spent what it read
+      throw e;
+    }
+    const { text, bytes } = got;
     left -= bytes; // UTF-8 bytes as received, the unit of every cap
     try { return JSON.parse(text) as unknown; } catch { throw new UpstreamError("parse"); }
   };
@@ -202,7 +210,14 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const lookups = 2 * Math.ceil(list.length / IN_CHUNK);
   const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (pages + lookups + 3 + 1)));
   const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
+  // Upstream failing three detail fetches in a row is broken for now: stop asking (each failure still
+  // costs a subrequest and the bytes it read). The rest wait for the next run; this one is reported.
+  let failedInARow = 0;
   for (const l of fresh) {
+    if (failedInARow >= MAX_FAILED_IN_A_ROW) {
+      console.error(`[collector:superteam] ${failedInARow} detail fetches failed in a row; remaining listings wait for the next run`);
+      break;
+    }
     if (left < DETAIL_BYTES) {
       console.error(`[collector:superteam] read budget reached; remaining listings wait for the next run`);
       break;
@@ -221,7 +236,9 @@ export async function collectSuperteam(env: Env): Promise<number> {
       // Checked against the clock now, after the await: a listing can expire while details load.
       else if (isClosed(d as Record<string, unknown>, Date.now())) skips.push({ slug: l.slug, reason: "closed" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug, l.sponsor));
+      failedInARow = 0;
     } catch (e) {
+      failedInARow++;
       skips.push({ slug: l.slug, reason: "failed" });
       console.error(`[collector:superteam] detail failed: ${(e as Error).message}`);
     }

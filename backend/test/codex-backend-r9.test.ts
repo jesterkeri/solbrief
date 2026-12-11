@@ -125,3 +125,30 @@ describe("be22 follow-up: robots product token", () => {
     expect(robotsAllows("User-agent: SolBriefBot2\nDisallow: /\n", "/page")).toBe(true);
   });
 });
+
+describe("be23 follow-up: failed details", () => {
+  it("three detail failures in a row stop the run's detail fetches, which is reported as failed", async () => {
+    let details = 0;
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: `d${i}`, slug: `d-${i}`, status: "OPEN" }));
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.includes("/details/")) { details++; return new Response("x", { status: 503 }); }
+      return new Response(JSON.stringify(u.includes("/api/hackathon") ? [] : rows));
+    });
+    const db = fakeDb();
+    await runCollector(db.env, "superteam", () => collectSuperteam(db.env));
+    expect(details).toBe(3);
+    expect(db.runs[0]![2]).toBe(0);
+  });
+  it("a failure between successes does not stop the run", async () => {
+    let details = 0;
+    const rows = ["a-1", "b-2", "c-3", "d-4", "e-5"].map((slug, i) => ({ id: String(i), slug, status: "OPEN" }));
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.includes("/details/")) { details++; const slug = u.split("/").pop()!; return slug === "b-2" ? new Response("x", { status: 500 }) : new Response(JSON.stringify({ slug, status: "OPEN" })); }
+      return new Response(JSON.stringify(u.includes("/api/hackathon") ? [] : rows));
+    });
+    const db = fakeDb();
+    await runCollector(db.env, "superteam", () => collectSuperteam(db.env));
+    expect(details).toBe(5);
+    expect(db.runs[0]![3]).toBe(4);
+  });
+});

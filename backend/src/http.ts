@@ -2,7 +2,8 @@
 // and no headers, so a keyed request can never leak into a log or response.
 
 export class UpstreamError extends Error {
-  constructor(public readonly kind: "timeout" | "status" | "too_large" | "network" | "parse", public readonly status?: number) {
+  // bytes: body bytes already read when it failed, so a caller with a byte budget can charge them.
+  constructor(public readonly kind: "timeout" | "status" | "too_large" | "network" | "parse", public readonly status?: number, public readonly bytes = 0) {
     super(`upstream ${kind}${status ? " " + status : ""}`);
   }
 }
@@ -26,6 +27,11 @@ export async function boundedFetch(
     if (name !== "TimeoutError" && name !== "AbortError") console.error("[fetch] network error:", name);
     throw new UpstreamError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
+  // A failed status is decided before the body is read: its body is never needed, so it costs nothing.
+  if (res.status < 200 || res.status >= 300) {
+    await res.body?.cancel().catch(() => {});
+    throw new UpstreamError("status", res.status);
+  }
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (declared > opts.maxBytes && !opts.truncate) {
     await res.body?.cancel();
@@ -42,7 +48,7 @@ export async function boundedFetch(
         if (total + value.byteLength > opts.maxBytes) {
           await reader.cancel();
           // truncate: keep the first maxBytes and stop reading (a page's start is enough to check it).
-          if (!opts.truncate) throw new UpstreamError("too_large");
+          if (!opts.truncate) throw new UpstreamError("too_large", undefined, total + value.byteLength);
           chunks.push(value.subarray(0, opts.maxBytes - total));
           total = opts.maxBytes;
           break;
@@ -52,14 +58,13 @@ export async function boundedFetch(
       }
     } catch (e) {
       if (e instanceof UpstreamError) throw e;
-      throw new UpstreamError("timeout");
+      throw new UpstreamError("timeout", undefined, total);
     }
   }
   const buf = new Uint8Array(total);
   let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
   const text = new TextDecoder().decode(buf);
-  if (res.status < 200 || res.status >= 300) throw new UpstreamError("status", res.status);
   return { status: res.status, text, bytes: total };
 }
 
