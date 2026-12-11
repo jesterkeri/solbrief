@@ -103,8 +103,8 @@ Per user, per evaluation window:
 Keep the ranker a pure function: `rank(user, events, now) -> { push?: Event, feed: Event[], reasons }`. Unit-test it with the three demo profiles.
 
 ## 7. Solana
-- **MWA sign-in** (connect) from the template. Show the address. Read devnet holdings if time allows (exposure input); the demo profiles cover the empty-wallet case.
-- **Signed team update (MUST):** devnet tx with an SPL Memo instruction (program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`; VERIFY) containing `solbrief:v1:<eventId>:<status>` where status is one of a short fixed list (e.g. "Planned migration", "Investigating", "Not us"). Signed via MWA.
+- **MWA connect is optional** (decided 11 Dec): only in the Holdings tab and on "Sign a team update". The app works fully without a wallet. Show the address with a copy button. Read devnet holdings if time allows (exposure input); the demo profiles cover the empty-wallet case.
+- **Signed team update (MUST):** devnet tx with an SPL Memo instruction (program `Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH`, the default of @solana-program/memo 0.15; verified on devnet 11 Dec, tx `2d2C4jexUoaMwk1euX9AoK9QfYmYY2KmExJS7Ubrm64T2SJ7z6FeMTPBEVsyDfpERgG29a73AsR2gSeemqfvjzFw`) containing `solbrief:v1:<eventId>:<status>` where status is one of a short fixed list (e.g. "Planned migration", "Investigating", "Not us"). Signed via MWA.
 - Backend memo watcher reads the tx, checks the signer is the registered maintainer of that demo workspace, then attaches the update to the original event card.
 - Card shows two separate lines: **"What CoinGecko observed"** (amount, time, tx link) and **"What the maintainer said"** (status, signer, memo tx link).
 - Judges get their own labelled sandbox workspace where their connected wallet becomes the maintainer, so they can sign without our keys.
@@ -116,7 +116,7 @@ Keep the ranker a pure function: `rank(user, events, now) -> { push?: Event, fee
 - Must work on a **release APK**, not just Expo Go.
 
 ## 9. Screens (keep few)
-1. Connect (MWA) → 2. Setup: tap-to-follow 3 starter tokens (one tracked pool each), skills, region, remote, optional repo, optional Superteam username → 3. **Feed**: top card + quieter list → 4. **Event card** detail (evidence, why it won, runner-up, maintainer update, attribution) → 5. Settings: switch demo profile, Demo replay, devnet SOL helper, notification test.
+1. Holdings (MWA connect lives here, optional) → 2. Setup: tap-to-follow 3 starter tokens (one tracked pool each), skills, region, remote, optional repo, optional Superteam username → 3. **Feed**: top card + quieter list → 4. **Event card** detail (evidence, why it won, runner-up, maintainer update, attribution) → 5. Settings: switch demo profile, Demo replay, devnet SOL helper, notification test.
 No swipe deck, no categories, no chat, no widgets (see CUT list in the card).
 
 ## 10. Demo profiles + Demo replay
@@ -135,6 +135,7 @@ No swipe deck, no categories, no chat, no widgets (see CUT list in the card).
 - Public GitHub repo, `.env.example`, no keys in history.
 - APK via GitHub release, tested by installing fresh on a second device or emulator with Fake Wallet.
 - Demo video <= 3 min showing the wallet flow on Android (follow the card's demo script).
+- README "For judges" section at the top: install the APK, use Fake Wallet or your wallet's testnet mode, no real funds move, the app only asks you to sign a devnet memo, and Settings → Get devnet SOL if the wallet is empty.
 - README sections: setup, "How CoinGecko API is used", "How Solana Mobile is used", 2-4 screenshots/GIFs, what was built since 1 Dec (all of it, new repo).
 - Name + one-line pitch, CoinGecko role, Solana use (MWA), team X handle: @jester_keri.
 - "Data by CoinGecko API" visible on every screen with its data.
