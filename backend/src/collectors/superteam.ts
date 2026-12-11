@@ -1,4 +1,5 @@
 import { boundedFetch, UpstreamError } from "../http";
+import { PartialFailureError } from "../runner";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
@@ -27,11 +28,12 @@ const IN_CHUNK = 90;
 const SKIP_HOURS = { private: 24, failed: 3, closed: 24 * 7 } as const;
 // Listings considered per run, so the IN lookups stay a fixed few subrequests whatever upstream sends.
 const MAX_LISTINGS = 450;
-// Bytes cost CPU (reading, decoding, JSON.parse: about 1.3 ms per 100 KB of tiny rows), and one run
-// has 10 ms. Real bodies (2026-12-10 fixtures): a 50-row list page is about 42 KB, a detail 1 to 8 KB.
+// Bytes cost CPU (reading, decoding, JSON.parse: about 2.5 ms per 100 KB in Node, measured by
+// test/superteam-cpu-incap.test.ts), and one run has 10 ms. Real bodies (2026-12-10 fixtures): a 50-row
+// list page is about 42 KB, a detail 1 to 8 KB.
 // Each body has a cap, and the whole run reads at most RUN_BYTES; details that do not fit wait for
 // the next run. A list body over its cap fails the run (reported), never read in part.
-const LIST_BYTES = 128 * 1024, DETAIL_BYTES = 64 * 1024, RUN_BYTES = 384 * 1024;
+const LIST_BYTES = 128 * 1024, DETAIL_BYTES = 64 * 1024, RUN_BYTES = 256 * 1024;
 const TIMEOUT_MS = 8000;
 
 type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null; sponsor?: unknown };
@@ -138,8 +140,8 @@ const MAX_HACKATHONS = 200;
 export async function collectSuperteam(env: Env): Promise<number> {
   let left = RUN_BYTES;
   const read = async (url: string, cap: number) => {
-    const { text } = await boundedFetch(url, { maxBytes: Math.min(cap, left), timeoutMs: TIMEOUT_MS });
-    left -= text.length;
+    const { text, bytes } = await boundedFetch(url, { maxBytes: Math.min(cap, left), timeoutMs: TIMEOUT_MS });
+    left -= bytes; // UTF-8 bytes as received, the unit of every cap
     try { return JSON.parse(text) as unknown; } catch { throw new UpstreamError("parse"); }
   };
   // Page with excludeIds[] until a page is short or adds nothing new (max 3 pages).
@@ -212,9 +214,12 @@ export async function collectSuperteam(env: Env): Promise<number> {
       // the row would be permanent, since known ids are never re-fetched.
       else if ((d as { slug?: unknown }).slug !== l.slug) skips.push({ slug: l.slug, reason: "failed" });
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
-      // Closed between the list call and the detail call: not an open opportunity, retried later.
-      else if (typeof (d as { status?: unknown }).status === "string" && (d as { status: string }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
-      else if (isClosed(d as Record<string, unknown>, nowMs)) skips.push({ slug: l.slug, reason: "closed" });
+      // Closed between the list call and the detail call, or a status that is present but not "OPEN"
+      // (malformed included): not an open opportunity, retried later. A missing status relies on the
+      // list, which only returns open listings.
+      else if ("status" in (d as object) && (d as { status?: unknown }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
+      // Checked against the clock now, after the await: a listing can expire while details load.
+      else if (isClosed(d as Record<string, unknown>, Date.now())) skips.push({ slug: l.slug, reason: "closed" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug, l.sponsor));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });
@@ -233,5 +238,10 @@ export async function collectSuperteam(env: Env): Promise<number> {
   if (fresh.length > 0 && events.length === 0 && failed > 0) {
     throw new Error(`${failed} of ${fresh.length} superteam detail fetches failed and none was stored`);
   }
-  return insertEvents(env, events);
+  // A listing can also expire between its detail fetch and the insert: check once more.
+  const stillOpen = events.filter((e) => !e.deadline || Date.parse(e.deadline) > Date.now());
+  const inserted = await insertEvents(env, stillOpen);
+  // Some stored, some failed: stored rows are kept, but the run is recorded as failed with the count.
+  if (failed > 0) throw new PartialFailureError(inserted, `${failed} of ${fresh.length} superteam detail fetches failed (${inserted} stored)`);
+  return inserted;
 }

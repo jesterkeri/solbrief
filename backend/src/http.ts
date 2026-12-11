@@ -10,7 +10,7 @@ export class UpstreamError extends Error {
 export async function boundedFetch(
   url: string,
   opts: { headers?: Record<string, string>; timeoutMs?: number; maxBytes: number; fetchImpl?: typeof fetch; method?: "GET" | "POST"; body?: string; truncate?: boolean },
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; bytes: number }> {
   const f = opts.fetchImpl ?? fetch;
   let res: Response;
   try {
@@ -60,7 +60,7 @@ export async function boundedFetch(
   for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
   const text = new TextDecoder().decode(buf);
   if (res.status < 200 || res.status >= 300) throw new UpstreamError("status", res.status);
-  return { status: res.status, text };
+  return { status: res.status, text, bytes: total };
 }
 
 export async function boundedJson(url: string, opts: Parameters<typeof boundedFetch>[1]): Promise<unknown> {

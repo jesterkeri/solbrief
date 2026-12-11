@@ -369,6 +369,9 @@ const MAX_HIDDEN_DEPTH = 256;
 // there (fail closed).
 const MAX_HIDDEN_NAMES = 32;
 const MAX_ENTITIES = 4000;
+// "&" of a named reference (ending in ";", name up to 31 characters) whose name holds a capital letter
+// and is not a real upper-case HTML name that `decode` maps (it lowercases names to look them up).
+const INVALID_CASE_REF = /&(?!(?:AMP|LT|GT|QUOT|COPY|REG|[AEIOU](?:acute|grave|circ|uml)|[AON]tilde|Aring|Ccedil|Oslash|Yacute);)(?=[A-Za-z][A-Za-z0-9]{0,30};)(?=[a-z0-9]*[A-Z])/g;
 const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])${TAG_TAIL}>`, "g");
 const INLINE_NAME = new RegExp(`^(?:${INLINE})$`);
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
@@ -379,6 +382,12 @@ const MAX_SPECIAL_TOKENS = 2000;
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
+  // Named references are case-sensitive ("&DOLLAR;" is not "$"), but the scan lowercases the page.
+  // So first, the "&" of every reference whose name has a capital letter and is not one of the real
+  // upper-case names we decode is swapped for a private marker (same length), and shown as a plain
+  // "&" at the end: such a reference stays literal text, as in a browser. A marker character already
+  // in the page becomes U+FFFD.
+  html = html.replace(/\ue000/g, "\ufffd").replace(INVALID_CASE_REF, "\ue000");
   // ASCII-only lowercasing keeps every offset equal to the original's ("\u0130".toLowerCase() is two
   // characters), so slices of `lower` and `html` line up.
   const lower = html.replace(/[A-Z]+/g, (r) => r.toLowerCase());
@@ -477,7 +486,8 @@ export function scanPage(html: string): { text: string; title?: string } {
   for (let i = 0, at = joined.indexOf("&"); at >= 0; at = joined.indexOf("&", at + 1)) {
     if (++i > MAX_ENTITIES) { joined = joined.slice(0, at); break; }
   }
-  return { text: (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " ").toLowerCase(), ...(title ? { title } : {}) };
+  const visible = (joined.includes("&") ? decode(joined) : joined).replace(/\ue000/g, "&").replace(/\s+/g, " ").toLowerCase();
+  return { text: visible, ...(title ? { title: title.replace(/\ue000/g, "&") } : {}) };
 }
 
 export const pageText = (html: string) => scanPage(html).text;
@@ -537,9 +547,10 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     try {
       robotsCache.set(u.host, (await boundedFetch(`https://${u.host}/robots.txt`, { maxBytes: 64 * 1024, timeoutMs: 5000, headers: { "user-agent": UA } })).text);
     } catch (e) {
-      // No robots.txt (4xx) means no restriction; anything else (timeout, 5xx, redirect) means we do not fetch.
+      // No robots.txt (404 or 410) means no restriction. Anything else (429 and other 4xx, 5xx,
+      // timeout, redirect) means we do not fetch: in doubt, not allowed.
       const status = (e as { status?: number })?.status;
-      robotsCache.set(u.host, status !== undefined && status >= 400 && status < 500 ? "" : null);
+      robotsCache.set(u.host, status === 404 || status === 410 ? "" : null);
     }
   }
   const robots = robotsCache.get(u.host);
