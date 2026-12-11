@@ -27,6 +27,9 @@ const MAX_KEY_LENGTH = 300
 // Keys are normally short. A long one (only from unusual or hostile push data) is saved as its first
 // 200 characters plus a 53-bit hash of the whole key and its length, so 2000 of them cannot fill the
 // disk and a long key is still remembered across processes.
+// Also used for the handler's in-process set of taps it could not open, for the same memory bound.
+export const compactKey = (key: string): string => diskKey(key)
+
 function diskKey(key: string): string {
   if (key.length <= MAX_KEY_LENGTH) {
     return key

@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
-import { markHandled, wasHandled } from '@/features/brief/push/handled-taps'
+import { compactKey, markHandled, wasHandled } from '@/features/brief/push/handled-taps'
 import { setLastTap } from '@/features/brief/push/last-tap'
 import {
   dataContainersOk,
@@ -68,20 +68,19 @@ function safeDescribe(response: Notifications.NotificationResponse) {
   }
 }
 
-// Deliveries this process held back (it could not tell whether they were already opened), newest
-// HELD_MAX. A second sighting of one (getLastNotificationResponse and the listener) shows no second
-// alert; only Try again re-checks it.
-const heldBack = new Set<string>()
-const HELD_MAX = 100
-function hold(key: string): boolean {
-  if (heldBack.has(key)) {
-    return false
+// Deliveries showing "Could not open the event" in this process (held back, or navigation failed), as
+// compact keys, newest PENDING_MAX. When expo-notifications delivers one again it is handled again (it
+// may open now), but it never shows a second alert; Try again always shows its result. Opening it
+// removes it.
+const pending = new Set<string>()
+const PENDING_MAX = 2000
+function setPending(key: string) {
+  const k = compactKey(key)
+  pending.delete(k)
+  pending.add(k)
+  if (pending.size > PENDING_MAX) {
+    pending.delete(pending.values().next().value as string)
   }
-  heldBack.add(key)
-  if (heldBack.size > HELD_MAX) {
-    heldBack.delete(heldBack.values().next().value as string)
-  }
-  return true
 }
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
@@ -106,6 +105,14 @@ export function useNotificationDeepLink() {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
       // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
       // it once more. Nothing retries on its own.
+      // One alert per delivery: a repeat sighting of one already showing its alert stays quiet.
+      const cannotOpenOnce = (key: string, message: string) => {
+        const shown = pending.has(compactKey(key))
+        setPending(key)
+        if (retry || !shown) {
+          cannotOpen(message)
+        }
+      }
       const cannotOpen = (message: string) =>
         Alert.alert('Could not open the event', message, [
           { style: 'cancel', text: 'Cancel' },
@@ -162,22 +169,21 @@ export function useNotificationDeepLink() {
         }
         record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
         notFound()
-      } else if ((handled === 'unreadable' || handled === 'full') && !hold(key) && !retry) {
-        return // already held back and shown once in this process
       } else if (handled === 'unreadable') {
         // The app cannot tell whether this tap was already opened (the record could not be read and
         // this process has not seen it), so it may be Android replaying an old launch tap. Not
         // opening it is the safer mistake: the user sees why and can try again. If storage stays
         // broken, taps keep showing this message instead of opening.
         record('tap record unreadable')
-        cannotOpen('The app could not check whether this notification was already opened.')
+        cannotOpenOnce(key, 'The app could not check whether this notification was already opened.')
         return
       } else if (handled === 'full') {
         // The record was read, but this process could not save its last taps, so it cannot tell a
         // new tap from a repeat. Try again cannot clear that; a restart does (it starts with an empty
         // unsaved set, at the stated risk that one of those unsaved taps opens once more).
         record('too many taps could not be saved')
-        cannotOpen(
+        cannotOpenOnce(
+          key,
           'The app could not save the notifications it opened recently, so it cannot tell whether this one is new. Restart the app to open it.',
         )
         return
@@ -191,12 +197,12 @@ export function useNotificationDeepLink() {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           record(`navigation failed: ${message}`)
-          cannotOpen(message)
+          cannotOpenOnce(key, message)
         }
         if (!opened) {
           return
         }
-        heldBack.delete(key)
+        pending.delete(compactKey(key))
         remember(key)
         record('opened event card')
       }
