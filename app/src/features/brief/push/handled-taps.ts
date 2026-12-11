@@ -1,17 +1,18 @@
 import { createMMKV } from 'react-native-mmkv'
 
-// Notification taps already acted on, kept on disk. This is the second guard against Android
-// replaying an old launch tap in a new process (expo-notifications re-reads the activity's intent
-// extras in onCreate). The first guard is native: plugins/with-stale-notification-intent strips a
-// stale launch intent before that read, so the replay does not reach JS at all. This record is
-// bounded (MAX_KEYS), so on its own it does not guarantee anything for a tap older than the last
-// MAX_KEYS. Read from storage on every call, never cached in memory, so a new process sees what an
-// old one saved.
+// Notification taps already acted on, kept on disk. Android can hand an old launch tap to a new
+// process: when it restores the activity after process death, expo-notifications re-reads the
+// launch intent's extras in onCreate and reports that tap again. This record is what stops it. A
+// tap the app never handled (navigation failed, or the process died first) is not in it, so the
+// replay opens it then, as it should. Bounded to the newest MAX_KEYS taps: an old launch tap would
+// act again only after more than MAX_KEYS newer distinct taps (years of a few pushes a day).
+// Read from storage on every call, never cached in memory, so a new process sees what an old one
+// saved.
 const storage = createMMKV({ id: 'notification-taps' })
 // This process's taps, so a failed disk write still stops the same delivery acting twice.
 const inMemory = new Set<string>()
 const KEY = 'handled'
-const MAX_KEYS = 100
+const MAX_KEYS = 2000
 
 function load(): string[] {
   try {

@@ -7,12 +7,12 @@ import { Pressable, Text, View } from 'react-native'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
-import packageJson from '../../../package.json'
 
 export function SettingsFeatureEntry() {
   const { tintColor } = useTheme()
   const appName = Constants.expoConfig?.name ?? 'App'
-  const appVersion = packageJson.version
+  // From the app config, not package.json: importing package.json shipped all of it in the bundle.
+  const appVersion = Constants.expoConfig?.version ?? 'unknown'
 
   return (
     <ShellUiPage contentClassName="flex-1 justify-between gap-0">

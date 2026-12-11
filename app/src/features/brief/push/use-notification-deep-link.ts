@@ -12,10 +12,32 @@ import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/fea
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
 // until cleared) plus taps while it runs (addNotificationResponseReceivedListener). Both start only
 // once the root navigator is ready, so a cold-start tap is not navigated into the void.
-// Only plain strings and numbers go into the dedupe key; anything else (a malformed response) counts
-// as missing, so building the key can never throw.
-function keyPart(value: unknown): string | number | null {
-  return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) ? value : null
+// Read everything the handler needs from the response in one place. Expo always gives a string
+// identifier (or none) and a numeric date; a response with any other type is malformed and must not
+// navigate, even with a valid eventId. A hostile object (throwing getter, proxy) makes this throw,
+// and the caller treats that as malformed too.
+function readTap(response: Notifications.NotificationResponse) {
+  const identifier: unknown = response?.notification?.request?.identifier
+  const date: unknown = response?.notification?.date
+  const identifierOk = identifier == null || typeof identifier === 'string'
+  const dateOk = date == null || (typeof date === 'number' && Number.isFinite(date))
+  const { eventId, source } = eventIdFromResponse(response)
+  const pushId = pushIdFromResponse(response)
+  const key = JSON.stringify([
+    identifierOk ? (identifier ?? null) : null,
+    dateOk ? (date ?? null) : null,
+    eventId ?? null,
+    pushId ?? null,
+  ])
+  return { eventId, key, source, wellFormed: identifierOk && dateOk }
+}
+
+function safeDescribe(response: Notifications.NotificationResponse) {
+  try {
+    return describeResponse(response)
+  } catch {
+    return { action: 'unreadable', contentKeys: [], remoteKeys: [] }
+  }
 }
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
@@ -36,40 +58,51 @@ export function useNotificationDeepLink() {
       return
     }
     const handle = (response: Notifications.NotificationResponse) => {
-      const { eventId, source } = eventIdFromResponse(response)
-      // One tap is one delivered notification: a tapped notification is removed from the shade
-      // (autoDismiss defaults to true), so it cannot be tapped twice. The identifier alone is not
-      // unique (Android uses a push's `tag`, or a message id that can be null), so the key adds the
-      // send time, the event id and the pushId our backend puts in every push. The same tap seen
-      // twice (getLastNotificationResponse and the listener) matches and acts once. Android
-      // replaying an old launch intent is stopped natively (plugins/with-stale-notification-intent);
-      // the record on disk is a second guard. A tap is recorded only once it was handled, so a
-      // navigation that throws can be retried by the same tap's second delivery.
-      const key = JSON.stringify([
-        keyPart(response?.notification?.request?.identifier),
-        keyPart(response?.notification?.date),
-        eventId ?? null,
-        pushIdFromResponse(response) ?? null,
-      ])
+      const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
+      let tap: ReturnType<typeof readTap>
+      try {
+        tap = readTap(response)
+      } catch {
+        setLastTap({
+          ...safeDescribe(response),
+          at: new Date().toISOString(),
+          eventId: 'unreadable',
+          result: 'unreadable response',
+          source: 'none',
+        })
+        notFound()
+        return
+      }
+      const { eventId, key, source } = tap
+      // One key per delivered notification. The identifier alone is not unique (Android uses a
+      // push's `tag`, or a message id that can be null), so the key adds the send time, the event id
+      // and the pushId our backend puts in every push. A hand-sent push has no pushId, so two of them
+      // with the same identifier, time and event would share a key. The same delivery seen twice
+      // (getLastNotificationResponse and the listener, or Android replaying the launch intent in a
+      // new process) matches and acts once. Our pushes keep autoDismiss's default (true), so a tapped
+      // notification leaves the shade; one kept with autoDismiss false would open only on its first
+      // tap. A tap is recorded only once it was handled, so a failed navigation can be retried.
       if (wasHandled(key)) {
         return
       }
       const shown = eventId ?? 'none'
       const record = (result: string) =>
         setLastTap({
-          ...describeResponse(response),
+          ...safeDescribe(response),
           at: new Date().toISOString(),
           eventId: shown.length > 80 ? `${shown.slice(0, 80)}... (${shown.length} chars)` : shown,
           result,
           source,
         })
-      if (!isValidEventId(eventId)) {
+      if (!tap.wellFormed || !isValidEventId(eventId)) {
         remember(key)
-        record('invalid event id')
-        Alert.alert('Event not found', 'This notification does not point to a valid event.')
+        record(tap.wellFormed ? 'invalid event id' : 'malformed response')
+        notFound()
       } else {
         let opened = false
         try {
+          // expo-router queues the navigation; a throw here is what counts as failed. The routing
+          // tests check the queued action really shows the card.
           router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
           opened = true
         } catch (error) {

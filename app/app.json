@@ -9,6 +9,7 @@
       },
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
@@ -52,8 +53,7 @@
           "color": "#208AEF",
           "defaultChannel": "brief"
         }
-      ],
-      "./plugins/with-stale-notification-intent"
+      ]
     ],
     "scheme": "solbrief",
     "slug": "solbrief",
