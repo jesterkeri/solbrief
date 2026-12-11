@@ -1,0 +1,128 @@
+import type { Event } from "./types";
+
+// Pure ranker (handoff section 6). No I/O and no clock: `now` is a parameter.
+
+export type UserProfile = {
+  followedTokens: string[];            // token symbols, e.g. "JUP"
+  followedPools: string[];             // pool ids as the liquidity collector writes them in subject.pool
+  holdings: Record<string, number>;    // token symbol -> USD value held
+  skills: string[];
+  region?: string;
+  remoteOk: boolean;                   // user is open to remote work
+  declaredPackages: Record<string, number>; // npm package -> major version the repo declares
+  pushedEventIds: string[];            // events already pushed to this user
+};
+
+export type RankResult = {
+  push?: Event;                        // at most one, top pushable event, only if it clears the bar
+  feed: Event[];                       // every qualifying event, best first (includes the push)
+  reasons: Record<string, string[]>;   // event id -> plain sentences on why it is shown
+  runnerUp?: string;                   // one line on why the next event waited
+};
+
+// Thresholds (starting values, tune).
+export const PRICE_MOVE_MIN_PCT = 8;          // |24h move| in percent
+export const WITHDRAWAL_MIN_USD = 25_000;     // collectors give no pool TVL, so only the USD floor applies
+// Score parts.
+export const FOLLOW_POINTS = 40;
+export const EXPOSURE_MAX_POINTS = 15;        // cap: a big holding cannot add more than this
+export const EXPOSURE_FULL_USD = 1_000;       // holding at which the cap is reached
+export const SIZE_MAX_POINTS = 25;
+export const FRESH_MAX_POINTS = 10;
+export const FRESH_WINDOW_HOURS = 24;
+export const DEADLINE_MAX_POINTS = 20;
+export const DEADLINE_WINDOW_HOURS = 168;     // deadline closer than a week starts to score
+export const FIT_BASE_POINTS = 10;            // first matching skill
+export const FIT_EXTRA_POINTS = 5;            // each further matching skill
+export const FIT_MAX_POINTS = 20;
+export const SDK_POINTS = 40;
+export const PUSH_BAR = 35;
+
+const HOUR = 3_600_000;
+const norm = (s: string) => s.trim().toLowerCase();
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const usd = (n: number) => "$" + Math.round(n).toString().replace(/\B(?=(\d{3})+$)/g, ",");
+const hours = (n: number) => (n < 1 ? "under an hour" : n < 48 ? `${Math.round(n)} hours` : `${Math.round(n / 24)} days`);
+
+type Scored = { e: Event; score: number; pushable: boolean; why: string[]; label: string; held: boolean };
+
+function freshness(e: Event, now: Date): number {
+  const age = Math.max(0, (now.getTime() - Date.parse(e.observedAt)) / HOUR);
+  return FRESH_MAX_POINTS * clamp01(1 - (Number.isFinite(age) ? age : FRESH_WINDOW_HOURS) / FRESH_WINDOW_HOURS);
+}
+
+function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
+  const fresh = freshness(e, now);
+  if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
+    const tok = e.subject.token ?? "";
+    const followed = user.followedTokens.some((t) => norm(t) === norm(tok)) ||
+      (e.type === "liquidity_withdrawal" && !!e.subject.pool && user.followedPools.includes(e.subject.pool));
+    const heldUsd = Object.entries(user.holdings).find(([t]) => norm(t) === norm(tok))?.[1] ?? 0;
+    const held = heldUsd > 0;
+    if (!followed && !held) return undefined;
+    let size: number;
+    const why: string[] = [];
+    const who = tok || "this pool";
+    if (e.type === "price_move") {
+      const pct = e.evidence.pctMove;
+      if (typeof pct !== "number" || Math.abs(pct) < PRICE_MOVE_MIN_PCT) return undefined;
+      size = SIZE_MAX_POINTS * clamp01(Math.abs(pct) / (2 * PRICE_MOVE_MIN_PCT));
+      why.push(`${who} ${pct < 0 ? "fell" : "rose"} ${Math.abs(Math.round(pct * 10) / 10)}% in 24 hours.`);
+    } else {
+      const amt = e.evidence.amountUsd;
+      if (typeof amt !== "number" || amt < WITHDRAWAL_MIN_USD) return undefined;
+      size = SIZE_MAX_POINTS * clamp01(amt / (4 * WITHDRAWAL_MIN_USD));
+      why.push(`${usd(amt)} was withdrawn from the ${who} pool in one transaction.`);
+    }
+    if (followed) why.unshift(`You follow ${who}.`);
+    if (held) why.push(`You hold ${tok}, which counts a little but never wins on its own.`);
+    const exposure = EXPOSURE_MAX_POINTS * clamp01(heldUsd / EXPOSURE_FULL_USD);
+    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, pushable: followed, why, label: `The ${who} ${e.type === "price_move" ? "move" : "withdrawal"}`, held };
+  }
+  if (e.type === "opportunity") {
+    const dl = e.deadline ? Date.parse(e.deadline) : undefined;
+    if (dl !== undefined && (!Number.isFinite(dl) || dl <= now.getTime())) return undefined;
+    const have = new Set(user.skills.map(norm));
+    const matched = (e.requirements?.skills ?? []).filter((s) => have.has(norm(s)));
+    if (!matched.length) return undefined;
+    const regions = (e.requirements?.region ?? []).map(norm);
+    const regionOk = !regions.length || regions.includes("global") || (!!user.region && regions.includes(norm(user.region)));
+    const remoteOk = e.requirements?.remote === true && user.remoteOk;
+    if (!regionOk && !remoteOk) return undefined;
+    const fit = Math.min(FIT_MAX_POINTS, FIT_BASE_POINTS + FIT_EXTRA_POINTS * (matched.length - 1));
+    const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
+    const dlPts = left === undefined ? 0 : DEADLINE_MAX_POINTS * clamp01(1 - left / DEADLINE_WINDOW_HOURS);
+    const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, regionOk ? "It is open to your region." : "It can be done remotely."];
+    if (left !== undefined) why.push(`It closes in ${hours(left)}.`);
+    const title = e.evidence.title ? `"${e.evidence.title}"` : "The opportunity";
+    return { e, score: fit + fresh + dlPts, pushable: true, why, label: title, held: false };
+  }
+  // sdk_major
+  const pkg = e.subject.pkg ?? "";
+  const declared = user.declaredPackages[pkg];
+  if (declared === undefined || typeof e.evidence.major !== "number" || e.evidence.major <= declared) return undefined;
+  return {
+    e, score: SDK_POINTS + fresh, pushable: true, held: false, label: `The ${pkg} release`,
+    why: [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
+  };
+}
+
+export function rank(user: UserProfile, events: Event[], now: Date): RankResult {
+  const scored = events.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
+    .sort((a, b) => b.score - a.score || a.e.id.localeCompare(b.e.id));
+  const pushed = new Set(user.pushedEventIds);
+  const top = scored.find((s) => s.pushable && s.score >= PUSH_BAR && !pushed.has(s.e.id));
+  const reasons: Record<string, string[]> = {};
+  for (const s of scored) reasons[s.e.id] = s.why;
+  const first = top ?? scored[0];
+  const next = scored.find((s) => s !== first);
+  let runnerUp: string | undefined;
+  if (first && next) {
+    runnerUp = !next.pushable
+      ? `${next.label} also qualified, but you only hold it and do not follow it, so it stayed in your feed.`
+      : next.score >= PUSH_BAR && pushed.has(next.e.id)
+        ? `${next.label} already reached you earlier, so it stayed in your feed.`
+        : `${next.label} also qualified, but ${first.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
+  }
+  return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp } : {}) };
+}
