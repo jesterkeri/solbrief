@@ -102,3 +102,16 @@ describe("codex backend r9", () => {
     }
   });
 });
+
+describe("be21 follow-up: case-sensitive names in attributes", () => {
+  it("&NewLine; and &Tab; (real, case-sensitive names) inside style hide the element", () => {
+    for (const ref of ["&NewLine;", "&Tab;"]) {
+      const t = scanPage(`<title>Real title</title><body><div style="display:${ref}none">Submissions close December 20, 2026</div>shown</body>`).text;
+      expect(t).not.toContain("december 20");
+      expect(t).toContain("shown");
+    }
+  });
+  it("a style with only known references still decides by its value", () => {
+    expect(scanPage(`<title>Real title</title><body><div style="color&#58;red">Submissions close December 20, 2026</div></body>`).text).toContain("december 20");
+  });
+});

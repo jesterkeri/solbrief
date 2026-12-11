@@ -276,6 +276,9 @@ function isHidden(name: string, tag: string): boolean {
     if ((n === "aria-hidden" && !aria) || (n === "style" && !style)) {
       let v = m[2] ?? m[3] ?? m[4] ?? "";
       if (v.includes("&")) v = decode(v).toLowerCase();
+      // A reference we do not decode ("&colon;", "&NewLine;", left as "&" or as the case marker) could
+      // spell display:none for a browser: fail closed, the element counts as hidden.
+      if (v.includes("&") || v.includes("\ue000")) return true;
       if (n === "aria-hidden") { aria = true; if (v.trim() === "true") return true; }
       else { style = true; if (cssHides(v)) return true; }
     }
