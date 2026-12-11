@@ -27,3 +27,19 @@ describe("codex ranker r2", () => {
     expect(rank({ ...base, skills: ["video"], region: "Nigeria" }, [e], now).reasons.op!.join(" ")).toContain('It is listed for your region; the listing asks: "Applicants must answer: portfolio link".');
   });
 });
+
+describe("rk5 test-quality follow-ups", () => {
+  it("two equal moves on one token: the runner-up never repeats the pushed event's own label", () => {
+    const mk = (id: string): Event => ({ id, type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 10 } });
+    const r = rank({ ...base, followedTokens: ["BONK"] }, [mk("a"), mk("b")], now);
+    expect(r.push?.id).toBe("a");
+    expect(r.runnerUp).toMatch(/^Another event like it /);
+    expect(r.runnerUp).not.toContain("BONK's 10% rise");
+  });
+  it("a pctMove past the corrupt-data cap is dropped, so no exponent ever prints", () => {
+    const e: Event = { id: "x", type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 1e25 } };
+    const r = rank({ ...base, followedTokens: ["BONK"] }, [e], now);
+    expect(r.feed).toHaveLength(0);
+    expect(JSON.stringify(r)).not.toMatch(/e\+\d|Infinity|NaN/);
+  });
+});
