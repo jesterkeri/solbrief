@@ -118,15 +118,28 @@ export function describeResponse(response: Tapped | null | undefined): {
   contentKeys: string[] | null // null: present but not an object (shown as unknown, never as none)
   remoteKeys: string[] | null
 } {
-  const request = response?.notification?.request
-  const data = request?.content?.data
-  const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
-    ?.data
   return {
     action: actionSeen(response?.actionIdentifier),
-    contentKeys: keysOf(data),
-    remoteKeys: keysOf(remote),
+    contentKeys: keysOf(along(response, ['notification', 'request', 'content', 'data'])),
+    remoteKeys: keysOf(along(response, ['notification', 'request', 'trigger', 'remoteMessage', 'data'])),
   }
+}
+
+// Follows a path of envelopes. An envelope that is present but not an object makes the end unreadable
+// (WRONG_TYPE, shown as unknown); a missing one means the data is absent (shown as none).
+const WRONG_TYPE = Symbol('wrong type')
+function along(root: unknown, path: string[]): unknown {
+  let at: unknown = root
+  for (const key of path) {
+    if (at == null) {
+      return undefined
+    }
+    if (!isObject(at)) {
+      return WRONG_TYPE
+    }
+    at = (at as Record<string, unknown>)[key]
+  }
+  return at
 }
 
 function actionSeen(action: unknown): ActionSeen {
