@@ -45,3 +45,10 @@ describe("dates", () => {
     expect(quoteNamesDate("Submissions close December 20", "2027-12-20T00:00:00Z")).toBe(true);
   });
 });
+
+describe("robots product token", () => {
+  it("a user-agent line with a version still names our group", async () => {
+    const { robotsAllows } = await import("../src/collectors/discovery");
+    expect(robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: SolBriefBot/1.0\nDisallow: /", "/x")).toBe(false);
+  });
+});

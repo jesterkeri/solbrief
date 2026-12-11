@@ -109,7 +109,8 @@ export function robotsAllows(robots: string, path: string): boolean {
     const key = m[1]!.toLowerCase(), val = m[2]!.trim();
     if (key === "user-agent") {
       if (!cur || inRules) { cur = { agents: [], rules: [] }; groups.push(cur); inRules = false; }
-      cur.agents.push(val.toLowerCase());
+      // RFC 9309 2.2.1: match on the product token, so "SolBriefBot/1.0" names us too.
+      cur.agents.push(/^[a-z_-]+/i.exec(val)?.[0].toLowerCase() ?? val.toLowerCase());
     } else if ((key === "allow" || key === "disallow") && cur) {
       inRules = true;
       if (val) cur.rules.push({ allow: key === "allow", pattern: val });
@@ -297,7 +298,10 @@ const NAMED: Record<string, string> = {
   ocirc: "\u00f4", otilde: "\u00f5", ouml: "\u00f6", oslash: "\u00f8", uacute: "\u00fa", ugrave: "\u00f9",
   ucirc: "\u00fb", uuml: "\u00fc", yacute: "\u00fd", szlig: "\u00df",
 };
-const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,7});/gi, (m, e: string) => {
+// A numeric reference needs no ";" in a browser ("&#110one" is "none"); a named one does here (a
+// legacy "&nbsp" without ";" stays as written: fail closed).
+const decode = (t: string) => t.replace(/&(?:(#x[0-9a-f]+|#[0-9]+);?|([a-z][a-z0-9]{1,7});)/gi, (m, num: string | undefined, named: string | undefined) => {
+  const e = num ?? named!;
   if (e[0] !== "#") return NAMED[e.toLowerCase()] ?? m;
   const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
   if (n === 160) return " ";
@@ -381,8 +385,10 @@ export function scanPage(html: string): { text: string; title?: string } {
       if (m[2] === "script" && /<!--(?:(?!-->)[\s\S])*<script[\s/>]/.test(m[4]!)) { stopped = true; break; }
       const body = html.slice(start, start + m[4]!.length);
       // <textarea> decodes entities; <xmp> shows them as written.
-      if (m[2] === "textarea") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()) + " ");
-      if (m[2] === "xmp") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()).replace(/&/g, "&amp;") + " ");
+      // A visible raw-text element's own attributes can still hide it (<textarea hidden>).
+      const shown = (m[2] === "textarea" || m[2] === "xmp") && !isHidden(m[2], m[3]!);
+      if (shown && m[2] === "textarea") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()) + " ");
+      if (shown && m[2] === "xmp") out(body.replace(/[A-Z]+/g, (r) => r.toLowerCase()).replace(/&/g, "&amp;") + " ");
       // The page title is the first <title> (one inside <svg> or <math> titles that drawing, and one in
       // hidden or inert content is not an element of the page). A first title too short to name
       // anything means no title, not the next one.
