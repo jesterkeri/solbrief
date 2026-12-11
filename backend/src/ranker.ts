@@ -141,9 +141,11 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     // The Superteam collector writes "not specified" when a listing states nothing: that is not a quote.
     const rawElig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
     const elig = /^not specified$/i.test(rawElig) ? "" : rawElig;
-    const where = openToAll ? "It is open to everyone."
-      : unstated ? `Its region is not stated${elig ? `; the listing asks: "${elig.length > 120 ? elig.slice(0, 119) + "\u2026" : elig}"` : ""}.`
-      : regionOk ? "It is open to your region." : "It can be done remotely.";
+    // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
+    const asks = elig ? `; the listing asks: "${elig.length > 120 ? elig.slice(0, 119) + "\u2026" : elig}"` : "";
+    const where = openToAll ? `Its region is listed as Global${asks}.`
+      : unstated ? `Its region is not stated${asks}.`
+      : regionOk ? `It is listed for your region${asks}.` : `It can be done remotely${asks}.`;
     const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, where];
     why.push(...closes);
     return { e, score: OPP_MATCH_POINTS + fit + fresh + dlPts, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false };
@@ -157,6 +159,10 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     why: [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
   };
 }
+
+// Feed tiers: events that may push, then events personal to the user that may not (held only), then
+// web finds, which are not matched to the user at all (Joshua, 2026-12-11).
+const tier = (s: Scored) => (s.pushable ? 0 : s.web ? 2 : 1);
 
 export function rank(user: UserProfile, events: Event[], now: Date): RankResult {
   // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
@@ -173,7 +179,7 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
-    .sort((a, b) => Number(b.pushable) - Number(a.pushable) || b.score - a.score || a.e.id.localeCompare(b.e.id));
+    .sort((a, b) => tier(a) - tier(b) || b.score - a.score || a.e.id.localeCompare(b.e.id));
   const pushed = new Set(user.pushedEventIds);
   const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
   const recent = (s: Scored) =>

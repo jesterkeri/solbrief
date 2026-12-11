@@ -17,9 +17,11 @@ describe("codex ranker r1", () => {
     expect(why).toContain("region is not stated");
     expect(why).toContain('"US residents only"');
   });
-  it("F2: Global still reads open to everyone", () => {
+  it("F2 (revised by Codex r2): Global reads as a listed region, never as open to everyone", () => {
     const e: Event = { id: "op", type: "opportunity", observedAt: ago(1), deadline: ahead(12), subject: {}, evidence: { source: "superteam", title: "T", listingType: "bounty" }, requirements: { skills: ["Video"], region: ["Global"] } };
-    expect(rank({ ...base, skills: ["video"] }, [e], now).reasons.op!.join(" ")).toContain("open to everyone");
+    const why = rank({ ...base, skills: ["video"] }, [e], now).reasons.op!.join(" ");
+    expect(why).toContain("Its region is listed as Global.");
+    expect(why).not.toContain("everyone");
   });
   it("F3: a higher-scoring event too old to push is explained by its age, not by mattering less", () => {
     const old: Event = { id: "pm", type: "price_move", observedAt: ago(72), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 8 } };
