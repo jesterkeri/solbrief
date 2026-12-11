@@ -82,11 +82,8 @@ describe("exposure cap", () => {
     expect(r.feed.length).toBe(1);
     expect(r.push).toBeUndefined();
   });
-  it("holding more adds nothing beyond the cap when the token is followed", () => {
-    const at = (usd: number) => rank({ ...base, followedTokens: ["BONK"], holdings: { BONK: usd } }, [bonk(), jup()], now);
-    expect(EXPOSURE_MAX_POINTS).toBeGreaterThan(0);
-    expect(at(1e6).feed.map((e) => e.id)).toEqual(at(1000).feed.map((e) => e.id));
-  });
+  // "Exposure above the cap cannot reorder two followed events" lives in adversary-rk1.test.ts: the
+  // test that was here only followed one token, so it passed with the cap removed.
 });
 
 describe("threshold edges", () => {
