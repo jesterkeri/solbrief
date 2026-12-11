@@ -115,8 +115,8 @@ export type ActionSeen = { value: string } | { missing: true } | { malformedType
 // Keys only (never values) for the on-screen diagnostic.
 export function describeResponse(response: Tapped | null | undefined): {
   action: ActionSeen
-  contentKeys: string[]
-  remoteKeys: string[]
+  contentKeys: string[] | null // null: present but not an object (shown as unknown, never as none)
+  remoteKeys: string[] | null
 } {
   const request = response?.notification?.request
   const data = request?.content?.data
@@ -124,8 +124,8 @@ export function describeResponse(response: Tapped | null | undefined): {
     ?.data
   return {
     action: actionSeen(response?.actionIdentifier),
-    contentKeys: data && typeof data === 'object' ? Object.keys(data) : [],
-    remoteKeys: remote && typeof remote === 'object' ? Object.keys(remote) : [],
+    contentKeys: keysOf(data),
+    remoteKeys: keysOf(remote),
   }
 }
 
@@ -134,4 +134,11 @@ function actionSeen(action: unknown): ActionSeen {
     return { value: action }
   }
   return action == null ? { missing: true } : { malformedType: Array.isArray(action) ? 'array' : typeof action }
+}
+
+function keysOf(container: unknown): string[] | null {
+  if (container == null) {
+    return []
+  }
+  return isObject(container) ? Object.keys(container as object) : null
 }

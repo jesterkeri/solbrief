@@ -236,3 +236,17 @@ test('r24: in the full state, the same delivery seen twice shows one alert', asy
   quiet(() => listener(fresh))
   assert.equal(stub.state.alerts.length, 1)
 })
+
+test('a data container of the wrong type shows its keys as unknown, never as none', async () => {
+  for (const data of ['str', 5, ['a', 'b']]) {
+    stub.disk.clear()
+    const hook = await newProcess()
+    const tap = launchTap(`w-${JSON.stringify(data)}`, {}) as any
+    tap.notification.request.content.data = data
+    stub.state.last = tap
+    quiet(hook)
+    const shown = await lastTap()
+    assert.equal(shown?.result, 'malformed response')
+    assert.deepEqual(shown?.contentKeys, ['unknown'])
+  }
+})

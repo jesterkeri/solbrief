@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import { useRootNavigationState, useRouter } from 'expo-router'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
@@ -95,12 +95,14 @@ function remember(key: string) {
 export function useNotificationDeepLink() {
   const router = useRouter()
   const ready = !!useRootNavigationState()?.key
+  // The handler of the effect that is running now. Try again calls it, so an alert shown before the
+  // effect re-ran (router or ready changed) still works; after unmount there is none and it does nothing.
+  const live = useRef<((response: Notifications.NotificationResponse, retry?: boolean) => void) | null>(null)
 
   useEffect(() => {
     if (!ready) {
       return
     }
-    let active = true
     const handle = (response: Notifications.NotificationResponse, retry = false) => {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
       // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
@@ -116,7 +118,7 @@ export function useNotificationDeepLink() {
       const cannotOpen = (message: string) =>
         Alert.alert('Could not open the event', message, [
           { style: 'cancel', text: 'Cancel' },
-          { onPress: () => active && handle(response, true), text: 'Try again' },
+          { onPress: () => live.current?.(response, true), text: 'Try again' },
         ])
       let tap: ReturnType<typeof readTap>
       try {
@@ -211,13 +213,16 @@ export function useNotificationDeepLink() {
         console.warn('Could not clear the last notification response', error),
       )
     }
+    live.current = handle
     const last = Notifications.getLastNotificationResponse()
     if (last) {
       handle(last)
     }
     const sub = Notifications.addNotificationResponseReceivedListener(handle)
     return () => {
-      active = false
+      if (live.current === handle) {
+        live.current = null
+      }
       sub.remove()
     }
   }, [ready, router])
