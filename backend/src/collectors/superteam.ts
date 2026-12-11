@@ -23,7 +23,10 @@ const SUBREQUEST_BUDGET = 50;
 const MAX_DETAILS_PER_RUN = 35;
 // D1 allows 100 bound parameters per query; chunk IN lists well under that.
 const IN_CHUNK = 90;
-const SKIP_HOURS = { private: 24, failed: 3 } as const;
+// closed: the detail shows a passed deadline or announced winners, though its status still says OPEN.
+const SKIP_HOURS = { private: 24, failed: 3, closed: 24 * 7 } as const;
+// Listings considered per run, so the IN lookups stay a fixed few subrequests whatever upstream sends.
+const MAX_LISTINGS = 450;
 const OPTS = { maxBytes: 512 * 1024, timeoutMs: 8000 };
 
 type ListItem = { slug: string; type: string; status: string; deadline?: string | null; token?: string; rewardAmount?: number | null; sponsor?: unknown };
@@ -107,6 +110,14 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
   return e;
 }
 
+// Superteam keeps some ended listings at status OPEN (a 2025 hackathon track with winners announced
+// was still OPEN on 2026-12-10), so the deadline and the winners flag decide too.
+function isClosed(d: Record<string, unknown>, nowMs: number): boolean {
+  if (d.isWinnersAnnounced === true) return true;
+  const deadline = typeof d.deadline === "string" ? Date.parse(d.deadline) : NaN;
+  return !Number.isNaN(deadline) && deadline <= nowMs;
+}
+
 function chunks<T>(xs: T[], n: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
@@ -134,9 +145,14 @@ export async function collectSuperteam(env: Env): Promise<number> {
   pages++;
   if (!Array.isArray(hackathons)) throw new Error("unexpected superteam hackathon list");
   raw.push(...hackathons);
-  const list = parseList(raw);
+  const parsed = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
-  if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
+  if (raw.length > 0 && parsed.length === 0) throw new Error("no usable superteam listings");
+  // A listing whose own deadline has passed is not open, whatever its status says.
+  const nowMs = Date.now();
+  const open = parsed.filter((l) => { const d = isoOrUndefined(l.deadline, "deadline"); return !d || Date.parse(d) > nowMs; });
+  if (open.length > MAX_LISTINGS) console.error(`[collector:superteam] ${open.length} open listings, reading the first ${MAX_LISTINGS}`);
+  const list = open.slice(0, MAX_LISTINGS);
   const ids = await Promise.all(list.map((l) => eventId("op", l.slug)));
   const nowIso = new Date().toISOString();
 
@@ -176,6 +192,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
       // Closed between the list call and the detail call: not an open opportunity, retried later.
       else if (typeof (d as { status?: unknown }).status === "string" && (d as { status: string }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
+      else if (isClosed(d as Record<string, unknown>, nowMs)) skips.push({ slug: l.slug, reason: "closed" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug, l.sponsor));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });

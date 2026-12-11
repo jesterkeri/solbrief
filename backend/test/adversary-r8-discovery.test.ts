@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageText, robotsAllows, verify } from "../src/collectors/discovery";
+import { cpuMs } from "./cpu";
 
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
@@ -50,8 +51,6 @@ describe("adversary r8: discovery", () => {
 
   it("pageText of a hostile 1 MB page stays near the 10 ms CPU budget", () => {
     const html = "<b>a</b>".repeat(131072);
-    const t0 = performance.now();
-    pageText(html);
-    expect(performance.now() - t0).toBeLessThan(10);
+    expect(cpuMs(() => pageText(html))).toBeLessThan(10);
   });
 });

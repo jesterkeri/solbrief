@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { quoteNamesDate, robotsAllows, verify } from "../src/collectors/discovery";
+import { cpuMs } from "./cpu";
 
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
@@ -35,9 +36,6 @@ describe("adversary r7: discovery", () => {
   it("robots matching stays cheap for a hostile 64 KB robots.txt and a long path", () => {
     const robots = "User-agent: *\n" + "Disallow: /*a\n".repeat(4500);
     const path = "/" + "b".repeat(20000);
-    const t0 = performance.now();
-    robotsAllows(robots, path);
-    const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(10);
+    expect(cpuMs(() => robotsAllows(robots, path))).toBeLessThan(10);
   });
 });

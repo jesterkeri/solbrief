@@ -166,12 +166,12 @@ export function robotsMatch(pattern: string, path: string, budget: { steps: numb
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 
 export function tagEnd(lower: string, lt: number): number {
-  let q = "";
-  for (let k = lt + 1; k < lower.length; k++) {
+  let q = 0; // the open quote's char code, 0 when outside quotes
+  for (let k = lt + 1, n = lower.length; k < n; k++) {
     const ch = lower.charCodeAt(k);
-    if (q) { if (ch === q.charCodeAt(0)) q = ""; }
-    else if (ch === 34 || ch === 39) q = lower[k]!;
+    if (q) { if (ch === q) q = 0; }
     else if (ch === 62) return k;
+    else if (ch === 34 || ch === 39) q = ch;
   }
   return -1;
 }
@@ -195,7 +195,7 @@ function skipElement(lower: string, name: string, gt: number): number {
   const boundary = (i: number) => { const c = lower.charCodeAt(i); return c === 62 || c === 47 || c === 32 || c === 9 || c === 10 || c === 13 || c === 12; };
   while (depth > 0) {
     if (nextOpen !== -1 && nextOpen < pos) { nextOpen = lower.indexOf(open, pos); while (nextOpen >= 0 && !boundary(nextOpen + open.length)) nextOpen = lower.indexOf(open, nextOpen + 1); }
-    if (nextClose !== -1 && nextClose < pos) nextClose = lower.indexOf(close, pos);
+    if (nextClose !== -1 && nextClose < pos) { nextClose = lower.indexOf(close, pos); while (nextClose >= 0 && !boundary(nextClose + close.length)) nextClose = lower.indexOf(close, nextClose + 1); }
     if (nextClose < 0) return -1;
     if (nextOpen >= 0 && nextOpen < nextClose) { depth++; pos = nextOpen + open.length; }
     else { depth--; pos = nextClose + close.length; }
@@ -204,59 +204,66 @@ function skipElement(lower: string, name: string, gt: number): number {
   return end < 0 ? -1 : end + 1;
 }
 
-const decode = (t: string) => t.replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
-  .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+// One pass, so "&amp;lt;" becomes the text "&lt;" as a browser shows it. Numeric references are
+// decoded; a named entity we do not know is left as written.
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
+  if (e[0] !== "#") return NAMED[e.toLowerCase()] ?? m;
+  const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  if (n === 160) return " ";
+  return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : m;
+});
+
+// One token per match, left to right, so a tag's quoted attributes are consumed before anything inside
+// them can look like a comment or a tag: a comment; a doctype or processing instruction; a raw-text
+// element with its body (script, style, textarea, title: their bodies never nest); or any other tag
+// (closing slash, name, attributes). An unclosed comment or raw-text body runs to the end. Unquoted
+// attribute text excludes "<", so a failed match is cheap and the scan stays linear.
+const TOKEN = /<!--[\s\S]*?(?:-->|$)|<[!?][^>]*>|<(script|style|textarea|title)\b((?:[^>"'<]|"[^"]*"|'[^']*')*)>([\s\S]*?)(?:<\/\1[\s/]*>|$)|<(\/?)([a-z][a-z0-9-]*)((?:[^>"'<]|"[^"]*"|'[^']*')*)>/g;
+// Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
+const UNTERMINATED = /<[a-z!/?]/;
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   const lower = html.toLowerCase();
   const parts: string[] = [];
-  let i = 0, title: string | undefined, inBody = false;
-  // Name test without allocating: is lower[from..to) exactly `n`?
-  const is = (from: number, to: number, n: string) => to - from === n.length && lower.startsWith(n, from);
-  while (i < lower.length) {
-    const lt = lower.indexOf("<", i);
-    if (lt < 0) { parts.push(lower.slice(i)); break; }
-    parts.push(lt > i ? lower.slice(i, lt) + " " : " ");
-    if (lower.charCodeAt(lt + 1) === 33 && lower.startsWith("<!--", lt)) {
-      const end = lower.indexOf("-->", lt + 4);
-      if (end < 0) break;
-      i = end + 3; continue;
-    }
-    const gt = tagEnd(lower, lt);
-    if (gt < 0) break;
-    i = gt + 1;
-    if (lower.charCodeAt(lt + 1) === 47) continue; // closing tag
-    const from = lt + 1;
-    let to = from;
-    while (to < gt) {
-      const c = lower.charCodeAt(to);
-      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45) to++; else break;
-    }
-    if (to === from) continue;
-    if (!inBody && is(from, to, "body")) inBody = true;
-    if (is(from, to, "title")) {
-      const end = lower.indexOf("</title", i);
-      if (end < 0) break;
-      if (!title && !inBody) {
-        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  let title: string | undefined, inBody = false, last = 0, stopped = false;
+  const re = new RegExp(TOKEN.source, "g");
+  const text = (from: number, to: number) => {
+    if (to <= from) return true;
+    const t = lower.slice(from, to), u = t.search(UNTERMINATED);
+    if (u >= 0) { parts.push(t.slice(0, u)); return false; }
+    parts.push(t);
+    return true;
+  };
+  for (let m = re.exec(lower); m; m = re.exec(lower)) {
+    if (!text(last, m.index)) { stopped = true; break; }
+    parts.push(" ");
+    last = re.lastIndex;
+    if (m[1]) { // raw-text element: never visible; a closed <title> before <body> is the page title
+      const start = m.index + 2 + m[1].length + m[2]!.length;
+      const closed = re.lastIndex > start + m[3]!.length;
+      if (!closed) { stopped = true; break; }
+      if (m[1] === "title" && !title && !inBody) {
+        const t = decode(html.slice(start, start + m[3]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = t.slice(0, 200);
       }
-      const e2 = lower.indexOf(">", end);
-      if (e2 < 0) break;
-      i = e2 + 1; continue;
+      continue;
     }
-    const hasAttrs = gt > to;
-    const skipBody = is(from, to, "script") || is(from, to, "style") || is(from, to, "noscript") || is(from, to, "template") || is(from, to, "textarea");
-    if (!skipBody && !(hasAttrs && isHidden(lower.slice(to, gt)))) continue;
-    const name = lower.slice(from, to);
+    const name = m[5];
+    if (!name || m[4]) continue; // comment, doctype, or a closing tag
+    if (name === "body") inBody = true;
+    const attrs = m[6]!;
+    if (name !== "template" && name !== "noscript" && !(attrs && isHidden(attrs))) continue;
+    const gt = re.lastIndex - 1;
     if (VOID.has(name) || lower.charCodeAt(gt - 1) === 47) continue; // no content to hide
     const end = skipElement(lower, name, gt);
-    if (end < 0) break;
-    i = end;
+    if (end < 0) { stopped = true; break; }
+    re.lastIndex = last = end;
   }
-  const text = parts.join("");
-  return { text: (text.includes("&") ? decode(text) : text).replace(/\s+/g, " "), ...(title ? { title } : {}) };
+  if (!stopped) text(last, lower.length);
+  const joined = parts.join("");
+  return { text: (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " "), ...(title ? { title } : {}) };
 }
 
 export const pageText = (html: string) => scanPage(html).text;
@@ -282,10 +289,12 @@ export function quoteNamesDate(quote: string, deadlineIso: string): boolean {
   });
 }
 
-// `needle` appears in `text` as a whole figure: not glued to a letter or digit on either side, and not
+// `needle` is a money figure (it names a currency) and appears in `text` as a whole figure: not glued to a letter or digit on either side, and not
 // followed by a separator and more digits ("$5" is not stated by "$50,000" or "$5.5k"). It must hold a digit.
 export function statesExactly(text: string, needle: string): boolean {
   if (needle.length < 2 || !/[0-9]/.test(needle)) return false;
+  // A prize names its money: a currency sign or unit. "2026" or "20" alone is a date or a count.
+  if (!/[$€£¥]|\b(usd|usdc|usdt|sol|eur|gbp|inr|ngn)\b/.test(needle)) return false;
   const alnum = (c: string | undefined) => !!c && /[a-z0-9]/.test(c);
   for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
     const before = text[at - 1], after = text[at + needle.length], after2 = text[at + needle.length + 1];

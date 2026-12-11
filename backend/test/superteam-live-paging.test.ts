@@ -48,7 +48,10 @@ describe("superteam live listings paging", () => {
 describe("superteam hackathon tracks (real recorded detail)", () => {
   it("an open hackathon track is stored as an opportunity with listingType hackathon", async () => {
     const { readFileSync } = await import("node:fs");
-    const detail = JSON.parse(readFileSync(new URL("./fixtures/superteam_hackathon_detail.json", import.meta.url), "utf8"));
+    // The recorded track itself has ended (deadline 2025-04-15, winners announced) and is skipped, see
+    // adversary-r9. Here only those two fields are changed, to check that an open track of this real shape is stored.
+    const recorded = JSON.parse(readFileSync(new URL("./fixtures/superteam_hackathon_detail.json", import.meta.url), "utf8"));
+    const detail = { ...recorded, deadline: new Date(Date.now() + 7 * 86400_000).toISOString(), isWinnersAnnounced: false };
     const item = { id: "h1", slug: detail.slug, type: "hackathon", status: "OPEN" };
     const inserted: unknown[][] = [];
     const db = {

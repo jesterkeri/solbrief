@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeUrl, pageText, quoteNamesDate, robotsAllows, verify } from "../src/collectors/discovery";
+import { cpuMs } from "./cpu";
 
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
@@ -23,10 +24,7 @@ describe("adversary r6: discovery", () => {
   });
   it("pageText on a hostile 1 MB page with unclosed <script> tags stays fast (10 ms CPU Free plan)", () => {
     const html = "<script>".repeat(120_000);
-    const t0 = performance.now();
-    pageText(html);
-    const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(50);
+    expect(cpuMs(() => pageText(html))).toBeLessThan(50);
   });
   it("a quote that states a different year does not name the claimed date", () => {
     expect(quoteNamesDate("Submissions closed December 20, 2024", "2026-12-20T23:59:00Z")).toBe(false);
