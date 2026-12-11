@@ -101,7 +101,7 @@ export function robotsAllows(robots: string, path: string): boolean {
   type Group = { agents: string[]; rules: { allow: boolean; pattern: string }[] };
   const groups: Group[] = [];
   let cur: Group | undefined, inRules = false, total = 0;
-  for (const raw of robots.slice(0, 64 * 1024).split(/\r?\n/)) {
+  for (const raw of robots.slice(0, 64 * 1024).split(/\r\n|\r|\n/)) { // CR, LF or CRLF (RFC 9309 2.2)
     const line = raw.replace(/#.*/, "").trim();
     const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
     if (!m) continue;
@@ -186,30 +186,69 @@ export function tagEnd(lower: string, lt: number): number {
 // Reads the attributes as a browser does (names outside quotes, values with entities decoded), so
 // neither the word "hidden" inside some other value nor an entity-encoded style fools it.
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-// Inline CSS as a browser reads it: comments removed, the last display or visibility declaration
-// wins unless an earlier one is !important.
-function cssHides(style: string): boolean {
-  if (!style.includes("none") && !style.includes("hidden")) return false;
-  const last: Record<string, { value: string; important: boolean }> = {};
-  for (const decl of style.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "").split(";")) {
-    const i = decl.indexOf(":");
-    if (i < 0) continue;
-    const prop = decl.slice(0, i).trim();
-    if (prop !== "display" && prop !== "visibility") continue;
-    let value = decl.slice(i + 1).replace(/\s+/g, " ").trim();
-    const important = /!\s*important$/.test(value);
-    if (important) value = value.replace(/!\s*important$/, "").trim();
-    if (!last[prop]?.important || important) last[prop] = { important, value };
+// Inline CSS as a browser reads it: declarations split on ";" outside strings and comments, CSS
+// escapes decoded (\6e is "n"), a declaration with a value the browser would reject is ignored, and
+// the last valid display or visibility declaration wins unless an earlier one is !important.
+const DISPLAY = new Set(["none", "block", "inline", "inline-block", "flex", "inline-flex", "grid", "inline-grid",
+  "flow", "flow-root", "list-item", "contents", "run-in", "table", "inline-table", "table-row", "table-cell",
+  "table-column", "table-row-group", "table-column-group", "table-header-group", "table-footer-group",
+  "table-caption", "ruby", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container",
+  "math", "inherit", "initial", "unset", "revert", "revert-layer"]);
+const VISIBILITY = new Set(["visible", "hidden", "collapse", "inherit", "initial", "unset", "revert", "revert-layer"]);
+const unescapeCss = (t: string) => t.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f0-9a-f]))/gi, (_m, hex: string | undefined, ch: string | undefined) => {
+  if (ch !== undefined) return ch;
+  const n = parseInt(hex!, 16);
+  return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : "�";
+});
+
+function declarations(style: string): string[] {
+  const out: string[] = [];
+  let cur = "", quote = "";
+  for (let i = 0; i < style.length; i++) {
+    const c = style[i]!;
+    if (quote) {
+      cur += c;
+      if (c === "\\") cur += style[++i] ?? "";
+      else if (c === quote) quote = "";
+    } else if (c === "/" && style[i + 1] === "*") {
+      const end = style.indexOf("*/", i + 2);
+      i = end < 0 ? style.length : end + 1;
+    } else if (c === "\\") cur += c + (style[++i] ?? "");
+    else if (c === '"' || c === "'") { quote = c; cur += c; }
+    else if (c === ";") { out.push(cur); cur = ""; }
+    else cur += c;
   }
-  return last.display?.value === "none" || last.visibility?.value === "hidden";
+  out.push(cur);
+  return out;
 }
 
-// Elements a browser does not render: hidden ones, and by the HTML rendering rules a closed
-// <dialog>, a <datalist> and <rp> (ruby fallback).
-const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp"]);
+function cssHides(style: string): boolean {
+  if (!style.includes("display") && !style.includes("visibility") && !style.includes("\\")) return false;
+  const last: Record<string, { value: string; important: boolean }> = {};
+  for (const decl of declarations(style)) {
+    const i = decl.indexOf(":");
+    if (i < 0) continue;
+    const prop = unescapeCss(decl.slice(0, i)).trim().toLowerCase();
+    if (prop !== "display" && prop !== "visibility") continue;
+    let value = unescapeCss(decl.slice(i + 1)).toLowerCase().replace(/\s+/g, " ").trim();
+    const important = /!\s*important$/.test(value);
+    if (important) value = value.replace(/!\s*important$/, "").trim();
+    const valid = prop === "display" ? value !== "" && value.split(" ").every((w) => DISPLAY.has(w)) : VISIBILITY.has(value);
+    if (!valid) continue; // the browser drops it, so an earlier declaration stands
+    if (!last[prop]?.important || important) last[prop] = { important, value };
+  }
+  return last.display?.value === "none" || last.visibility?.value === "hidden" || last.visibility?.value === "collapse";
+}
+
+// Elements a browser does not render: hidden ones; by the HTML rendering rules a closed <dialog>, a
+// <datalist> and <rp> (ruby fallback); a closed <details> (its <summary> shows, but the whole element
+// is skipped: fail closed); and SVG elements that only describe or define, never draw on their own.
+const SVG_UNRENDERED = ["desc", "defs", "metadata", "symbol", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "filter", "marker"];
+const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp", ...SVG_UNRENDERED]);
 function isHidden(name: string, tag: string): boolean {
   if (ALWAYS_HIDDEN.has(name)) return true;
-  if (name !== "dialog" && !tag.includes("hidden") && !tag.includes("style")) return false;
+  const openable = name === "dialog" || name === "details";
+  if (!openable && !tag.includes("hidden") && !tag.includes("style")) return false;
   // A repeated attribute is ignored by browsers: the first one counts.
   let open = false, aria = false, style = false;
   for (const m of tag.matchAll(ATTR)) {
@@ -223,21 +262,28 @@ function isHidden(name: string, tag: string): boolean {
       else { style = true; if (cssHides(v)) return true; }
     }
   }
-  return name === "dialog" && !open;
+  return openable && !open;
 }
 
 // Index just past the end of the element whose open tag ends at `gt`, counting nested same-name
-// elements; -1 if unclosed. Each indexOf result is reused until consumed, so the walk is linear.
+// elements; -1 if unclosed. It finds the next close tag, then counts same-name opens only between
+// here and there, so each part of the page is searched once (a page of many hidden elements with
+// names that never recur must not rescan the rest of the page for each one).
 function skipElement(lower: string, name: string, gt: number): number {
   const open = "<" + name, close = "</" + name;
-  let depth = 1, pos = gt + 1, nextOpen = -2, nextClose = -2;
   const boundary = (i: number) => { const c = lower.charCodeAt(i); return c === 62 || c === 47 || c === 32 || c === 9 || c === 10 || c === 13 || c === 12; };
+  let depth = 1, pos = gt + 1;
   while (depth > 0) {
-    if (nextOpen !== -1 && nextOpen < pos) { nextOpen = lower.indexOf(open, pos); while (nextOpen >= 0 && !boundary(nextOpen + open.length)) nextOpen = lower.indexOf(open, nextOpen + 1); }
-    if (nextClose !== -1 && nextClose < pos) { nextClose = lower.indexOf(close, pos); while (nextClose >= 0 && !boundary(nextClose + close.length)) nextClose = lower.indexOf(close, nextClose + 1); }
-    if (nextClose < 0) return -1;
-    if (nextOpen >= 0 && nextOpen < nextClose) { depth++; pos = nextOpen + open.length; }
-    else { depth--; pos = nextClose + close.length; }
+    let c = lower.indexOf(close, pos);
+    while (c >= 0 && !boundary(c + close.length)) c = lower.indexOf(close, c + 1);
+    if (c < 0) return -1;
+    // Search only up to the close tag (+1 char for the boundary check), never the rest of the page.
+    const seg = lower.slice(pos, c + 1);
+    for (let o = seg.indexOf(open); o >= 0 && pos + o < c; o = seg.indexOf(open, o + 1)) {
+      if (boundary(pos + o + open.length)) depth++;
+    }
+    depth--;
+    pos = c + close.length;
   }
   const end = lower.indexOf(">", pos);
   return end < 0 ? -1 : end + 1;
@@ -263,8 +309,10 @@ const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6
 // other tag (closing slash, name, attributes). An unclosed comment or raw-text body runs to the end.
 // Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
 // alternative, so a failed match is cheap and the scan stays linear.
-const RAW = "script|style|textarea|title|iframe|noembed|noframes";
-const SPECIAL = `(?:${RAW}|template|noscript|dialog|datalist|rp|body|svg|math)(?![a-z0-9-])`;
+const RAW = "script|style|textarea|title|iframe|noembed|noframes|xmp";
+const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg|math|${SVG_UNRENDERED.join("|")})(?![a-z0-9-])`;
+// Inline elements add no space where their tags sit ("December 20<sup>th</sup>" reads "December 20th").
+const INLINE = "a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr";
 const NOT_HS = (q: string) => `[^${q}hs]|h(?!idden)|s(?!tyle)`;
 const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
 const TOKEN = new RegExp(
@@ -275,6 +323,8 @@ const TOKEN = new RegExp(
   "g",
 );
 const PLAIN_TAGS = new RegExp(PLAIN_TAG, "g");
+const INLINE_TAGS = new RegExp(`<\\/?(?:${INLINE})(?![a-z0-9-])(?:[^>"'<]|"[^"]*"|'[^']*')*>`, "g");
+const INLINE_NAME = new RegExp(`^(?:${INLINE})$`);
 // Text a browser would treat as the start of a tag that never ends: everything after it is inside the tag.
 const UNTERMINATED = /<[a-z!/?]/;
 // Special tokens cost one JavaScript step each. Past this many, the visible text ends there (fail
@@ -285,7 +335,7 @@ export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   const lower = html.toLowerCase();
   const parts: string[] = [];
-  let title: string | undefined, inBody = false, foreign = 0, last = 0, stopped = false, special = 0;
+  let title: string | undefined, titleSeen = false, inBody = false, foreign = 0, last = 0, stopped = false, special = 0;
   const re = new RegExp(TOKEN.source, "g");
   const text = (from: number, to: number) => {
     if (to <= from) return true;
@@ -298,21 +348,25 @@ export function scanPage(html: string): { text: string; title?: string } {
   for (let m = re.exec(lower); m; m = re.exec(lower)) {
     if (!text(last, m.index)) { stopped = true; break; }
     last = re.lastIndex;
-    if (m[1]) { // plain run: its tags become spaces
-      parts.push(m[1].replace(PLAIN_TAGS, " "));
+    if (m[1]) { // plain run: inline tags vanish, other tags become spaces
+      parts.push(m[1].replace(INLINE_TAGS, "").replace(PLAIN_TAGS, " "));
       continue;
     }
-    parts.push(" ");
+    // Comments and inline elements add no space; other elements separate words.
+    parts.push(m[0].startsWith("<!") || (m[6] && INLINE_NAME.test(m[6])) ? "" : " ");
     if (++special > MAX_SPECIAL_TOKENS) { stopped = true; break; }
-    if (m[2]) { // raw-text element: never visible; a closed <title> before <body> is the page title
+    if (m[2]) { // raw-text element: visible only for textarea and xmp; a closed <title> before <body> is the page title
       const start = m.index + 2 + m[2].length + m[3]!.length;
       const closed = re.lastIndex > start + m[4]!.length;
       if (!closed) { stopped = true; break; }
       // "<!--" then "<script" inside a script enters the double-escaped state, where "</script>" does
       // not end the script. Rare on real pages, so the visible text simply ends here (fail closed).
       if (m[2] === "script" && /<!--(?:(?!-->)[\s\S])*<script[\s/>]/.test(m[4]!)) { stopped = true; break; }
-      // A <title> inside <svg> or <math> titles that drawing, not the page.
-      if (m[2] === "title" && !title && !inBody && foreign === 0) {
+      if (m[2] === "textarea" || m[2] === "xmp") parts.push(m[4]!, " ");
+      // The page title is the first <title> (one inside <svg> or <math> titles that drawing, not the
+      // page). A first title too short to name anything means no title, not the next one.
+      if (m[2] === "title" && !titleSeen && !inBody && foreign === 0) {
+        titleSeen = true;
         const t = decode(html.slice(start, start + m[4]!.length)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = t.slice(0, 200);
       }
