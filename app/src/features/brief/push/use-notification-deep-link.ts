@@ -71,12 +71,15 @@ export function useNotificationDeepLink() {
           record(`navigation failed: ${message}`)
           Alert.alert('Could not open the event', message)
         }
-        if (opened) {
-          remember(key)
-          record('opened event card')
+        if (!opened) {
+          // Keep the launch response: a cold-start tap exists only there, so clearing it now would
+          // leave nothing for the next attempt (the effect runs again when the router changes).
+          return
         }
+        remember(key)
+        record('opened event card')
       }
-      // Cleanup only: navigation already happened. A failure here is logged, not shown.
+      // Cleanup only: the tap was handled. A failure here is logged, not shown.
       Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
         console.warn('Could not clear the last notification response', error),
       )

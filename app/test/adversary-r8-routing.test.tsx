@@ -66,11 +66,14 @@ beforeEach(() => {
   mockDisk.clear()
 })
 
-test.each([[null], [undefined], ['str'], [42], [[]]])('malformed response %p does not throw and does not navigate', async (bad) => {
-  const s = await make()
-  await expect(deliver(bad)).resolves.not.toThrow()
-  expect(s.getPathname()).toBe('/')
-})
+test.each([[null], [undefined], ['str'], [42], [[]]])(
+  'malformed response %p does not throw and does not navigate',
+  async (bad) => {
+    const s = await make()
+    await expect(deliver(bad)).resolves.not.toThrow()
+    expect(s.getPathname()).toBe('/')
+  },
+)
 
 test('hostile nested shapes never throw', async () => {
   const s = await make()
@@ -80,7 +83,10 @@ test('hostile nested shapes never throw', async () => {
     { notification: { request: { content: null, trigger: 'x' } } },
     { notification: { request: { content: { data: 'str' }, trigger: { remoteMessage: { data: 'str' } } } } },
     { notification: { request: { trigger: { remoteMessage: { data: { body: '{"eventId":["a"]}' } } } } } },
-    { actionIdentifier: { a: 1 }, notification: { request: { identifier: { x: 1 }, content: { data: { eventId: { toString: 1 } } } } } },
+    {
+      actionIdentifier: { a: 1 },
+      notification: { request: { identifier: { x: 1 }, content: { data: { eventId: { toString: 1 } } } } },
+    },
   ]) {
     await expect(deliver(r)).resolves.not.toThrow()
   }

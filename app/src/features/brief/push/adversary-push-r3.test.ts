@@ -43,7 +43,10 @@ const { useNotificationDeepLink } = await import('./use-notification-deep-link.t
 
 const fcmLaunchTap = {
   actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
-  notification: { date: 1765000000000, request: { content: { data: { eventId: 'evt-1' } }, identifier: '0:1765000000000%abc' } },
+  notification: {
+    date: 1765000000000,
+    request: { content: { data: { eventId: 'evt-1' } }, identifier: '0:1765000000000%abc' },
+  },
 }
 
 test('the same launch tap replayed by a restored activity in a new process does not reopen the old card', () => {

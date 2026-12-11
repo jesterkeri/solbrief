@@ -13,5 +13,9 @@ test('a MainActivity carrying only the marker comment (no guard) must not be acc
   } catch {
     return
   }
-  assert.match(out, /removeExtra\("google\.message_id"\)/, 'marker present but guard body absent, build proceeds without guard')
+  assert.match(
+    out,
+    /removeExtra\("google\.message_id"\)/,
+    'marker present but guard body absent, build proceeds without guard',
+  )
 })

@@ -5,16 +5,31 @@ import { eventIdFromResponse, pushIdFromResponse } from './notification-event-id
 
 const tap = (content: unknown, remoteData?: Record<string, unknown>) => ({
   actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
-  notification: { request: { content: { data: content }, identifier: 'r1', trigger: remoteData ? { remoteMessage: { data: remoteData } } : null } },
+  notification: {
+    request: {
+      content: { data: content },
+      identifier: 'r1',
+      trigger: remoteData ? { remoteMessage: { data: remoteData } } : null,
+    },
+  },
 })
 
 test('reads eventId from content.data first', () => {
-  assert.deepEqual(eventIdFromResponse(tap({ eventId: 'push_test_1' })), { eventId: 'push_test_1', source: 'content.data' })
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: 'push_test_1' })), {
+    eventId: 'push_test_1',
+    source: 'content.data',
+  })
 })
 
 test('falls back to the Firebase message data when Android displayed it', () => {
-  assert.deepEqual(eventIdFromResponse(tap({}, { eventId: 'push_test_cold' })), { eventId: 'push_test_cold', source: 'remoteMessage.data' })
-  assert.deepEqual(eventIdFromResponse(tap(null, { body: JSON.stringify({ eventId: 'op_1' }) })), { eventId: 'op_1', source: 'remoteMessage.data.body' })
+  assert.deepEqual(eventIdFromResponse(tap({}, { eventId: 'push_test_cold' })), {
+    eventId: 'push_test_cold',
+    source: 'remoteMessage.data',
+  })
+  assert.deepEqual(eventIdFromResponse(tap(null, { body: JSON.stringify({ eventId: 'op_1' }) })), {
+    eventId: 'op_1',
+    source: 'remoteMessage.data.body',
+  })
 })
 
 test('reports none when no eventId exists anywhere, without throwing on junk', () => {
@@ -23,7 +38,10 @@ test('reports none when no eventId exists anywhere, without throwing on junk', (
 })
 
 test('an empty or non-string id in content.data does not hide a valid one in the Firebase data', () => {
-  assert.deepEqual(eventIdFromResponse(tap({ eventId: '' }, { eventId: 'op_2' })), { eventId: 'op_2', source: 'remoteMessage.data' })
+  assert.deepEqual(eventIdFromResponse(tap({ eventId: '' }, { eventId: 'op_2' })), {
+    eventId: 'op_2',
+    source: 'remoteMessage.data',
+  })
   assert.deepEqual(eventIdFromResponse(tap({ eventId: { toString: 1 } }, {})), { eventId: undefined, source: 'none' })
 })
 

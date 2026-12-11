@@ -111,12 +111,35 @@ test('a later push for the same event reopens the card after the user left it', 
   expect(s.getPathname()).toBe('/event/abc')
 })
 
-const hostile: unknown[] = [undefined, null, '', ' ', 'a/b', '../settings', '..', 'a b', 'x'.repeat(65), 'é', '%2e', 'a?b=1', 'a#b', 123, true, {}, [], ['abc'], 'abc\n']
-test.each(hostile.map((value, i): [number, unknown] => [i, value]))('hostile eventId #%s never navigates and shows one alert', async (_i: number, value: unknown) => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
-  const s = await make()
-  await deliver(tap(value))
-  expect(s.getPathname()).toBe('/')
-  expect(alert).toHaveBeenCalledTimes(1)
-  alert.mockRestore()
-})
+const hostile: unknown[] = [
+  undefined,
+  null,
+  '',
+  ' ',
+  'a/b',
+  '../settings',
+  '..',
+  'a b',
+  'x'.repeat(65),
+  'é',
+  '%2e',
+  'a?b=1',
+  'a#b',
+  123,
+  true,
+  {},
+  [],
+  ['abc'],
+  'abc\n',
+]
+test.each(hostile.map((value, i): [number, unknown] => [i, value]))(
+  'hostile eventId #%s never navigates and shows one alert',
+  async (_i: number, value: unknown) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {})
+    const s = await make()
+    await deliver(tap(value))
+    expect(s.getPathname()).toBe('/')
+    expect(alert).toHaveBeenCalledTimes(1)
+    alert.mockRestore()
+  },
+)

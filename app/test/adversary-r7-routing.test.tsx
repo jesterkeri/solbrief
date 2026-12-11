@@ -87,7 +87,9 @@ test('tap for the same event while viewing it, new push id, stays on it', async 
 
 test('storage write failure: same delivery twice still acts once', async () => {
   const s = await make()
-  const spy = jest.spyOn(mockDisk, 'set').mockImplementation(() => { throw new Error('disk full') })
+  const spy = jest.spyOn(mockDisk, 'set').mockImplementation(() => {
+    throw new Error('disk full')
+  })
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
   const r = tap('dupfail')
   await deliver(r)

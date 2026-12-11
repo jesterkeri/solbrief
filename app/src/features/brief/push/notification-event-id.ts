@@ -21,7 +21,10 @@ function pick(obj: unknown, field: string): string | undefined {
   return typeof v === 'string' && v !== '' ? v : undefined
 }
 
-function findField(response: Tapped | null | undefined, field: string): { value: string | undefined; source: EventIdSource } {
+function findField(
+  response: Tapped | null | undefined,
+  field: string,
+): { value: string | undefined; source: EventIdSource } {
   const request = response?.notification?.request
   const fromContent = pick(request?.content?.data, field)
   if (fromContent !== undefined) {
@@ -46,7 +49,10 @@ function findField(response: Tapped | null | undefined, field: string): { value:
   return { source: 'none', value: undefined }
 }
 
-export function eventIdFromResponse(response: Tapped | null | undefined): { eventId: string | undefined; source: EventIdSource } {
+export function eventIdFromResponse(response: Tapped | null | undefined): {
+  eventId: string | undefined
+  source: EventIdSource
+} {
   const { source, value } = findField(response, 'eventId')
   return { eventId: value, source }
 }
@@ -57,10 +63,15 @@ export function pushIdFromResponse(response: Tapped | null | undefined): string 
 }
 
 // Keys only (never values) for the on-screen diagnostic.
-export function describeResponse(response: Tapped | null | undefined): { action: string; contentKeys: string[]; remoteKeys: string[] } {
+export function describeResponse(response: Tapped | null | undefined): {
+  action: string
+  contentKeys: string[]
+  remoteKeys: string[]
+} {
   const request = response?.notification?.request
   const data = request?.content?.data
-  const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage?.data
+  const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
+    ?.data
   return {
     action: typeof response?.actionIdentifier === 'string' ? response.actionIdentifier : 'none',
     contentKeys: data && typeof data === 'object' ? Object.keys(data) : [],

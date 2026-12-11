@@ -26,7 +26,10 @@ test('strips the FCM marker from a restored or Recents-relaunched intent before 
 })
 
 test('a MainActivity with the marker but an edited or missing guard fails the build', () => {
-  const marked = mainActivity.replace('super.onCreate(null)', '// sol-brief: drop stale notification intent\n    super.onCreate(null)')
+  const marked = mainActivity.replace(
+    'super.onCreate(null)',
+    '// sol-brief: drop stale notification intent\n    super.onCreate(null)',
+  )
   assert.throws(() => addStaleIntentGuard(marked), /marker but not the exact guard/)
   const unconditional = addStaleIntentGuard(mainActivity).replace('savedInstanceState != null ||', 'true ||')
   assert.throws(() => addStaleIntentGuard(unconditional), /marker but not the exact guard/)
