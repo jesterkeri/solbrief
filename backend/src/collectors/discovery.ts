@@ -194,6 +194,7 @@ const DISPLAY = new Set(["none", "block", "inline", "inline-block", "flex", "inl
   "table-column", "table-row-group", "table-column-group", "table-header-group", "table-footer-group",
   "table-caption", "ruby", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container",
   "math", "inherit", "initial", "unset", "revert", "revert-layer"]);
+const CONTENT_VISIBILITY = new Set(["visible", "hidden", "auto", "inherit", "initial", "unset", "revert", "revert-layer"]);
 const VISIBILITY = new Set(["visible", "hidden", "collapse", "inherit", "initial", "unset", "revert", "revert-layer"]);
 const unescapeCss = (t: string) => t.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f0-9a-f]))/gi, (_m, hex: string | undefined, ch: string | undefined) => {
   if (ch !== undefined) return ch;
@@ -229,31 +230,36 @@ function cssHides(style: string): boolean {
     const i = decl.indexOf(":");
     if (i < 0) continue;
     const prop = unescapeCss(decl.slice(0, i)).trim().toLowerCase();
-    if (prop !== "display" && prop !== "visibility") continue;
+    if (prop !== "display" && prop !== "visibility" && prop !== "content-visibility") continue;
     let value = unescapeCss(decl.slice(i + 1)).toLowerCase().replace(/\s+/g, " ").trim();
     const important = /!\s*important$/.test(value);
     if (important) value = value.replace(/!\s*important$/, "").trim();
-    const valid = prop === "display" ? value !== "" && value.split(" ").every((w) => DISPLAY.has(w)) : VISIBILITY.has(value);
+    const valid = prop === "display" ? value !== "" && value.split(" ").every((w) => DISPLAY.has(w))
+      : prop === "visibility" ? VISIBILITY.has(value) : CONTENT_VISIBILITY.has(value);
     if (!valid) continue; // the browser drops it, so an earlier declaration stands
     if (!last[prop]?.important || important) last[prop] = { important, value };
   }
-  return last.display?.value === "none" || last.visibility?.value === "hidden" || last.visibility?.value === "collapse";
+  return last.display?.value === "none" || last.visibility?.value === "hidden" || last.visibility?.value === "collapse"
+    || last["content-visibility"]?.value === "hidden";
 }
 
 // Elements a browser does not render: hidden ones; by the HTML rendering rules a closed <dialog>, a
 // <datalist> and <rp> (ruby fallback); a closed <details> (its <summary> shows, but the whole element
 // is skipped: fail closed); and SVG elements that only describe or define, never draw on their own.
 const SVG_UNRENDERED = ["desc", "defs", "metadata", "symbol", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "filter", "marker"];
-const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp", ...SVG_UNRENDERED]);
+// <video>, <audio> and <canvas> show their fallback content only in a browser without media or canvas
+// support, so it counts as hidden (fail closed).
+const MEDIA = ["video", "audio", "canvas"];
+const ALWAYS_HIDDEN = new Set(["template", "noscript", "datalist", "rp", ...MEDIA, ...SVG_UNRENDERED]);
 function isHidden(name: string, tag: string): boolean {
   if (ALWAYS_HIDDEN.has(name)) return true;
   const openable = name === "dialog" || name === "details";
-  if (!openable && !tag.includes("hidden") && !tag.includes("style")) return false;
+  if (!openable && !tag.includes("hidden") && !tag.includes("style") && !tag.includes("popover")) return false;
   // A repeated attribute is ignored by browsers: the first one counts.
   let open = false, aria = false, style = false;
   for (const m of tag.matchAll(ATTR)) {
     const n = m[1]!;
-    if (n === "hidden") return true;
+    if (n === "hidden" || n === "popover") return true; // a popover is display:none until script opens it
     if (n === "open") open = true;
     if ((n === "aria-hidden" && !aria) || (n === "style" && !style)) {
       let v = m[2] ?? m[3] ?? m[4] ?? "";
@@ -310,10 +316,10 @@ const decode = (t: string) => t.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6
 // Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
 // alternative, so a failed match is cheap and the scan stays linear.
 const RAW = "script|style|textarea|title|iframe|noembed|noframes|xmp";
-const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg|math|${SVG_UNRENDERED.join("|")})(?![a-z0-9-])`;
+const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg|math|${[...MEDIA, ...SVG_UNRENDERED].join("|")})(?![a-z0-9-])`;
 // Inline elements add no space where their tags sit ("December 20<sup>th</sup>" reads "December 20th").
 const INLINE = "a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr";
-const NOT_HS = (q: string) => `[^${q}hs]|h(?!idden)|s(?!tyle)`;
+const NOT_HS = (q: string) => `[^${q}hsp]|h(?!idden)|s(?!tyle)|p(?!opover)`;
 const PLAIN_TAG = `<\\/?(?!${SPECIAL})[a-z][a-z0-9-]*(?:${NOT_HS(`>"'<`)}|"(?:${NOT_HS('"')})*"|'(?:${NOT_HS("'")})*')*>`;
 const TOKEN = new RegExp(
   `((?:[^<]+|<(?![a-z!/?])|${PLAIN_TAG})+)` +
