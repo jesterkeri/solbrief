@@ -33,8 +33,9 @@ export const FRESH_WINDOW_HOURS = 24;
 export const DEADLINE_MAX_POINTS = 20;
 export const DEADLINE_WINDOW_HOURS = 168;     // deadline closer than a week starts to score
 export const DEADLINE_FULL_HOURS = 24;        // closing within a day scores full deadline points
-export const NO_DEADLINE_POINTS = 10;         // no deadline: fit and freshness decide, so a fresh match on
-                                              // two or more skills clears the bar (handoff 4c)
+export const NO_DEADLINE_POINTS = 14;         // no deadline: fit and freshness decide (handoff 4c). A match
+                                              // on two skills clears the bar for about 9 hours after it is
+                                              // published (15 + 14 + freshness >= 35); one skill never does.
 export const MAX_PUSH_AGE_HOURS = 48;         // market events older than this stay in the feed but never push
 export const SDK_MAX_PUSH_AGE_HOURS = 168;    // a major release older than a week no longer pushes
                                               // (opportunities have no age cap: their deadline decides)
