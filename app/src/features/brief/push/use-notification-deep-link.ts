@@ -12,6 +12,12 @@ import { describeResponse, eventIdFromResponse, pushIdFromResponse } from '@/fea
 // Expo Router's documented pattern: the tap that launched the app (getLastNotificationResponse, kept
 // until cleared) plus taps while it runs (addNotificationResponseReceivedListener). Both start only
 // once the root navigator is ready, so a cold-start tap is not navigated into the void.
+// Only plain strings and numbers go into the dedupe key; anything else (a malformed response) counts
+// as missing, so building the key can never throw.
+function keyPart(value: unknown): string | number | null {
+  return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) ? value : null
+}
+
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
   try {
@@ -40,9 +46,9 @@ export function useNotificationDeepLink() {
       // the record on disk is a second guard. A tap is recorded only once it was handled, so a
       // navigation that throws can be retried by the same tap's second delivery.
       const key = JSON.stringify([
-        response?.notification?.request?.identifier ?? null,
-        response?.notification?.date ?? null,
-        eventId,
+        keyPart(response?.notification?.request?.identifier),
+        keyPart(response?.notification?.date),
+        eventId ?? null,
         pushIdFromResponse(response) ?? null,
       ])
       if (wasHandled(key)) {
