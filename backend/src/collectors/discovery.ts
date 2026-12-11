@@ -321,7 +321,7 @@ const decode = (t: string) => t.replace(/&(?:(#x[0-9a-f]+|#[0-9]+);?|([a-z][a-z0
 // Unquoted attribute text excludes "<", and each character of a tag is consumed by exactly one
 // alternative, so a failed match is cheap and the scan stays linear.
 const RAW = "script|style|textarea|title|iframe|noembed|noframes|xmp";
-const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg|math|plaintext|${[...MEDIA, ...FOREIGN_AND_WIDGETS, ...SVG_UNRENDERED].join("|")})(?![a-z0-9-])`;
+const SPECIAL = `(?:${RAW}|template|noscript|dialog|details|datalist|rp|body|svg|math|plaintext|frameset|${[...MEDIA, ...FOREIGN_AND_WIDGETS, ...SVG_UNRENDERED].join("|")})(?![a-z0-9-])`;
 // Inline elements add no space where their tags sit ("December 20<sup>th</sup>" reads "December 20th").
 const INLINE = "a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr";
 const NOT_HS = (q: string) => `[^${q}hsp]|h(?!idden)|s(?!tyle)|p(?!opover)`;
@@ -434,7 +434,8 @@ export function scanPage(html: string): { text: string; title?: string } {
     const name = m[6];
     if (!name) continue; // comment, doctype
     // Everything after <plaintext> is literal text, so no later tag (or <title>) is real: stop here.
-    if (name === "plaintext" && !m[5]) { stopped = true; break; }
+    // A <frameset> page shows only its frames; text inside it is never displayed: stop here too.
+    if ((name === "plaintext" || name === "frameset") && !m[5]) { stopped = true; break; }
     // "/>" closes an element only for <svg>, <math> and inside them; in HTML "<div/>" opens a <div>.
     const selfClosing = lower.charCodeAt(re.lastIndex - 2) === 47 && (foreign > 0 || name === "svg" || name === "math");
     const isClose = !!m[5];
