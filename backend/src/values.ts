@@ -18,7 +18,11 @@ export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "
     const cal = new Date(Date.UTC(y, mo - 1, da));
     if (cal.getUTCFullYear() !== y || cal.getUTCMonth() !== mo - 1 || cal.getUTCDate() !== da) return undefined;
   } else if (typeof value !== "number") return undefined;
-  const d = new Date(typeof value === "string" ? value.trim() : value);
+  // A date-time with no Z or offset is read as UTC, like a date alone, never in the host's time zone
+  // (adversary rk41c).
+  const text = typeof value === "string" ? value.trim() : "";
+  const zoneless = /T|\s/.test(text) && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(text);
+  const d = new Date(typeof value === "string" ? (zoneless ? `${text.replace(" ", "T")}Z` : text) : value);
   const t = d.getTime();
   const max = ref + (kind === "observed" ? 5 * 60_000 : 2 * 365 * 86400_000);
   if (!Number.isFinite(t) || t < Date.UTC(2000, 0, 1) || t > max) return undefined;
