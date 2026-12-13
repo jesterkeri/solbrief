@@ -21,6 +21,8 @@ describe("adversary r3: non-finite upstream numbers are not stored", () => {
   it("1e999 (JSON Infinity) price/pct yields no event, not a null-evidence row", async () => {
     const json = JSON.parse('{"bonk":{"usd":1e999,"usd_24h_change":1e999,"last_updated_at":1}}');
     const ev = await parsePriceMoves(json, new Date());
+    // Changed after adversary rk29: the claim is "no event", so assert it (the loop asserted nothing).
+    expect(ev).toEqual([]);
     for (const e of ev) {
       expect(Number.isFinite(e.evidence.pctMove)).toBe(true);
       expect(Number.isFinite(e.evidence.priceUsd)).toBe(true);

@@ -290,8 +290,9 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
         // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
         // Spaces are not characters people see: a title of only no-break spaces is no title (adversary rk24).
         // Invisible format characters (zero width space and joiners, U+200B-U+200D, U+2060) do not count
-        // either (adversary rk25).
-        if (hasChars(t.replace(/[\s\p{Cf}]/gu, ""), 3)) title = cutText(t, 200) || undefined;
+        // either (adversary rk25). Characters are counted as people see them first, so a joined emoji
+        // (family, technologist) is one, not its parts (adversary rk29).
+        if (visibleClusters(t) >= 3) title = cutText(t, 200) || undefined;
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
@@ -369,6 +370,15 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
 // Words that may follow a figure and cannot make it larger.
 const NOT_MAGNITUDE = new Set(["in", "of", "for", "to", "and", "or", "per", "each", "as", "at", "with", "worth", "plus", "total", "prize", "prizes", "pool", "bounty", "reward", "rewards", "usd", "usdc", "usdt", "sol", "eur", "gbp", "inr"]);
 
+// Grapheme clusters holding anything other than spaces and format characters, up to 3.
+function visibleClusters(t: string): number {
+  let n = 0;
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)) {
+    if (/[^\s\p{Cf}]/u.test(segment) && ++n >= 3) break;
+  }
+  return n;
+}
+
 export async function verify(c: Candidate, now: Date, robotsCache: Map<string, string | null>): Promise<Event | undefined> {
   const u = normalizeUrl(c.url);
   if (!u) return undefined;
@@ -442,15 +452,15 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
       const i = m.index, j = i + m[0].length;
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
       // Not part of a larger figure, whatever separates its digit groups (",", ".", a space, an
-      // apostrophe as in Swiss "1'500", "1,&nbsp;500", ...): refused when a digit sits right before it or
-      // up to two non-letter characters before it, or, if it ends in a digit, when one non-letter
-      // character and a digit follow it. A figure ending in a digit is also refused when a word follows it
+      // apostrophe as in Swiss "1'500", "1,&nbsp;500", a tag boundary or an invisible character as in
+      // "<span>1</span>,<span>500</span>", ...): refused when a digit (any script) sits up to four
+      // non-letter characters before it, or, if it ends in a digit, up to four after it (adversary rk29). A figure ending in a digit is also refused when a word follows it
       // that is not on a short list of words that cannot be a magnitude ("in", "of", "USDC", ...): any
       // other word may be one ("lakhs", "Cr", "bln", "Mrd"). Lists of magnitudes kept missing spellings
       // (adversary rk18, rk25 to rk28), so refusing is the default. A dropped prize is safe.
-      if (/[0-9][^\p{L}\p{N}]{0,2}$/u.test(shown.slice(Math.max(0, i - 3), i))) continue;
+      if (/\p{Nd}[^\p{L}\p{N}]{0,4}$/u.test(shown.slice(Math.max(0, i - 5), i))) continue;
       if (/[0-9]$/.test(m[0])) {
-        if (/^[^\p{L}\p{N}][0-9]/u.test(shown.slice(j, j + 2))) continue;
+        if (/^[^\p{L}\p{N}]{1,4}\p{Nd}/u.test(shown.slice(j, j + 5))) continue;
         const next = /^[ \u00a0]?(\p{L}+)/u.exec(shown.slice(j, j + 40));
         if (next && !NOT_MAGNITUDE.has(next[1]!.toLowerCase())) continue;
       }

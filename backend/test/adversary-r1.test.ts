@@ -7,20 +7,27 @@ import type { Env } from "../src/types";
 
 afterEach(() => vi.unstubAllGlobals());
 const tok = STARTER_TOKENS[0]!;
+const SIG = "5KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK";
 
 const liq = (attrs: Record<string, unknown>) =>
   ({ data: [{ attributes: { kind: "remove", tx_hash: "abc", block_timestamp: "2026-10-16T10:53:26Z", ...attrs } }] });
 
 describe("adversary: liquidity values are real or absent", () => {
   it("null/empty volume_in_usd must not be stored as amountUsd 0", async () => {
+    // Changed after adversary rk29: tx_hash "abc" stopped being a valid signature, so every case parsed
+    // to nothing and the loop asserted nothing. A valid signature now, a control that it parses, and the
+    // claim checked directly: no event, never one with amountUsd 0.
+    expect(await parseLiquidity(liq({ volume_in_usd: "5", tx_hash: SIG }), tok)).toHaveLength(1);
     for (const v of [null, "", undefined]) {
-      const ev = await parseLiquidity(liq({ volume_in_usd: v }), tok);
-      for (const e of ev) expect(e.evidence.amountUsd, `volume_in_usd=${String(v)}`).not.toBe(0);
+      const ev = await parseLiquidity(liq({ volume_in_usd: v, tx_hash: SIG }), tok);
+      expect(ev, `volume_in_usd=${String(v)}`).toEqual([]);
     }
   });
   it("tx_hash with URL metacharacters must not be spliced into the solscan url", async () => {
-    const ev = await parseLiquidity(liq({ volume_in_usd: "5", tx_hash: "x/../../evil?a=b#" }), tok);
-    for (const e of ev) expect(e.evidence.url).toMatch(/^https:\/\/solscan\.io\/tx\/[A-Za-z0-9]+$/);
+    // Changed after adversary rk29: asserts the hash is refused (the loop could pass with no event).
+    expect(await parseLiquidity(liq({ volume_in_usd: "5", tx_hash: "x/../../evil?a=b#" }), tok)).toEqual([]);
+    const [ok] = await parseLiquidity(liq({ volume_in_usd: "5", tx_hash: SIG }), tok);
+    expect(ok!.evidence.url).toBe(`https://solscan.io/tx/${SIG}`);
   });
 });
 
