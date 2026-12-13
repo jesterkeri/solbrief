@@ -194,7 +194,21 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
     const d = Date.parse(e.observedAt) - Date.parse(had.observedAt);
     if (d > 0 || (!(d < 0) && JSON.stringify(e) > JSON.stringify(had))) byId.set(e.id, e);
   }
-  const unique = [...byId.values()];
+  // One price event per reading: copies with the same token, reading time and move are one observation,
+  // whatever ids they were stored under (an earlier build keyed the id by the fetch window, adversary
+  // rk42c). The copy already pushed is kept, else the smallest id, so the result never depends on order.
+  const pushedIds = new Set(user.pushedEventIds);
+  const byReading = new Map<string, Event>();
+  const unique: Event[] = [];
+  for (const e of byId.values()) {
+    const v = e.evidence.pctMove;
+    if (e.type !== "price_move" || typeof e.subject.token !== "string" || typeof v !== "number") { unique.push(e); continue; }
+    const k = JSON.stringify([e.subject.token.trim().toLowerCase(), Date.parse(e.observedAt), v]);
+    const had = byReading.get(k);
+    const better = !had || (pushedIds.has(e.id) !== pushedIds.has(had.id) ? pushedIds.has(e.id) : e.id < had.id);
+    if (better) byReading.set(k, e);
+  }
+  unique.push(...byReading.values());
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
