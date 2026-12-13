@@ -92,18 +92,27 @@ function known(e: Event, now: Date): boolean {
   return Number.isFinite(at) && at <= now.getTime() + CLOCK_SKEW_MS;
 }
 
-function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
+// The profile folded once per rank() call, not once per event: the push sender ranks up to 25 phones over
+// hundreds of events, and folding every skill for every listing cost CPU per phone (adversary ps17).
+type Folded = { follow: Set<string>; held: Map<string, number>; have: Set<string>; region?: string };
+function fold(user: UserProfile): Folded {
+  const held = new Map<string, number>();
+  // The same token under two spellings ("JUP", "jup"): the largest holding counts, in any key order.
+  for (const [t, v] of Object.entries(user.holdings)) held.set(norm(t), Math.max(held.get(norm(t)) ?? 0, num(v) ? v : 0));
+  return { follow: new Set(user.followedTokens.map(norm)), held, have: new Set(user.skills.map(norm)), ...(user.region ? { region: norm(user.region) } : {}) };
+}
+
+function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | undefined {
   // An event with no readable time, or from after `now` (a replay clock behind live data, or a bad
   // stamp), is not ranked.
   if (!known(e, now)) return undefined;
   const fresh = freshness(e, now);
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token ?? "";
-    const tokenFollowed = !!tok && user.followedTokens.some((t) => norm(t) === norm(tok));
+    const tokenFollowed = !!tok && f.follow.has(norm(tok));
     const poolFollowed = e.type === "liquidity_withdrawal" && !!e.subject.pool && user.followedPools.includes(e.subject.pool);
     const followed = tokenFollowed || poolFollowed;
-    // The same token under two spellings ("JUP", "jup"): the largest holding counts, in any key order.
-    const heldUsd = Math.max(0, ...Object.entries(user.holdings).filter(([t]) => norm(t) === norm(tok)).map(([, v]) => (num(v) ? v : 0)));
+    const heldUsd = f.held.get(norm(tok)) ?? 0;
     const held = heldUsd > 0;
     if (!followed && !held) return undefined;
     let size: number, label: string;
@@ -146,13 +155,12 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
       return { e, score: dlPts + fresh, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
         why: () => ["Found on the web; not matched to your skills.", ...closes] };
     }
-    const have = new Set(user.skills.map(norm));
-    const matched = [...new Map((e.requirements?.skills ?? []).filter((s) => have.has(norm(s))).map((s) => [norm(s), s])).values()];
+    const matched = [...new Map((e.requirements?.skills ?? []).filter((s) => f.have.has(norm(s))).map((s) => [norm(s), s])).values()];
     if (!matched.length) return undefined;
     const regions = (e.requirements?.region ?? []).map(norm);
     const unstated = !regions.length;
     const openToAll = regions.includes("global");
-    const regionOk = unstated || openToAll || (!!user.region && regions.includes(norm(user.region)));
+    const regionOk = unstated || openToAll || (f.region !== undefined && regions.includes(f.region));
     // On Superteam "Global" is the term for a listing open everywhere, remote work included (Joshua,
     // 2026-12-13), so there is no separate remote rule: a listing matches in its regions or when Global.
     if (!regionOk) return undefined;
@@ -220,7 +228,8 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
   for (const e of byReading.values()) unique.push(e); // a loop, not a spread: no argument-count limit (adversary rk46c)
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
-  const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
+  const folded = fold(user);
+  const scored = unique.map((e) => score(user, folded, e, now)).filter((s): s is Scored => !!s)
     .sort((a, b) => tier(a) - tier(b) || b.score - a.score || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0)); // code units: no two ids tie
   const pushed = new Set(user.pushedEventIds);
   const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
