@@ -1,7 +1,7 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
-import { changePoints, CLOCK_SKEW_MS, pushChangeTimes, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+import { changePoints, CLOCK_SKEW_MS, pushCheckTimes, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
 import { cutText } from "./values";
@@ -337,8 +337,8 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
       if (same) {
         // Each point and the millisecond on either side: a step (becoming known, an age limit, a deadline)
         // is seen from both sides, so no segment's end is skipped. Only points of events that could be the
-        // push somewhere between the readings (ranker pushChangeTimes).
-        const inside = latest - claimAt > 1 ? pushChangeTimes(p.user, p.cands, claimAt, latest, pointsOf) : [];
+        // push somewhere between the readings (ranker pushCheckTimes).
+        const inside = latest - claimAt > 1 ? pushCheckTimes(p.user, p.cands, claimAt, latest, pointsOf) : [];
         if (inside.length > pointRanks) same = false;
         else pointRanks -= inside.length;
         if (same) for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }

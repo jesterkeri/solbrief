@@ -39,7 +39,7 @@ it("a realistic spread of observation times inside the claim's delay does not ma
 }, 120_000);
 
 // Added with the fix: the same case counted, not timed. Only events that could be the push somewhere in
-// the interval contribute change points (ranker pushChangeTimes), so the 999 never-pushable moves add no
+// the interval contribute change points (ranker pushCheckTimes), so the 999 never-pushable moves add no
 // ranking; and a run-wide cap (MAX_CHANGE_POINT_RANKS) bounds the rest: a phone whose check needs more
 // rankings than are left is not sent to this run, its claim deleted.
 it("ps22c counted: never-pushable events add no ranking; many pushable ones hit the cap and send nothing", async () => {

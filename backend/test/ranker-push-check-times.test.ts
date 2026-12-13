@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { changePoints, pushChangeTimes, rank } from "../src/ranker";
+import { changePoints, pushCheckTimes, rank } from "../src/ranker";
 import type { Event } from "../src/types";
 
-// pushChangeTimes keeps only the change points of events that could be the push somewhere in the interval.
+// pushCheckTimes keeps only the change points of events that could be the push somewhere in the interval.
 // Property: whenever rank()'s push is the same event at both ends and at every time it returns, it is the
 // same event at every instant between, checked at random instants and at every change point of every
 // event (the unfiltered set ps20 used). Events are placed so their change points fall inside a 2 h window.
@@ -30,7 +30,7 @@ const make = (i: number): Event => {
 };
 const user = { followedTokens: ["JUP"], followedPools: [], holdings: { BONK: 5_000 }, skills: ["Rust", "Design", "Go"], declaredPackages: { "@solana/kit": 8 }, pushedEventIds: [] as string[] };
 
-describe("ranker pushChangeTimes", () => {
+describe("ranker pushCheckTimes", () => {
   it("the same push at both ends and at the returned times is the same push throughout (400 random sets)", () => {
     let held = 0, filtered = 0, changed = 0;
     for (let round = 0; round < 400; round++) {
@@ -38,7 +38,7 @@ describe("ranker pushChangeTimes", () => {
       const u = { ...user, pushedEventIds: rnd(4) ? [] : [events[0]!.id] };
       const push = (t: number) => rank(u as never, events, new Date(t), { reasonsFor: "push" }).push?.id;
       const first = push(T);
-      const times = pushChangeTimes(u as never, events, T, T + W);
+      const times = pushCheckTimes(u as never, events, T, T + W);
       const all = new Set<number>();
       for (const e of events) for (const c of changePoints(e)) for (const t of [c - 1, c, c + 1]) if (t > T && t < T + W) all.add(t);
       if (times.length < all.size) filtered++;
@@ -52,4 +52,28 @@ describe("ranker pushChangeTimes", () => {
     expect(filtered).toBeGreaterThan(100);
     expect(changed).toBeGreaterThan(20);
   }, 120_000);
+});
+
+// Adversary rk56 (archived, not kept as written): its test asserted that every event that is the push
+// somewhere in an interval is the push at an end or at a returned time, which the earlier comment and
+// stated rule claimed ("every time at which rank()'s push can change") and the function never did. The
+// claim was wrong, not the sender: renamed pushCheckTimes, with the guarantee it does give. Its case, kept
+// here: the push runs A, then C, then B across one hour with no change point inside, no time is returned,
+// and the ends differ, so a caller sees the push change and sends nothing.
+describe("pushCheckTimes is not every time the push changes (adversary rk56's case)", () => {
+  it("A, C, B across an hour: nothing returned, the ends differ", () => {
+    const at = (ms: number) => new Date(ms).toISOString();
+    const op = (id: string, observedAt: number, deadline: number, skills: string[]): Event => ({
+      id, type: "opportunity", observedAt: at(observedAt), deadline: at(deadline), subject: { listingSlug: id },
+      evidence: { source: "superteam", title: id }, requirements: { skills, region: ["Global"] } });
+    const A: Event = { id: "A", type: "price_move", observedAt: at(T - 12 * H), subject: { token: "JUP" }, evidence: { source: "coingecko", pctMove: 10.56 } };
+    const events = [A, op("B", T - 30 * H, T + 60.72 * H, ["Rust", "Design", "Go"]), op("C", T - 30 * H, T + 10 * H, ["Rust", "Design"])];
+    const u = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: ["Rust", "Design", "Go"], declaredPackages: {}, pushedEventIds: [] as string[] };
+    const push = (t: number) => rank(u as never, events, new Date(t), { reasonsFor: "push" }).push?.id;
+    const seq: (string | undefined)[] = [];
+    for (let t = T; t <= T + H; t += 60_000) if (seq[seq.length - 1] !== push(t)) seq.push(push(t));
+    expect(seq).toEqual(["A", "C", "B"]);
+    expect(pushCheckTimes(u as never, events, T, T + H)).toEqual([]);
+    expect(push(T)).not.toBe(push(T + H));
+  });
 });
