@@ -245,9 +245,14 @@ export function useNotificationDeepLink() {
       )
       notFound()
     }
-    // This instance joins `live` only once its listener is registered, so a setup that throws leaves
-    // nothing behind for Try again to call (adversary r35).
-    const sub = Notifications.addNotificationResponseReceivedListener(handle)
+    // A failing expo-notifications call never crashes the layout (adversary r36): without a listener,
+    // taps while the app runs cannot be seen, but the launch tap and Try again still work.
+    let sub: { remove: () => void } | undefined
+    try {
+      sub = Notifications.addNotificationResponseReceivedListener(handle)
+    } catch (error) {
+      console.warn('Could not listen for notification taps', error)
+    }
     live.push(open)
     let last: Notifications.NotificationResponse | null | undefined
     try {
@@ -264,7 +269,11 @@ export function useNotificationDeepLink() {
       if (at >= 0) {
         live.splice(at, 1)
       }
-      sub.remove()
+      try {
+        sub?.remove()
+      } catch (error) {
+        console.warn('Could not stop listening for notification taps', error)
+      }
     }
   }, [ready, router])
 }
