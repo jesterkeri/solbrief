@@ -88,6 +88,18 @@ export async function collectLiquidity(env: Env): Promise<number> {
       // We ask for kind=remove, so rows that all fail parsing mean the response shape changed.
       if (rows > 0 && events.length === 0) throw new Error("no usable liquidity rows");
       inserted += await insertEvents(env, events);
+      // A withdrawal already stored keeps its id (insert-or-ignore), but its amount may have been summed
+      // from fewer of the transaction's rows (an earlier build stored one row's amount; a page can hold
+      // only some rows). A larger sum from this run's rows replaces it, a smaller one never does: every
+      // sum is over rows of that one transaction, so the amount only moves toward the true total
+      // (adversary rk43). A stored amount that is not a number is left alone.
+      if (events.length) {
+        const raise = env.DB.prepare(
+          `UPDATE events SET evidence = ?2 WHERE id = ?1 AND type = 'liquidity_withdrawal' AND json_valid(evidence)
+             AND json_type(evidence, '$.amountUsd') IN ('integer', 'real') AND json_extract(evidence, '$.amountUsd') < ?3`,
+        );
+        await env.DB.batch(events.map((e) => raise.bind(e.id, JSON.stringify(e.evidence), e.evidence.amountUsd ?? 0)));
+      }
     } catch (e) {
       if ((e as Error).message?.includes("COINGECKO_API_KEY")) throw e;
       failures++;
