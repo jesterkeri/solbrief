@@ -1,7 +1,7 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
-import { changePoints, CLOCK_SKEW_MS, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+import { changePoints, CLOCK_SKEW_MS, pushChangeTimes, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
 import { cutText } from "./values";
@@ -18,6 +18,10 @@ export const WINDOW_MS = 30 * 60_000;
 // or is still sending) blocks its phone until claim + WINDOW_MS + MAX_RUN_MS, since any send it made
 // happened before its run ended (Codex push r3 F1).
 export const MAX_RUN_MS = 15 * 60_000;
+// Rankings at change points allowed in one run, over all claimed phones. A phone whose check would need
+// more is not sent to this run (its claim is deleted and a later run decides again), so a gap between the
+// readings that holds many change points costs bounded CPU (adversary ps22c).
+export const MAX_CHANGE_POINT_RANKS = 25;
 // A phone is blocked when it has a push recorded inside the window: a finished one (sent or failed) by
 // the time recorded after its Expo request returned, never earlier than the real send; one still claimed
 // by its claim time plus the longest a run can last. ?A is the window start, ?B the in-flight start.
@@ -325,16 +329,19 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // readings (adversary ps21c, CPU).
   const points = new Map<Event, number[]>();
   const pointsOf = (e: Event) => { let c = points.get(e); if (!c) points.set(e, (c = changePoints(e))); return c; };
+  let pointRanks = MAX_CHANGE_POINT_RANKS;
   for (const p of won) {
     let r;
     let same = latest <= now.getTime() + MAX_RUN_MS;
     try {
       if (same) {
-        const inside = new Set<number>();
         // Each point and the millisecond on either side: a step (becoming known, an age limit, a deadline)
-        // is seen from both sides, so no segment's end is skipped.
-        if (latest - claimAt > 1) for (const e of p.cands) for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > claimAt && t < latest) inside.add(t);
-        for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
+        // is seen from both sides, so no segment's end is skipped. Only points of events that could be the
+        // push somewhere between the readings (ranker pushChangeTimes).
+        const inside = latest - claimAt > 1 ? pushChangeTimes(p.user, p.cands, claimAt, latest, pointsOf) : [];
+        if (inside.length > pointRanks) same = false;
+        else pointRanks -= inside.length;
+        if (same) for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
       }
       r = same ? rank(p.user, p.cands, checkAt, { reasonsFor: "push" }) : undefined;
     } catch { r = undefined; }
