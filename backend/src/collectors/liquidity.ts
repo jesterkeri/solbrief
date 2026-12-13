@@ -15,7 +15,12 @@ import { isoOrUndefined, numberOrUndefined, SOLANA_SIGNATURE_RE } from "../value
 export async function parseLiquidity(json: unknown, token: StarterToken): Promise<Event[]> {
   const data = (json as { data?: unknown })?.data;
   if (!Array.isArray(data)) throw new Error("unexpected liquidity response");
-  const out: Event[] = [];
+  // One transaction can hold several remove events (the row id carries the event's index in it). They
+  // are one withdrawal: one event per transaction, its amount the sum of its rows, so no amount is lost
+  // and the result never depends on row order (adversary rk36). A row repeated under the same row id
+  // counts once. Stated limit: a transaction whose rows straddle the 50-row page is summed from the rows
+  // seen when its event is first stored.
+  const byTx = new Map<string, { observedAt: string; rows: Map<string, number> }>();
   for (const row of data) {
     const a = (row as { attributes?: Record<string, unknown> })?.attributes;
     if (!a || a.kind !== "remove" || typeof a.tx_hash !== "string" || !SOLANA_SIGNATURE_RE.test(a.tx_hash)) continue;
@@ -23,12 +28,26 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
     const usd = numberOrUndefined(a.volume_in_usd);
     // A withdrawal without a real timestamp or USD amount is not stored (never defaulted to now or 0).
     if (!observedAt || usd === undefined || usd < 0) continue;
+    const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : JSON.stringify(a);
+    const tx = byTx.get(a.tx_hash);
+    if (!tx) {
+      byTx.set(a.tx_hash, { observedAt, rows: new Map([[rowId, usd]]) });
+    } else if (!tx.rows.has(rowId)) {
+      tx.rows.set(rowId, usd);
+      if (observedAt < tx.observedAt) tx.observedAt = observedAt;
+    }
+  }
+  const out: Event[] = [];
+  const byKey = ([x]: [string, unknown], [y]: [string, unknown]) => (x < y ? -1 : x > y ? 1 : 0);
+  for (const [hash, tx] of [...byTx].sort(byKey)) {
+    // Summed in row-id order, so the stored amount is the same whatever order the rows came in.
+    const usd = [...tx.rows].sort(byKey).reduce((n, [, v]) => n + v, 0);
     out.push({
-      id: await eventId("lw", token.pool, a.tx_hash),
+      id: await eventId("lw", token.pool, hash),
       type: "liquidity_withdrawal",
-      observedAt,
+      observedAt: tx.observedAt,
       subject: { token: token.symbol, pool: token.pool },
-      evidence: { source: "coingecko", txSignature: a.tx_hash, amountUsd: usd, url: `https://solscan.io/tx/${a.tx_hash}` },
+      evidence: { source: "coingecko", txSignature: hash, amountUsd: usd, url: `https://solscan.io/tx/${hash}` },
     });
   }
   return out;
