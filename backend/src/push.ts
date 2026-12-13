@@ -109,7 +109,8 @@ function wellFormed(e: Event): boolean {
 export function title(e: Event): string {
   switch (e.type) {
     case "price_move": return `${e.subject.token ?? "A token"} moved`;
-    case "liquidity_withdrawal": return "Liquidity left a pool you follow";
+    // Never "a pool you follow": a phone may follow only the token (adversary ps21).
+    case "liquidity_withdrawal": return e.subject.token ? `Liquidity left a ${e.subject.token} pool` : "Liquidity left a pool";
     case "sdk_major": return `New major: ${e.subject.pkg ?? "a package you use"}`;
     case "opportunity": return cutText(e.evidence.title ?? "New opportunity", 60) || "New opportunity";
   }
@@ -320,6 +321,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   const checkAt = new Date(latest);
   const toSend: Planned[] = [];
   const released: Planned[] = [];
+  // Each event's change points, computed once per run and only when some time lies between the two
+  // readings (adversary ps21c, CPU).
+  const points = new Map<Event, number[]>();
+  const pointsOf = (e: Event) => { let c = points.get(e); if (!c) points.set(e, (c = changePoints(e))); return c; };
   for (const p of won) {
     let r;
     let same = latest <= now.getTime() + MAX_RUN_MS;
@@ -328,7 +333,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
         const inside = new Set<number>();
         // Each point and the millisecond on either side: a step (becoming known, an age limit, a deadline)
         // is seen from both sides, so no segment's end is skipped.
-        for (const e of p.cands) for (const c of changePoints(e)) for (const t of [c - 1, c, c + 1]) if (t > claimAt && t < latest) inside.add(t);
+        if (latest - claimAt > 1) for (const e of p.cands) for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > claimAt && t < latest) inside.add(t);
         for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
       }
       r = same ? rank(p.user, p.cands, checkAt, { reasonsFor: "push" }) : undefined;
