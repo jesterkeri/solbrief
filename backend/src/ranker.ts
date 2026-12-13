@@ -64,6 +64,9 @@ const hours = (n: number) => (n < 1 ? "under an hour" : n < 48 ? plural(Math.rou
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 // A major version as people write it: a whole number that prints without exponent notation.
 const major = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v < 1000;
+// Collector text can end mid-emoji (titles are cut at 200 UTF-16 units), so every sentence the ranker
+// returns drops unpaired surrogates: no reason or runner-up line carries a broken character.
+const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
 // At most `max` characters, counted by code point so an emoji is never split; an ellipsis marks a cut.
 const cut = (t: string, max: number) => { const cs = [...t]; return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t; };
 
@@ -200,7 +203,7 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
-  for (const s of scored) reasons[s.e.id] = s.why;
+  for (const s of scored) reasons[s.e.id] = s.why.map(whole);
   // The runner-up line explains the push: with no push there is nothing to explain against.
   const next = top && scored.find((s) => s !== top);
   let runnerUp: string | undefined;
@@ -215,5 +218,5 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
       : next.score === top.score ? `${name} mattered just as much, but only one alert is sent at a time, so it stayed in your feed.`
       : `${name} also qualified, but ${next.label === top.label ? "this one" : top.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
   }
-  return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp } : {}) };
+  return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp: whole(runnerUp) } : {}) };
 }
