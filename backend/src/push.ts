@@ -153,23 +153,24 @@ const low = (s: string) => s.trim().toLowerCase();
 // True for every event the ranker could make pushable for this profile (a superset: the ranker still
 // decides). Mirrors ranker.ts score(): market events need a followed token or pool (held alone never
 // pushes), opportunities a matched skill and a non-web source, SDK majors a declared package.
-// The phone's skills, folded once per phone instead of once per event (CPU; adversary ps6).
-const skillSets = new WeakMap<Profile, Set<string>>();
-const skillsOf = (p: Profile) => {
-  let s = skillSets.get(p);
-  if (!s) skillSets.set(p, (s = new Set(p.skills.map(low))));
-  return s;
+// The phone's skills and followed tokens, folded once per phone instead of once per event (CPU;
+// adversary ps6, ps18).
+const folded = new WeakMap<Profile, { skills: Set<string>; tokens: Set<string> }>();
+const foldedOf = (p: Profile) => {
+  let f = folded.get(p);
+  if (!f) folded.set(p, (f = { skills: new Set(p.skills.map(low)), tokens: new Set(p.followedTokens.map(low)) }));
+  return f;
 };
 
 export function couldPush(p: Profile, e: Event): boolean {
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token;
-    if (tok && p.followedTokens.some((t) => low(t) === low(tok))) return true;
+    if (tok && foldedOf(p).tokens.has(low(tok))) return true;
     return e.type === "liquidity_withdrawal" && !!e.subject.pool && p.followedPools.includes(e.subject.pool);
   }
   if (e.type === "opportunity") {
     if (e.evidence.source === "web") return false;
-    const have = skillsOf(p);
+    const have = foldedOf(p).skills;
     return (e.requirements?.skills ?? []).some((s) => have.has(low(s)));
   }
   return !!e.subject.pkg && Object.hasOwn(p.declaredPackages, e.subject.pkg);
