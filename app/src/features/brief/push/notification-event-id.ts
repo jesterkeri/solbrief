@@ -73,10 +73,13 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 // runs (once) and a throwing one makes the response unreadable. Everything else on the response, such as
 // expo-notifications' own deprecated `dataString` getter, is never read. A non-object stays as it is,
 // for the checks to reject.
+const NOT_AN_OBJECT = '[not an object]'
 export function snapshot(response: unknown): unknown {
   const copyOf = (from: unknown, keys: readonly string[], all = false): unknown => {
     if (!isObject(from)) {
-      return from
+      // A primitive is safe to read again. An array or function where an object belongs is a wrong-type
+      // container either way; a marker replaces it, so nothing reads its properties later (adversary r32).
+      return (typeof from === 'object' && from !== null) || typeof from === 'function' ? NOT_AN_OBJECT : from
     }
     const source = from as Record<string, unknown>
     const out: Record<string, unknown> = {}

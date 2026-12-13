@@ -15,7 +15,7 @@ export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = (sub, get) => get()
 export const useRef = (v) => (state.ref ??= { current: v })
 export const useEffect = (fn) => { state.cleanup = fn() }
-export const useRouter = () => ({ navigate: (a) => { state.navigations.push(a.params.id) } })
+export const useRouter = () => ({ navigate: (a) => { if (state.navThrow !== undefined) throw state.navThrow; state.navigations.push(a.params.id) } })
 export const useRootNavigationState = () => ({ key: 'k' })
 export const getLastNotificationResponse = () => state.last
 export const addNotificationResponseReceivedListener = (l) => { state.listeners.push(l); return { remove() {} } }
@@ -51,6 +51,7 @@ async function newProcess(): Promise<() => void> {
   stub.state.last = null
   stub.state.failReads = false
   stub.state.failWrites = false
+  stub.state.navThrow = undefined
   const url: string = `./use-notification-deep-link.ts?p=${++processes}`
   const mod = (await import(url)) as typeof import('./use-notification-deep-link.ts')
   return mod.useNotificationDeepLink
@@ -163,4 +164,14 @@ test("Expo's real content shape (a hidden dataString getter) still opens, and th
   quiet(hook)
   assert.deepEqual(stub.state.navigations, ['evt'])
   assert.equal(dataStringReads, 0)
+})
+test('follow-up (adversary r32 suspicion): a navigation error that cannot become text still shows the alert', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  stub.state.navThrow = Object.create(null) // no toString: String() of it throws
+  stub.state.last = launchTap('m1', { eventId: 'evt', pushId: 'p1' })
+  assert.doesNotThrow(() => quiet(hook))
+  assert.deepEqual(stub.state.navigations, [])
+  assert.equal(stub.state.alerts[0]?.[0], 'Could not open the event')
+  assert.equal(stub.state.alerts[0]?.[1], 'unknown error')
 })

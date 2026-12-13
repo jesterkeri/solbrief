@@ -112,6 +112,7 @@ export function useNotificationDeepLink() {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
       // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
       // it once more. Nothing retries on its own.
+      let read: Notifications.NotificationResponse | undefined // the one copy of the response (below)
       // One alert per delivery: a repeat sighting of one already showing its alert stays quiet.
       const cannotOpenOnce = (key: string, message: string) => {
         const shown = pending.has(compactKey(key))
@@ -123,10 +124,10 @@ export function useNotificationDeepLink() {
       const cannotOpen = (message: string) =>
         Alert.alert('Could not open the event', message, [
           { style: 'cancel', text: 'Cancel' },
-          { onPress: () => live.at(-1)?.(response, true), text: 'Try again' },
+          // The copy read the first time, so Try again acts on the same observation (adversary r32).
+          { onPress: () => live.at(-1)?.(read ?? response, true), text: 'Try again' },
         ])
       let tap: ReturnType<typeof readTap>
-      let read: Notifications.NotificationResponse | undefined
       try {
         // One plain copy, read once; everything below uses only the copy.
         read = snapshot(response) as Notifications.NotificationResponse
@@ -174,7 +175,7 @@ export function useNotificationDeepLink() {
           // place held one (the unreadable place could have disagreed).
           eventIdUnknown: !tap.containersOk,
           result,
-          source,
+          source: tap.containersOk ? source : 'unknown', // an unknown id has no known place
         })
       if (!opens || !isValidEventId(eventId)) {
         if (deduped) {
@@ -208,7 +209,12 @@ export function useNotificationDeepLink() {
           router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
           opened = true
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
+          let message = 'unknown error'
+          try {
+            message = error instanceof Error ? error.message : String(error)
+          } catch {
+            // a thrown value that cannot be turned into text (no toString) keeps the generic message
+          }
           record(`navigation failed: ${message}`)
           cannotOpenOnce(key, message)
         }
