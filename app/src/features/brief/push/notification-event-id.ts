@@ -67,7 +67,57 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 // else is a malformed response, even if another place holds a valid field. Real Expo responses meet
 // this: expo-notifications parses content.data from JSON (leaving it unset if that fails) and reads
 // remoteMessage.data.body itself as a JSON object (NotificationData.kt).
-const isObject = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v)
+// Reads the fields the app uses from the response exactly once each, into plain data, so validation,
+// routing and the diagnostic all see one observation: a getter cannot answer differently on a second
+// read (Codex day1 r6). Each field is read with a normal property get, so a getter, hidden or not, still
+// runs (once) and a throwing one makes the response unreadable. Everything else on the response, such as
+// expo-notifications' own deprecated `dataString` getter, is never read. A non-object stays as it is,
+// for the checks to reject.
+export function snapshot(response: unknown): unknown {
+  const copyOf = (from: unknown, keys: readonly string[], all = false): unknown => {
+    if (!isObject(from)) {
+      return from
+    }
+    const source = from as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    // Data objects: every enumerable key (the diagnostic lists them) plus the fields read by name.
+    for (const k of new Set([...(all ? Object.keys(source) : []), ...keys])) {
+      const v = source[k]
+      if (v !== undefined || Object.hasOwn(source, k)) {
+        // defineProperty, so a key named "__proto__" stays plain data instead of setting the prototype.
+        Object.defineProperty(out, k, { configurable: true, enumerable: true, value: v, writable: true })
+      }
+    }
+    return out
+  }
+  const data = (d: unknown) => copyOf(d, ['eventId', 'pushId', 'body'], true)
+  const r = copyOf(response, ['actionIdentifier', 'notification'])
+  if (!isObject(r)) {
+    return r
+  }
+  const res = r as Record<string, any>
+  res.notification = copyOf(res.notification, ['date', 'request'])
+  if (isObject(res.notification)) {
+    res.notification.request = copyOf(res.notification.request, ['identifier', 'content', 'trigger'])
+  }
+  const request: unknown = isObject(res.notification) ? res.notification.request : undefined
+  if (isObject(request)) {
+    request.content = copyOf(request.content, ['data'])
+    if (isObject(request.content)) {
+      request.content.data = data(request.content.data)
+    }
+    request.trigger = copyOf(request.trigger, ['remoteMessage'])
+    if (isObject(request.trigger)) {
+      request.trigger.remoteMessage = copyOf(request.trigger.remoteMessage, ['data'])
+      if (isObject(request.trigger.remoteMessage)) {
+        request.trigger.remoteMessage.data = data(request.trigger.remoteMessage.data)
+      }
+    }
+  }
+  return res
+}
+
+const isObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const absentOr = (v: unknown, ok: (v: unknown) => boolean) => v == null || ok(v)
 
 export function dataContainersOk(response: Tapped | null | undefined): boolean {

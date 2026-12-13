@@ -11,6 +11,7 @@ import {
   describeResponse,
   type Field,
   fieldFromResponse,
+  snapshot,
 } from '@/features/brief/push/notification-event-id'
 
 // A tapped notification carries { eventId } in its data. Open that exact event card.
@@ -125,11 +126,14 @@ export function useNotificationDeepLink() {
           { onPress: () => live.at(-1)?.(response, true), text: 'Try again' },
         ])
       let tap: ReturnType<typeof readTap>
+      let read: Notifications.NotificationResponse | undefined
       try {
-        tap = readTap(response)
+        // One plain copy, read once; everything below uses only the copy.
+        read = snapshot(response) as Notifications.NotificationResponse
+        tap = readTap(read)
       } catch {
         setLastTap({
-          ...safeDescribe(response),
+          ...(read === undefined ? { action: null, contentKeys: null, remoteKeys: null } : safeDescribe(read)),
           at: new Date().toISOString(),
           eventId: null,
           eventIdUnknown: true,
@@ -166,8 +170,9 @@ export function useNotificationDeepLink() {
           at: new Date().toISOString(),
           eventId: eventId ?? null, // setLastTap quotes and shortens it
           eventIdInvalid: tap.eventIdInvalid,
-          // No eventId found, but a place that could hold one was unreadable: unknown, not none.
-          eventIdUnknown: eventId === undefined && !tap.containersOk,
+          // A place that could hold an eventId was unreadable: the event id is unknown, even when another
+          // place held one (the unreadable place could have disagreed).
+          eventIdUnknown: !tap.containersOk,
           result,
           source,
         })
@@ -221,7 +226,8 @@ export function useNotificationDeepLink() {
     }
     live.push(handle)
     const last = Notifications.getLastNotificationResponse()
-    if (last) {
+    // null or undefined means no tap launched the app; any other value is handled (and shown as malformed).
+    if (last != null) {
       handle(last)
     }
     const sub = Notifications.addNotificationResponseReceivedListener(handle)
