@@ -289,7 +289,9 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
         const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/ {2,}/g, " ").replace(/^ | $/g, "");
         // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
         // Spaces are not characters people see: a title of only no-break spaces is no title (adversary rk24).
-        if (hasChars(t.replace(/\s/g, ""), 3)) title = cutText(t, 200) || undefined;
+        // Invisible format characters (zero width space and joiners, U+200B-U+200D, U+2060) do not count
+        // either (adversary rk25).
+        if (hasChars(t.replace(/[\s\p{Cf}]/gu, ""), 3)) title = cutText(t, 200) || undefined;
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
@@ -448,6 +450,9 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
       // Not the tail of a larger figure: "500" in "1,500" or "5" in "0.5" (adversary rk18).
       if ((shown[i - 1] === "," || shown[i - 1] === ".") && /[0-9]/.test(shown[i - 2] ?? "")) continue;
+      // Nor the tail of one written with a space between thousands: "500" in "1 500" or "1&nbsp;500"
+      // (adversary rk25). "3 500 USDC" meaning three prizes of 500 is also refused; a dropped prize is safe.
+      if (shown[i - 1] === " " && /[0-9]/.test(shown[i - 2] ?? "") && /^[0-9]{3}(?![0-9])/.test(m[0])) continue;
       if ((shown[j] === "," || shown[j] === ".") && /[0-9]/.test(shown[j + 1] ?? "")) continue;
       prize = words.join(" ");
       break;
