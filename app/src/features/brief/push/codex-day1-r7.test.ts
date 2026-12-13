@@ -139,3 +139,21 @@ test('F3: a Try again alert does not keep an unused payload alive', async () => 
   stub.state.alerts[0][2][1].onPress()
   assert.deepEqual(stub.state.navigations, ['evt'])
 })
+
+test('follow-up (adversary r34 suspicion): content.data.body is not used, so its value is never read', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  let touched = 0
+  const data: Record<string, unknown> = { eventId: 'evt', pushId: 'p1' }
+  Object.defineProperty(data, 'body', {
+    enumerable: true,
+    get: () => {
+      touched++
+      throw new Error('not for you')
+    },
+  })
+  stub.state.last = launchTap('m1', data)
+  quiet(hook)
+  assert.equal(touched, 0, 'content.data.body was read')
+  assert.deepEqual(stub.state.navigations, ['evt'])
+})

@@ -31,15 +31,3 @@ export function buildMaintainerMemo(eventId: string, status: MaintainerStatus): 
   }
   return `${MEMO_PREFIX}:${eventId}:${status}`
 }
-
-export function parseMaintainerMemo(memo: string): { eventId: string; status: MaintainerStatus } | null {
-  const parts = memo.split(':')
-  if (parts.length !== 4 || `${parts[0]}:${parts[1]}` !== MEMO_PREFIX) {
-    return null
-  }
-  const [, , eventId, status] = parts
-  if (!isValidEventId(eventId) || !isMaintainerStatus(status)) {
-    return null
-  }
-  return { eventId, status }
-}

@@ -230,7 +230,9 @@ export function useNotificationDeepLink() {
       if (tap.wellFormed && tap.pushOk && isValidEventId(eventId)) {
         // A tap that opens a card is always deduped (Expo gives every real response an identifier and
         // a date; one with neither is keyed by its eventId and pushId alone, a stated limit).
-        open({ eventId, key: compactKey(key), shown }, false)
+        // A real copy of the id: in V8 a short string sliced from a long one keeps the long one alive
+        // (adversary r34). The key (built by JSON.stringify, then compacted) and shown are already copies.
+        open({ eventId: JSON.parse(JSON.stringify(eventId)) as string, key: compactKey(key), shown }, false)
         return
       }
       // One that only shows "Event not found" is deduped only when it can be told apart from other bad

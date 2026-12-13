@@ -72,7 +72,8 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 // (Codex day1 r6). Each field is read with a normal property get, so a getter, hidden or not, still runs
 // and a throwing one makes the response unreadable. Reads are remembered per object and key, so an
 // object reached by two paths (one data object as both content.data and remoteMessage.data) is still
-// read once (Codex day1 r7 F1). Of a data object only eventId, pushId and body are read; its other keys
+// read once (Codex day1 r7 F1). Of a data object only eventId and pushId (and, in remoteMessage.data, body)
+// are read; its other keys
 // are kept by name only, for the diagnostic, with their values never read (r7 F2). Everything else on
 // the response, such as expo-notifications' own deprecated `dataString` getter, is never read.
 const NOT_AN_OBJECT = '[not an object]'
@@ -112,7 +113,8 @@ export function snapshot(response: unknown): unknown {
     }
     return out
   }
-  const data = (d: unknown) => copyOf(d, ['eventId', 'pushId', 'body'], true)
+  // body is read only where the app uses it: in remoteMessage.data (adversary r34).
+  const data = (d: unknown, keys: readonly string[]) => copyOf(d, keys, true)
   const res = copyOf(response, ['actionIdentifier', 'notification'])
   if (!isObject(res)) {
     return res
@@ -125,13 +127,13 @@ export function snapshot(response: unknown): unknown {
   if (isObject(request)) {
     request.content = copyOf(request.content, ['data'])
     if (isObject(request.content)) {
-      request.content.data = data(request.content.data)
+      request.content.data = data(request.content.data, ['eventId', 'pushId'])
     }
     request.trigger = copyOf(request.trigger, ['remoteMessage'])
     if (isObject(request.trigger)) {
       request.trigger.remoteMessage = copyOf(request.trigger.remoteMessage, ['data'])
       if (isObject(request.trigger.remoteMessage)) {
-        request.trigger.remoteMessage.data = data(request.trigger.remoteMessage.data)
+        request.trigger.remoteMessage.data = data(request.trigger.remoteMessage.data, ['eventId', 'pushId', 'body'])
       }
     }
   }

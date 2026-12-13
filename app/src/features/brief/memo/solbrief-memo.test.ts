@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { buildMaintainerMemo, isValidEventId, parseMaintainerMemo } from './solbrief-memo.ts'
+import {
+  buildMaintainerMemo,
+  isMaintainerStatus,
+  isValidEventId,
+  MEMO_PREFIX,
+  type MaintainerStatus,
+} from './solbrief-memo.ts'
+
+// The reader of the format lives with the backend memo watcher, not in the app (it only writes memos);
+// this copy checks the app's memos read back as the format says (moved here from the app, adversary r34).
+function parseMaintainerMemo(memo: string): { eventId: string; status: MaintainerStatus } | null {
+  const parts = memo.split(':')
+  if (parts.length !== 4 || `${parts[0]}:${parts[1]}` !== MEMO_PREFIX) {
+    return null
+  }
+  const [, , eventId, status] = parts
+  if (!isValidEventId(eventId) || !isMaintainerStatus(status)) {
+    return null
+  }
+  return { eventId, status }
+}
 
 test('builds and parses a maintainer memo round trip', () => {
   const memo = buildMaintainerMemo('lw_0123456789abcdef0123456789abcdef', 'planned_migration')
