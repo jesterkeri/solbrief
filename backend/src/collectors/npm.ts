@@ -60,15 +60,17 @@ export async function collectNpm(env: Env): Promise<number> {
       }
       const p = parseLatest(pkg, json, now, publishedAt);
       const prev = await env.DB.prepare(`SELECT major FROM packages WHERE name = ?1`).bind(pkg).first<{ major: number }>();
-      seen.push(env.DB.prepare(
-        `INSERT INTO packages (name, version, major, release_url, checked_at) VALUES (?1,?2,?3,?4,?5)
-         ON CONFLICT(name) DO UPDATE SET version=?2, major=?3, release_url=?4, checked_at=?5`,
-      ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()));
       // A new major is news only when it changes from the one we last saw, or, on first sight, when
       // the latest release is the major's own X.0.0 (so its date is real). Otherwise first sight is
       // a silent baseline: an old major is never presented as new.
       const isNew = prev ? p.major > prev.major : p.version === `${p.major}.0.0` && p.event.evidence.publishedAt !== undefined;
       if (isNew) events.push({ id: await eventId("sdk", pkg, p.major), ...p.event });
+      // Queued only once this package's event, when it has one, was built: a failure above leaves the
+      // package as last seen, so the next run finds the new major again (Codex ranker r6).
+      seen.push(env.DB.prepare(
+        `INSERT INTO packages (name, version, major, release_url, checked_at) VALUES (?1,?2,?3,?4,?5)
+         ON CONFLICT(name) DO UPDATE SET version=?2, major=?3, release_url=?4, checked_at=?5`,
+      ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()));
     } catch (e) {
       failures++;
       console.error(`[collector:npm] ${pkg} failed: ${(e as Error).message}`);
