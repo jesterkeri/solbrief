@@ -216,6 +216,13 @@ const NAMED: Record<string, string> = {
   larr: "\u2190", verbar: "|", vert: "|", colon: ":", comma: ",", period: ".", excl: "!", quest: "?", num: "#",
   dollar: "$", percnt: "%", lpar: "(", rpar: ")", plus: "+", equals: "=", sol: "/", bsol: "\\",
 };
+const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const hasChars = (t: string, n: number) => {
+  let seen = 0;
+  for (const _ of titleGraphemes.segment(t)) if (++seen >= n) return true;
+  return false;
+};
+
 // What HTML reads numeric references 128-159 as; an unassigned slot keeps its own code point.
 const WIN1252 = ["\u20AC", undefined, "\u201A", "\u0192", "\u201E", "\u2026", "\u2020", "\u2021", "\u02C6", "\u2030",
   "\u0160", "\u2039", "\u0152", undefined, "\u017D", undefined, undefined, "\u2018", "\u2019", "\u201C", "\u201D",
@@ -229,7 +236,7 @@ const LATIN1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laqu
 LATIN1.forEach((name, i) => { if (!Object.hasOwn(NAMED, name)) NAMED[name] = String.fromCodePoint(0xa0 + i); });
 Object.assign(NAMED, { AMP: "&", LT: "<", GT: ">", QUOT: '"', COPY: "\u00A9", REG: "\u00AE" }); // legacy uppercase forms
 const decode = (t: string) =>
-  t.replace(/&(?:#0*(\d{1,7})|#[xX]0*([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,7}));/g, (m, dec?: string, hex?: string, name?: string) => {
+  t.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]{1,7}));/g, (m, dec?: string, hex?: string, name?: string) => {
     if (name !== undefined) return Object.hasOwn(NAMED, name) ? NAMED[name]! : m;
     const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
     // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
@@ -277,7 +284,8 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
       if (!titleSeen && !inBody) {
         titleSeen = true;
         const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-        if (t.length >= 3) title = cutText(t, 200); // marked cut, whole characters (adversary rk11)
+        // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
+        if (hasChars(t, 3)) title = cutText(t, 200);
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
@@ -363,12 +371,26 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // Cheap pre-check on the raw page before the full scan (saves CPU on pages that cannot pass).
   if (!html.toLowerCase().includes("solana")) return undefined;
   const { text, shown, title } = scanPage(html);
-  const at = text.indexOf(norm(quote));
+  // The quote must match whole words of the page: "December 20" is not found inside "December 2031"
+  // (adversary rk15).
+  const needle = norm(quote);
+  const glued = (ch: string | undefined) => !!ch && /[a-z0-9]/.test(ch);
+  let at = -1;
+  for (let k = text.indexOf(needle); k >= 0; k = text.indexOf(needle, k + 1)) {
+    if (!glued(text[k - 1]) && !glued(text[k + needle.length])) { at = k; break; }
+  }
   if (!text.includes("solana") || at < 0) return undefined;
   // The quote stored is the page's own words at that place, not the model's copy of them (adversary
   // rk14). If lowercasing changed the length (rare characters), positions do not line up: dropped.
   if (text.length !== shown.length) return undefined;
-  const pageQuote = shown.slice(at, at + norm(quote).length);
+  // A year the page states right after the quoted words belongs to the date: kept in the stored quote
+  // and checked against the deadline, so "December 20" on a page saying "December 20, 2025" cannot
+  // support a 2026 deadline (adversary rk15).
+  let end = at + needle.length;
+  const year = /^,? ?(?:19|20)[0-9]{2}(?![0-9])/.exec(text.slice(end, end + 8));
+  if (year) end += year[0].length;
+  const pageQuote = shown.slice(at, end);
+  if (!quoteNamesDate(pageQuote, deadline)) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.

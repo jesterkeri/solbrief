@@ -41,8 +41,9 @@ export function parseList(json: unknown): ListItem[] {
 function skillsOf(skills: unknown): string[] {
   const set = new Set<string>();
   if (Array.isArray(skills)) for (const s of skills) {
-    if (typeof s?.skills === "string") set.add(s.skills);
-    if (Array.isArray(s?.subskills)) for (const sub of s.subskills) if (typeof sub === "string") set.add(sub);
+    // A blank name is not a skill (adversary rk15 suspicion: it read "matches your skills: .").
+    if (typeof s?.skills === "string" && s.skills.trim()) set.add(s.skills);
+    if (Array.isArray(s?.subskills)) for (const sub of s.subskills) if (typeof sub === "string" && sub.trim()) set.add(sub);
   }
   return [...set];
 }

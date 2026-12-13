@@ -16,7 +16,7 @@ describe("adversary rk14", () => {
         ? new Response(`<html><head><title>Plain Page</title></head><body><p>Solana hackathon. Submissions close December 20, 2026. Prize pool $50,000 USDC.</p></body></html>`)
         : new Response("nf", { status: 404 }));
     const e = await verify({ title: "x", url: URL_, kind: "hackathon", deadline: "2026-12-20T23:59:00Z", deadlineQuote: "SUBMISSIONS CLOSE DECEMBER 20, 2026" }, new Date("2026-12-11T00:00:00Z"), new Map());
-    expect(e === undefined || e.evidence.deadlineQuote === "Submissions close December 20, 2026").toBe(true);
+    expect(e?.evidence.deadlineQuote).toBe("Submissions close December 20, 2026"); // tightened after rk15: no vacuous pass
   });
 
   it("K1b: a stored deadline quote keeps the page's apostrophe, not the model's curly one", async () => {
@@ -26,7 +26,7 @@ describe("adversary rk14", () => {
         ? new Response(`<html><head><title>Plain Page</title></head><body><p>Solana hackathon. Don't miss it: closes December 20, 2026.</p></body></html>`)
         : new Response("nf", { status: 404 }));
     const e = await verify({ title: "x", url: URL_, kind: "hackathon", deadline: "2026-12-20T23:59:00Z", deadlineQuote: "Don’t miss it: closes December 20, 2026." }, new Date("2026-12-11T00:00:00Z"), new Map());
-    expect(e === undefined || e.evidence.deadlineQuote === "Don't miss it: closes December 20, 2026.").toBe(true);
+    expect(e?.evidence.deadlineQuote).toBe("Don't miss it: closes December 20, 2026."); // tightened after rk15
   });
 
   it("K2: numeric references 128-159 decode as a browser does (windows-1252)", () => {
