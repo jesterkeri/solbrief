@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DEVICES, parseRegistration, register } from "../src/devices";
+import { MAX_DEVICES, parseRegistration, register, type Profile } from "../src/devices";
 import worker from "../src/index";
 import { EXPO_PUSH_URL, sendPushes, WINDOW_MS } from "../src/push";
 import type { Env, Event } from "../src/types";
@@ -123,5 +123,49 @@ describe("push sender", () => {
     expect(await sendPushes(env, NOW, x.f)).toBe(0);
     expect(x.calls).toHaveLength(0);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM pushes").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("push candidates", () => {
+  it("ranking only the events that could push picks the same push as ranking all of them", async () => {
+    const { rank } = await import("../src/ranker");
+    const { couldPush } = await import("../src/push");
+    const now = new Date("2026-12-13T12:00:00Z");
+    const tokens = ["JUP", "jup ", "BONK", "WIF"];
+    const skills = ["Video", "design", "Rust"];
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    let pushes = 0;
+    for (let round = 0; round < 300; round++) {
+      const ev: Event[] = [];
+      for (let i = 0; i < 12; i++) {
+        const k = rnd(4), at = new Date(now.getTime() - rnd(60) * 3_600_000).toISOString();
+        if (k === 0) ev.push({ id: `pm${i}`, type: "price_move", observedAt: at, subject: { token: tokens[rnd(4)]! }, evidence: { source: "coingecko", pctMove: rnd(100) - 50 } });
+        else if (k === 1) ev.push({ id: `lq${i}`, type: "liquidity_withdrawal", observedAt: at, subject: { token: tokens[rnd(4)]!, pool: `pool${rnd(3)}` }, evidence: { source: "coingecko", amountUsd: rnd(2_000_000) } });
+        else if (k === 2) ev.push({ id: `op${i}`, type: "opportunity", observedAt: at, subject: { listingSlug: `s${i}` }, evidence: { source: rnd(4) === 0 ? "web" : "superteam", title: `T${i}` }, deadline: new Date(now.getTime() + (1 + rnd(48)) * 3_600_000).toISOString(), requirements: { skills: [skills[rnd(3)]!], region: rnd(2) ? ["Global"] : [] } });
+        else ev.push({ id: `sdk${i}`, type: "sdk_major", observedAt: at, subject: { pkg: rnd(2) ? "@solana/kit" : "@coral-xyz/anchor" }, evidence: { source: "npm", major: 2 + rnd(3) } });
+      }
+      const profile: Profile = { followedTokens: rnd(4) ? ["JUP"] : [], followedPools: rnd(2) ? ["pool1"] : [], holdings: rnd(2) ? { BONK: 5000 } : {}, skills: rnd(4) ? ["video", "RUST"] : [], declaredPackages: rnd(2) ? { "@solana/kit": 2 } : {} };
+      const user = { ...profile, pushedEventIds: rnd(3) === 0 ? [ev[rnd(12)]!.id] : [] };
+      const full = rank(user, ev, now).push?.id;
+      if (full) pushes++;
+      expect(rank(user, ev.filter((e) => couldPush(profile, e)), now).push?.id).toBe(full);
+    }
+    expect(pushes).toBeGreaterThan(50); // not vacuous
+  });
+});
+
+describe("push rotation", () => {
+  it("a run ranks at most PHONES_PER_RUN phones, least recently checked first", async () => {
+    const { PHONES_PER_RUN } = await import("../src/devices");
+    const { env, addEvent } = setup();
+    const n = PHONES_PER_RUN + 5;
+    for (let i = 0; i < n; i++) await register(env, { token: `ExponentPushToken[phone${String(i).padStart(6, "0")}]`, profile }, NOW);
+    addEvent(move("pm_jup", "JUP", 40));
+    const x = expo(ok);
+    expect(await sendPushes(env, NOW, x.f)).toBe(PHONES_PER_RUN);
+    expect(await sendPushes(env, new Date(NOW.getTime() + 60_000), x.f)).toBe(5);
+    const all = x.calls.flatMap((c) => c.msgs.map((m) => m.to));
+    expect(new Set(all).size).toBe(n);
   });
 });

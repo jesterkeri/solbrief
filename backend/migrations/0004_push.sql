@@ -6,7 +6,7 @@ CREATE TABLE devices (
   profile       TEXT NOT NULL,            -- JSON
   registered_at TEXT NOT NULL,
   updated_at    TEXT NOT NULL,
-  last_push_at  TEXT                      -- ISO; one alert per device per window
+  checked_at    TEXT                      -- ISO; last run that ranked for it (runs take the least recent first)
 );
 
 -- One row per (device, event) ever alerted. The row is written BEFORE the send, so an event is
@@ -21,3 +21,4 @@ CREATE TABLE pushes (
   PRIMARY KEY (token, event_id)
 );
 CREATE INDEX pushes_event ON pushes (event_id);
+CREATE INDEX pushes_token_sent ON pushes (token, sent_at);

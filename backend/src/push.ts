@@ -1,4 +1,4 @@
-import { parseProfile, parseToken } from "./devices";
+import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { rank } from "./ranker";
 import { rowToEvent } from "./store";
@@ -28,9 +28,34 @@ async function loadEvents(env: Env, now: Date): Promise<Event[]> {
   ).bind(new Date(now.getTime() - MARKET_LOOKBACK_MS).toISOString(), now.toISOString(), MAX_EVENTS).all();
   const out: Event[] = [];
   for (const r of rows.results) {
-    try { out.push(rowToEvent(r)); } catch { /* a corrupt row is skipped, never fatal */ }
+    try {
+      const e = rowToEvent(r);
+      if (wellFormed(e)) out.push(e); // a corrupt row is skipped, never fatal (adversary ps1)
+    } catch { /* unparsable JSON: skipped */ }
   }
   return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const optStr = (v: unknown) => v === undefined || typeof v === "string";
+const optNum = (v: unknown) => v === undefined || (typeof v === "number" && Number.isFinite(v));
+
+// The shape the ranker reads, checked field by field: one bad row must never stop every phone's push.
+function wellFormed(e: Event): boolean {
+  if (typeof e.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(e.id) || typeof e.observedAt !== "string") return false;
+  if (!isObj(e.subject) || !isObj(e.evidence)) return false;
+  const s = e.subject, v = e.evidence;
+  if (![s.token, s.pool, s.listingSlug, s.jobId, s.pkg].every(optStr)) return false;
+  if (typeof v.source !== "string" || ![v.title, v.sponsor, v.deadlineQuote, v.prizeText, v.url, v.rewardToken, v.version, v.listingType, v.publishedAt, v.windowStart].every(optStr)) return false;
+  if (![v.amountUsd, v.pctMove, v.priceUsd, v.rewardAmount, v.major].every(optNum)) return false;
+  if (e.deadline !== undefined && typeof e.deadline !== "string") return false;
+  if (e.requirements !== undefined) {
+    const q = e.requirements as unknown;
+    if (!isObj(q)) return false;
+    const strs = (a: unknown) => a === undefined || (Array.isArray(a) && a.every((x) => typeof x === "string"));
+    if (!strs(q.skills) || !strs(q.region) || !optStr(q.seniority) || !optStr(q.eligibility)) return false;
+  }
+  return true;
 }
 
 export function title(e: Event): string {
@@ -54,7 +79,8 @@ async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<({ ok
       headers: { "content-type": "application/json", accept: "application/json" }, ...(fetchImpl ? { fetchImpl } : {}),
     });
     if (res.status !== 200) return null;
-    const data = (JSON.parse(res.text) as { data?: unknown }).data;
+    const parsed: unknown = JSON.parse(res.text);
+    const data = isObj(parsed) ? parsed.data : undefined;
     if (!Array.isArray(data) || data.length !== batch.length) return null;
     return data.map((t: unknown) => {
       const r = (t ?? {}) as { status?: unknown; id?: unknown; details?: { error?: unknown } };
@@ -63,27 +89,56 @@ async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<({ ok
       return { ok: false as const, error: /^[A-Za-z]{1,40}$/.test(code) ? code : "error" };
     });
   } catch (e) {
-    if (!(e instanceof UpstreamError) && !(e instanceof SyntaxError)) throw e;
+    // Any failure of this request, whatever it is, fails this batch only (adversary ps1: a JSON null reply).
+    if (!(e instanceof UpstreamError) && !(e instanceof SyntaxError)) console.error("[push] batch failed:", (e as Error)?.name);
     return null;
   }
 }
 
+const low = (s: string) => s.trim().toLowerCase();
+
+// True for every event the ranker could make pushable for this profile (a superset: the ranker still
+// decides). Mirrors ranker.ts score(): market events need a followed token or pool (held alone never
+// pushes), opportunities a matched skill and a non-web source, SDK majors a declared package.
+export function couldPush(p: Profile, e: Event): boolean {
+  if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
+    const tok = e.subject.token;
+    if (tok && p.followedTokens.some((t) => low(t) === low(tok))) return true;
+    return e.type === "liquidity_withdrawal" && !!e.subject.pool && p.followedPools.includes(e.subject.pool);
+  }
+  if (e.type === "opportunity") {
+    if (e.evidence.source === "web") return false;
+    const have = new Set(p.skills.map(low));
+    return (e.requirements?.skills ?? []).some((s) => have.has(low(s)));
+  }
+  return !!e.subject.pkg && Object.hasOwn(p.declaredPackages, e.subject.pkg);
+}
+
 // Returns the number of pushes Expo accepted.
 export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch): Promise<number> {
-  const devices = await env.DB.prepare("SELECT token, profile, last_push_at FROM devices ORDER BY registered_at, token LIMIT 500").all();
+  const devices = await env.DB.prepare(
+    // The window comes from `pushes`, which outlives DELETE /devices: removing and registering a phone
+    // again does not reset it (adversary ps1).
+    `SELECT d.token, d.profile, (SELECT MAX(p.sent_at) FROM pushes p WHERE p.token = d.token) AS last_push_at
+     FROM devices d ORDER BY d.checked_at IS NOT NULL, d.checked_at, d.registered_at, d.token LIMIT ?1`,
+  ).bind(PHONES_PER_RUN).all();
   if (devices.results.length === 0) return 0;
+  const tokens = JSON.stringify(devices.results.map((d) => d.token));
+  await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
   const events = await loadEvents(env, now);
   if (events.length === 0) return 0;
   const ids = new Set(events.map((e) => e.id));
   // Earlier pushes of these events, per phone (only these events can matter to the ranker).
   const history = await env.DB.prepare(
-    `SELECT token, event_id FROM pushes WHERE event_id IN (SELECT id FROM events WHERE observed_at >= ?1 OR (type = 'opportunity' AND (deadline IS NULL OR deadline >= ?2)))`,
-  ).bind(new Date(now.getTime() - MARKET_LOOKBACK_MS).toISOString(), now.toISOString()).all();
+    `SELECT token, event_id FROM pushes WHERE token IN (SELECT value FROM json_each(?3))
+       AND event_id IN (SELECT id FROM events WHERE observed_at >= ?1 OR (type = 'opportunity' AND (deadline IS NULL OR deadline >= ?2)))`,
+  ).bind(new Date(now.getTime() - MARKET_LOOKBACK_MS).toISOString(), now.toISOString(), tokens).all();
   const pushed = new Map<string, string[]>();
   for (const r of history.results) {
     const t = r.token as string, id = r.event_id as string;
     if (!ids.has(id)) continue;
-    pushed.set(t, [...(pushed.get(t) ?? []), id]);
+    const list = pushed.get(t);
+    if (list) list.push(id); else pushed.set(t, [id]);
   }
 
   const planned: Sent[] = [];
@@ -91,24 +146,39 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     const token = parseToken(d.token);
     if (!token) continue;
     const last = typeof d.last_push_at === "string" ? Date.parse(d.last_push_at) : NaN;
-    if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS - 60_000) continue; // one push per window
+    if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS - 60_000) continue; // one push per window (re-checked at the claim)
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
     if (!profile) continue;
-    const r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events, now);
+    let r;
+    try {
+      // Only events that could push for this phone are ranked: the ranker scores each event on its own,
+      // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
+      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), now);
+    } catch (e) {
+      console.error("[push] rank failed:", (e as Error)?.name); // this phone only
+      continue;
+    }
     if (!r.push) continue;
     const reason = r.reasons[r.push.id]?.[0] ?? "";
     planned.push({ token, eventId: r.push.id, pushId: crypto.randomUUID(), title: title(r.push), body: cutText(reason, 180) || title(r.push) });
   }
   if (planned.length === 0) return 0;
 
-  // Claim before sending: only rows this run inserted are sent, so two overlapping runs never both send.
+  // Claim before sending: only rows this run inserted are sent. The claim itself re-checks, in one
+  // statement, that the phone is still registered and has no push inside this window, so a phone removed
+  // meanwhile or an overlapping run never leads to a send (adversary ps1).
   const at = now.toISOString();
-  const claim = env.DB.prepare(`INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status) VALUES (?1, ?2, ?3, ?4, 'claimed')`);
-  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at)));
+  const windowStart = new Date(now.getTime() - WINDOW_MS + 60_000).toISOString();
+  const claim = env.DB.prepare(
+    `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
+     SELECT ?1, ?2, ?3, ?4, 'claimed'
+     WHERE EXISTS (SELECT 1 FROM devices WHERE token = ?1)
+       AND NOT EXISTS (SELECT 1 FROM pushes WHERE token = ?1 AND sent_at > ?5)`,
+  );
+  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at, windowStart)));
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
   if (toSend.length === 0) return 0;
-  await env.DB.batch(toSend.map((p) => env.DB.prepare("UPDATE devices SET last_push_at = ?2 WHERE token = ?1").bind(p.token, at)));
 
   let accepted = 0;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {

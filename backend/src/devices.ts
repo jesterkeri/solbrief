@@ -5,7 +5,10 @@ import type { Env } from "./types";
 // Registration: POST /devices {token, profile}; DELETE /devices {token}. Everything is checked against
 // fixed bounds, so a stored profile is always one the ranker can use and storage cannot be blown up.
 
-export const MAX_DEVICES = 500;
+// Workers Free gives a run 10 ms CPU: a run ranks PHONES_PER_RUN phones, least recently checked first,
+// so with MAX_DEVICES every phone is checked at least every 4 runs (2 hours).
+export const MAX_DEVICES = 100;
+export const PHONES_PER_RUN = 25;
 export const MAX_BODY_BYTES = 8 * 1024;
 const TOKEN = /^Expo(?:nent)?PushToken\[[A-Za-z0-9_-]{8,100}\]$/;
 const SYMBOL = /^[A-Za-z0-9]{1,20}$/;
