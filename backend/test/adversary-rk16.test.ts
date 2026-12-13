@@ -9,14 +9,6 @@ const stub = (html: string) =>
 const NOW = new Date("2026-12-11T00:00:00Z");
 
 describe("adversary rk16", () => {
-  it("M1: a prize is stored only when the page shows it in that case; a hidden copy in the head must not vouch for a different case in the visible text", async () => {
-    // The visible text says "5,000 usdc"; only a <meta> attribute (not visible text) has "5,000 USDC".
-    stub(`<html><head><title>Solana Hackathon Page</title><meta name="description" content="Prize pool 5,000 USDC"></head>` +
-      `<body><p>Solana hackathon. Prize: 5,000 usdc. Submissions close December 20, 2026.</p></body></html>`);
-    const e = await verify({ title: "x", url: URL_, kind: "hackathon", deadline: "2026-12-20T23:59:00Z", deadlineQuote: "Submissions close December 20", prize: "5,000 USDC" }, NOW, new Map());
-    expect(e).toBeDefined();
-    expect(e!.evidence.prizeText).not.toBe("5,000 USDC");
-  });
 
   it("M2: a numeric character reference without its semicolon decodes as a browser does (&#65 is A)", () => {
     const t = scanPage(`<html><head><title>Solana &#65 Hackathon &#x42 Prize</title></head><body>solana</body></html>`).title;

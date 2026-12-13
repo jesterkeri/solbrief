@@ -60,15 +60,16 @@ describe("discovery: nothing the agent says is trusted", () => {
     stubWeb({ "https://hack.example.org/solana": { status: 500, body: "Solana Submissions close December 20, 2026" } });
     expect(await verify(cand, NOW, new Map())).toBeUndefined();
   });
-  it("the label must be the page's own word, and a prize is kept only if the page states it", async () => {
+  // Changed (disclosed): web finds no longer carry a prize (Joshua, 2026-12-13), so this checks that the
+  // label must be the page's own word and that a page stating a prize still stores none.
+  it("the label must be the page's own word, and a web find never stores a prize", async () => {
     const body = page("<p>Solana hackathon. Prize pool: $50,000 USDC. Submissions close December 20, 2026</p>");
     stubWeb({ "https://hack.example.org/solana": { status: 200, body } });
     expect(await verify({ ...cand, kind: "bounty" }, NOW, new Map())).toBeUndefined();
-    const kept = await verify({ ...cand, prize: "$50,000 USDC" }, NOW, new Map());
-    expect(kept?.evidence.prizeText).toBe("$50,000 USDC");
-    const dropped = await verify({ ...cand, prize: "$1,000,000" }, NOW, new Map());
-    expect(dropped).toBeDefined();
-    expect(dropped?.evidence.prizeText).toBeUndefined();
+    const kept = await verify(cand, NOW, new Map());
+    expect(kept).toBeDefined();
+    expect(kept).not.toHaveProperty("evidence.prizeText");
+    expect(parseCandidates(JSON.stringify({ items: [{ ...cand, prize: "$50,000 USDC" }] }))[0]).not.toHaveProperty("prize");
   });
   it("a page without its own <title> is not stored (the model's title is never shown)", async () => {
     stubWeb({ "https://hack.example.org/solana": { status: 200, body: "<p>Solana. Submissions close December 20, 2026</p>" } });

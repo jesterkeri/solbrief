@@ -31,12 +31,6 @@ describe("adversary r8: discovery", () => {
     }
   });
 
-  it("a prize is kept only if the page states it verbatim, not as a substring of another figure", async () => {
-    stubWeb(wrap(`<title>Plain Page</title>`, `<p>Solana hackathon. ${quote}. Prize pool $50,000 USDC.</p>`));
-    const e = await verify({ ...base, prize: "$5" }, NOW, new Map());
-    expect(e).toBeDefined();
-    expect(e?.evidence.prizeText).toBeUndefined();
-  });
 
   it("robots: a Disallow rule longer than 256 chars still applies", () => {
     const long = "/" + "a".repeat(300);

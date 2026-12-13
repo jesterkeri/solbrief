@@ -8,30 +8,11 @@ const stub = (html: string) =>
   vi.stubGlobal("fetch", async (u: string) =>
     u.endsWith("/robots.txt") ? new Response("", { status: 404 }) : u === URL_ ? new Response(html) : new Response("nf", { status: 404 }));
 const Q = "Submissions close December 20";
-const run = (body: string, prize?: string) => {
+const run = (body: string) => {
   stub(`<html><head><title>Solana Hackathon Page</title></head><body>${body}</body></html>`);
-  return verify({ title: "x", url: URL_, kind: "hackathon", deadline: "2026-12-20T23:59:00Z", deadlineQuote: Q, ...(prize ? { prize } : {}) }, NOW, new Map());
+  return verify({ title: "x", url: URL_, kind: "hackathon", deadline: "2026-12-20T23:59:00Z", deadlineQuote: Q }, NOW, new Map());
 };
 
-// Spec (brief): "A prize is refused when it could be any part of a larger figure, whatever separator or
-// magnitude word is used." The magnitude list in discovery.ts covers only some singular forms, so a prize
-// such as "₹5" is stored for a page that says "₹5 lakhs" (500,000 rupees).
-describe("adversary rk28 D1: a prize followed by a magnitude word is refused", () => {
-  const cases: [string, string][] = [
-    ["₹5 lakhs", "₹5"], ["₹5 crores", "₹5"], ["₹5 Cr", "₹5"], ["$5 bln", "$5"], ["$5 mill", "$5"], ["$5 thousands", "$5"],
-  ];
-  for (const [fig, prize] of cases) {
-    it(`page says "${fig}", model says "${prize}"`, async () => {
-      const e = await run(`<p>Solana hackathon. Grand prize ${fig}. Submissions close December 20, 2026.</p>`, prize);
-      expect(e).toBeDefined(); // the listing itself is fine; only the prize must be dropped
-      expect(e!.evidence.prizeText).toBeUndefined();
-    });
-  }
-  it("control: a whole prize is still stored", async () => {
-    const e = await run("<p>Solana hackathon. Grand prize $5 in tokens. Submissions close December 20, 2026.</p>", "$5");
-    expect(e?.evidence.prizeText).toBe("$5");
-  });
-});
 
 // Spec (brief): "the page text within 40 characters around the quote is held to the same rules (a year
 // there belongs to the date; another year there means no deadline)". The window is cut at exactly 40
