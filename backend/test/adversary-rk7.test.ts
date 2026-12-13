@@ -11,8 +11,10 @@ const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holding
 const wellFormed = (s: string) => (s as unknown as { isWellFormed(): boolean }).isWellFormed();
 
 describe("adversary rk7", () => {
-  it("a listing title the collector cut through an emoji never puts a broken character in the runner-up line", async () => {
-    // The collector keeps title.slice(0, 200) in UTF-16 units: 199 letters then an emoji leaves a lone high surrogate.
+  // Renamed after adversary rk32 (disclosed): the collector now cuts between whole characters, so it no
+  // longer cuts through the emoji; the test checks the end-to-end result for an emoji at the cut point.
+  it("a long listing title with an emoji at the collector's cut point never puts a broken character in the runner-up line", async () => {
+    // 199 letters then an emoji: the 200 bound falls inside the emoji.
     const title = "a".repeat(199) + "\u{1F680} launch";
     const opp = await toEvent({ slug: "emoji-title", title, type: "bounty", publishedAt: ago(30), skills: [{ skills: "Video", subskills: [] }] });
     const move: Event = { id: "pm", type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 12 } };

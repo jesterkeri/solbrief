@@ -18,7 +18,9 @@ describe("codex ranker r4: a removed character is marked, never silently dropped
     expect(why).toContain('the listing asks: "No…t eligible"');
     expect(why).not.toContain('"Not eligible"');
   });
-  it("a title the collector cut through an emoji ends in an ellipsis in the runner-up line", () => {
+  // Renamed after adversary rk32 (disclosed): collectors no longer cut through a character; this is a stored
+  // title ending in an unpaired surrogate (a row written before that, or by any other writer).
+  it("a stored title ending in an unpaired surrogate shows an ellipsis in the runner-up line", () => {
     const move: Event = { id: "pm", type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 12 } };
     const r = rank({ ...base, followedTokens: ["BONK"] }, [move, opp({ title: "Launch week \uD83D" })], now);
     expect(r.push?.id).toBe("pm");

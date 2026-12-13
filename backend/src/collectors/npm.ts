@@ -39,6 +39,10 @@ export function parseLatest(pkg: string, json: unknown, now: Date, publishedAt?:
 
 export async function collectNpm(env: Env): Promise<number> {
   const events: Event[] = [];
+  // Each package's last seen major is written only after the events are stored, so a failed insert
+  // leaves the old major and the next run finds the new one again (adversary rk32). Event ids are
+  // deterministic, so a retry after a failed packages write inserts nothing twice.
+  const seen: D1PreparedStatement[] = [];
   let failures = 0;
   const now = new Date();
   for (const pkg of WATCHED_PACKAGES) {
@@ -56,10 +60,10 @@ export async function collectNpm(env: Env): Promise<number> {
       }
       const p = parseLatest(pkg, json, now, publishedAt);
       const prev = await env.DB.prepare(`SELECT major FROM packages WHERE name = ?1`).bind(pkg).first<{ major: number }>();
-      await env.DB.prepare(
+      seen.push(env.DB.prepare(
         `INSERT INTO packages (name, version, major, release_url, checked_at) VALUES (?1,?2,?3,?4,?5)
          ON CONFLICT(name) DO UPDATE SET version=?2, major=?3, release_url=?4, checked_at=?5`,
-      ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()).run();
+      ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()));
       // A new major is news only when it changes from the one we last saw, or, on first sight, when
       // the latest release is the major's own X.0.0 (so its date is real). Otherwise first sight is
       // a silent baseline: an old major is never presented as new.
@@ -71,5 +75,7 @@ export async function collectNpm(env: Env): Promise<number> {
     }
   }
   if (failures === WATCHED_PACKAGES.length) throw new Error("all packages failed");
-  return insertEvents(env, events);
+  const inserted = await insertEvents(env, events);
+  if (seen.length) await env.DB.batch(seen);
+  return inserted;
 }
