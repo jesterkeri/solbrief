@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { verify } from "../src/collectors/discovery";
+import { quoteNamesDate, verify } from "../src/collectors/discovery";
 import { toEvent } from "../src/collectors/superteam";
 import { rank, type UserProfile } from "../src/ranker";
 import type { Event } from "../src/types";
@@ -72,5 +72,16 @@ describe("collector text follow-ups (rk19)", () => {
       u.endsWith("/robots.txt") ? new Response("", { status: 404 })
         : u === URL_ ? new Response(`<html><head><title>Solana Hackathon</title></head><body><p>Solana hackathon. Submissions close <span>December 20</span>, 2025.</p></body></html>`) : new Response("nf", { status: 404 }));
     expect(await verify(claim("Submissions close December 20"), now, new Map())).toBeUndefined();
+  });
+});
+
+describe("collector text follow-ups (rk20)", () => {
+  const at = new Date("2026-12-11T00:00:00Z");
+  it("a year written before the date counts as its year", () => {
+    expect(quoteNamesDate("Deadline: 2026 December 20", "2026-12-20T23:59:00Z", at)).toBe(true);
+    expect(quoteNamesDate("Deadline: 2027 December 20", "2027-12-20T23:59:00Z", at)).toBe(true);
+  });
+  it("a figure's tail is not a day", () => {
+    expect(quoteNamesDate("Prize 1,020 December", "2026-12-20T23:59:00Z", at)).toBe(false);
   });
 });

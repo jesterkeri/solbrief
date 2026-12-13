@@ -317,9 +317,12 @@ const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"'
 
 // The quote must state the claimed deadline as one date: day and month together ("December 20",
 // "Dec. 20th", "20 December", "20th of Dec") or an ISO date, ±1 day for time zones. The year that
-// counts is the one written with that date ("December 20, 2026"); a year elsewhere in the quote says
-// nothing about it. A date written without a year must be its next occurrence: within a year after
-// `now` (adversary rk17: "December 20" next to "the 2027 cohort" vouched for 2027-12-20).
+// counts is the one written with that date, after it ("December 20, 2026") or before it ("2026
+// December 20"); a date written without a year must be its next occurrence: within a year after `now`
+// (adversary rk17: "December 20" next to "the 2027 cohort" vouched for 2027-12-20). And a quote that
+// writes any other year anywhere is not trusted for this deadline at all, so a year placed where the
+// patterns do not look ("December 20-22, 2027") can never be overlooked (adversary rk20). That drops
+// some honest quotes that mention a second year; a missing deadline is the safe mistake.
 export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): boolean {
   const q = norm(quote);
   const base = new Date(deadlineIso).getTime();
@@ -332,9 +335,13 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
     const dd = `0?${day}(?:st|nd|rd|th)?`;
     // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
     const yr = `(?:(?:\\s*,\\s*|\\s+)((?:19|20)[0-9]{2})(?![0-9]))?`;
+    const years = q.match(/(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])/g) ?? [];
+    if (years.some((y) => y !== String(d.getUTCFullYear()))) return false;
+    const pre = `(?:(?<![0-9])((?:19|20)[0-9]{2}),?\\s+)?`;
     const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
-    for (const re of [new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
-      for (const m of q.matchAll(re)) if (m[1] ? m[1] === String(d.getUTCFullYear()) : next) return true;
+    // Day first: not the tail of a figure ("1,020 December" is not December 20).
+    for (const re of [new RegExp(`${pre}(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`${pre}(?<![0-9][.,]?)${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
+      for (const m of q.matchAll(re)) if (m[1] || m[2] ? (m[1] ?? m[2]) === String(d.getUTCFullYear()) : next) return true;
     }
     return false;
   });
