@@ -28,11 +28,11 @@ describe("discovery: nothing the agent says is trusted", () => {
     expect(robotsAllows("User-agent: *\nDisallow: /", "/anything")).toBe(false);
   });
   it("the quote must name the claimed date (±1 day for time zones)", () => {
-    expect(quoteNamesDate("Submissions close December 20, 2026", "2026-12-20T23:59:00Z")).toBe(true);
-    expect(quoteNamesDate("Deadline: 20 Dec", "2026-12-21T07:59:00Z")).toBe(true);
-    expect(quoteNamesDate("deadline 2026-12-20", "2026-12-20T00:00:00Z")).toBe(true);
-    expect(quoteNamesDate("Submissions close December 2, 2026", "2026-12-20T23:59:00Z")).toBe(false);
-    expect(quoteNamesDate("Submissions close soon", "2026-12-20T23:59:00Z")).toBe(false);
+    expect(quoteNamesDate("Submissions close December 20, 2026", "2026-12-20T23:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(true);
+    expect(quoteNamesDate("Deadline: 20 Dec", "2026-12-21T07:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(true);
+    expect(quoteNamesDate("deadline 2026-12-20", "2026-12-20T00:00:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(true);
+    expect(quoteNamesDate("Submissions close December 2, 2026", "2026-12-20T23:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(false);
+    expect(quoteNamesDate("Submissions close soon", "2026-12-20T23:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(false);
   });
   function stubWeb(pages: Record<string, { status: number; body: string }>) {
     vi.stubGlobal("fetch", async (u: string) => {

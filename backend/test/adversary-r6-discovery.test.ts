@@ -29,6 +29,6 @@ describe("adversary r6: discovery", () => {
     expect(ms).toBeLessThan(50);
   });
   it("a quote that states a different year does not name the claimed date", () => {
-    expect(quoteNamesDate("Submissions closed December 20, 2024", "2026-12-20T23:59:00Z")).toBe(false);
+    expect(quoteNamesDate("Submissions closed December 20, 2024", "2026-12-20T23:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(false);
   });
 });

@@ -215,7 +215,8 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   if (top && next) {
     const b = blocked(next);
     const name = next.label === top.label ? "Another event like it" : next.label;
-    runnerUp = b === "held" ? `${name} also qualified, but you only hold it and do not follow it, so it stayed in your feed.`
+    // Held-only: not "also qualified", which it may not have (adversary rk17 suspicion).
+    runnerUp = b === "held" ? `${name} is something you only hold and do not follow, so it was not sent as an alert and stayed in your feed.`
       : b === "pushed" ? `${name} already reached you earlier, so it stayed in your feed.`
       : b === "web" ? `${name} was found on the web and is not matched to your skills, so it stayed in your feed.`
       : b === "old" ? `${name} is from ${hours(ageHours(next))} ago, too old to send as an alert, so it stayed in your feed.`

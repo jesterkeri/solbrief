@@ -12,7 +12,7 @@ function stubWeb(pages: Record<string, string>) {
 describe("adversary r7: discovery", () => {
   it("a quote that names a different date is not accepted just because a bare number equals the claimed day", () => {
     // The quote's deadline is December 5; "20" is a team count. Claimed deadline is December 20.
-    expect(quoteNamesDate("Top 20 teams must submit before December 5, 2026", "2026-12-20T23:59:00Z")).toBe(false);
+    expect(quoteNamesDate("Top 20 teams must submit before December 5, 2026", "2026-12-20T23:59:00Z", new Date("2026-12-11T00:00:00Z"))).toBe(false);
   });
 
   it("text inside an HTML comment or attribute that contains '>' is not visible page text", async () => {

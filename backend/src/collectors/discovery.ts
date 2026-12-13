@@ -207,7 +207,8 @@ function skipElement(lower: string, name: string, gt: number): number {
 // Character references, decoded in one pass so "&amp;lt;" stays the text "&lt;" (adversary rk12): every
 // numeric reference (any length, with or without its semicolon, as browsers read it), and the named
 // ones titles use: the common punctuation set, HTML's Latin-1 names and the legacy uppercase forms.
-// Limit: any other name (and a named reference without its semicolon) stays as written; full HTML decoding comes with the parse5 scanner on the backend branch.
+// Limit: any other name (and a named reference without its semicolon) stays as written; full HTML
+// decoding comes with the parse5 scanner on the backend branch.
 const NAMED: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014",
   hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", laquo: "\u00AB",
@@ -315,20 +316,25 @@ export const pageTitle = (html: string) => scanPage(html).title;
 const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
 // The quote must state the claimed deadline as one date: day and month together ("December 20",
-// "Dec. 20th", "20 December", "20th of Dec") or an ISO date, ±1 day for time zones. A quote that states
-// any year must state the deadline's year.
-export function quoteNamesDate(quote: string, deadlineIso: string): boolean {
+// "Dec. 20th", "20 December", "20th of Dec") or an ISO date, ±1 day for time zones. The year that
+// counts is the one written with that date ("December 20, 2026"); a year elsewhere in the quote says
+// nothing about it. A date written without a year must be its next occurrence: within a year after
+// `now` (adversary rk17: "December 20" next to "the 2027 cohort" vouched for 2027-12-20).
+export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): boolean {
   const q = norm(quote);
   const base = new Date(deadlineIso).getTime();
   return [-1, 0, 1].some((off) => {
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
-    const years = q.match(/(?<![0-9])(19|20)[0-9]{2}(?![0-9])/g);
-    if (years && !years.includes(String(d.getUTCFullYear()))) return false;
     if (q.includes(d.toISOString().slice(0, 10))) return true;
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
     const dd = `0?${day}(?:st|nd|rd|th)?`;
-    return new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])`).test(q) || new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])`).test(q);
+    const yr = `(?:,?\\s+((?:19|20)[0-9]{2})(?![0-9]))?`;
+    const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
+    for (const re of [new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
+      for (const m of q.matchAll(re)) if (m[1] ? m[1] === String(d.getUTCFullYear()) : next) return true;
+    }
+    return false;
   });
 }
 
@@ -352,7 +358,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   const deadline = isoOrUndefined(c.deadline, "deadline");
   if (!deadline || new Date(deadline).getTime() <= now.getTime()) return undefined;
   const quote = c.deadlineQuote.trim();
-  if (quote.length < 8 || quote.length > 300 || !quoteNamesDate(quote, deadline)) return undefined;
+  if (quote.length < 8 || quote.length > 300 || !quoteNamesDate(quote, deadline, now)) return undefined;
 
   if (!robotsCache.has(u.host)) {
     try {
@@ -392,7 +398,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   const year = /^,? ?(?:19|20)[0-9]{2}(?![0-9])/.exec(text.slice(end, end + 8));
   if (year) end += year[0].length;
   const pageQuote = shown.slice(at, end);
-  if (!quoteNamesDate(pageQuote, deadline)) return undefined;
+  if (!quoteNamesDate(pageQuote, deadline, now)) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
@@ -401,8 +407,20 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // (spacing between words may differ), never matched in markup such as a meta tag (adversary rk13,
   // rk16). Otherwise it is dropped.
   const words = c.prize?.trim().split(/\s+/).filter(Boolean) ?? [];
-  const verbatim = words.length > 0 && new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).test(shown);
-  const prize = c.prize && verbatim && statesExactly(text, norm(c.prize)) ? words.join(" ") : undefined;
+  // One search: the same place must match in case and stand as a whole figure (adversary rk17: "500
+  // USDC" inside "1500 USDC" and a whole "500 Usdc" elsewhere did not add up to "500 USDC").
+  let prize: string | undefined;
+  if (words.length > 0 && /[0-9]/.test(c.prize ?? "")) {
+    const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g");
+    const glued = (ch: string | undefined) => !!ch && /[a-z0-9]/i.test(ch);
+    for (const m of shown.matchAll(re)) {
+      const i = m.index, j = i + m[0].length;
+      if (glued(shown[i - 1]) || glued(shown[j])) continue;
+      if ((shown[j] === "," || shown[j] === ".") && /[0-9]/.test(shown[j + 1] ?? "")) continue;
+      prize = words.join(" ");
+      break;
+    }
+  }
 
   return {
     id: await eventId("op", "web", u.toString()),

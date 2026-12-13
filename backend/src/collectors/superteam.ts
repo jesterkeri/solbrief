@@ -60,7 +60,8 @@ function eligibilityOf(detail: Record<string, unknown>): string | undefined {
   if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000);
   const qs = Array.isArray(detail.eligibility)
     ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
-      ? [cutText(q.question.trim(), 200) + (q.optional === true ? " (optional)" : "")] : []))
+      // The "(optional)" mark counts toward the 200 (adversary rk17 suspicion).
+      ? [q.optional === true ? cutText(q.question.trim(), 189) + " (optional)" : cutText(q.question.trim(), 200)] : []))
     : [];
   // At most 10 questions; more are marked as left out.
   const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;

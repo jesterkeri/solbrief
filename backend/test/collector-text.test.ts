@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { verify } from "../src/collectors/discovery";
 import { toEvent } from "../src/collectors/superteam";
+import { rank, type UserProfile } from "../src/ranker";
+import type { Event } from "../src/types";
 
 // Follow-ups to adversary rk15's suspicions (each fails on 34e4bbb).
 afterEach(() => vi.unstubAllGlobals());
@@ -31,5 +33,24 @@ describe("collector text follow-ups (rk16)", () => {
   it("skill names are stored without outer whitespace", async () => {
     const e = await toEvent({ slug: "s", title: "T", type: "bounty", skills: [{ skills: "Rust ", subskills: [" Video"] }] });
     expect(e.requirements?.skills).toEqual(["Rust", "Video"]);
+  });
+});
+
+describe("collector text follow-ups (rk17)", () => {
+  it("an optional question with its mark stays within 200 units", async () => {
+    const e = await toEvent({ slug: "o", title: "T", type: "bounty", eligibility: [{ question: "q".repeat(300), optional: true }] });
+    const q = e.requirements!.eligibility!.replace("The application asks: ", "");
+    expect(q.length).toBeLessThanOrEqual(200);
+    expect(q.endsWith("… (optional)")).toBe(true);
+  });
+  it("a held-only runner-up is not said to have qualified", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+    const user: UserProfile = { followedTokens: ["JUP"], followedPools: [], holdings: { BONK: 5 }, skills: [], declaredPackages: {}, pushedEventIds: [] };
+    const top: Event = { id: "a", type: "price_move", observedAt: ago(0), subject: { token: "JUP" }, evidence: { source: "coingecko", pctMove: 40 } };
+    const held: Event = { id: "b", type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 9 } };
+    const r = rank(user, [top, held], now);
+    expect(r.push?.id).toBe("a");
+    expect(r.runnerUp).not.toMatch(/qualified/);
   });
 });
