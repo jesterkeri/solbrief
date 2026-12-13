@@ -71,7 +71,7 @@ describe("superteam (real recorded responses)", () => {
     expect(e.requirements?.skills).toContain("Video Editing");
     expect(e.requirements?.region).toEqual(["Global"]);
     // The real listing has no requirements text but asks applicants one question.
-    expect(e.requirements?.eligibility).toBe("Applicants must answer: Add your Raenest Tag (@)");
+    expect(e.requirements?.eligibility).toBe("The application asks: Add your Raenest Tag (@)");
   });
   it("leaves region absent when the listing gives none", async () => {
     const d = fx("superteam_detail.json"); d.region = null;

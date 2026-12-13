@@ -19,7 +19,7 @@ describe("adversary rk6", () => {
     expect((reason as unknown as { isWellFormed(): boolean }).isWellFormed()).toBe(true);
   });
 
-  it("probe: sdk major printed without exponent notation", async () => {
+  it("an absurd SDK major (1e23) is dropped, so no exponent text is printed", async () => {
     const e: Event = { id: "s", type: "sdk_major", observedAt: ago(1), subject: { pkg: "@solana/kit" }, evidence: { source: "npm", major: 1e23 } };
     const r = rank({ ...base, declaredPackages: { "@solana/kit": 2 } }, [e], now);
     expect(JSON.stringify(r.reasons)).not.toMatch(/e\+\d/);

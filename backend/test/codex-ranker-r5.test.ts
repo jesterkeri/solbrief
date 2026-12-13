@@ -35,7 +35,7 @@ describe("Codex ranker r5", () => {
   it("more than ten eligibility questions are marked as left out", async () => {
     const eligibility = Array.from({ length: 12 }, (_, i) => ({ question: `Q${i + 1}` }));
     const e = await toEvent({ slug: "q", title: "T", type: "bounty", publishedAt: ago(30), eligibility });
-    expect(e.requirements?.eligibility).toBe("Applicants must answer: Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; …");
+    expect(e.requirements?.eligibility).toBe("The application asks: Q1; Q2; Q3; Q4; Q5; Q6; Q7; Q8; Q9; Q10; …");
   });
   it("free-text requirements over 1000 units are cut with an ellipsis", async () => {
     const e = await toEvent({ slug: "r", title: "T", type: "bounty", publishedAt: ago(30), requirements: "x".repeat(1001) });

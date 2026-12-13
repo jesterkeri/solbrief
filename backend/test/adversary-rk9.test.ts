@@ -35,7 +35,7 @@ describe("adversary rk9", () => {
 describe("adversary rk9 coverage gaps (pass today; mutation showed no existing test guards these)", () => {
   const sdk = (h: number): Event => ({ id: "sdk", type: "sdk_major", observedAt: ago(h), subject: { pkg: "@solana/kit" }, evidence: { source: "npm", major: 3 } });
   const dev = { ...base, declaredPackages: { "@solana/kit": 2 } };
-  it("an SDK major pushes up to 7 days old and not after", () => {
+  it("an SDK major pushes at 167 hours old and not at 169 (the exact 168-hour boundary is in ranker-boundaries)", () => {
     expect(rank(dev, [sdk(167)], now).push?.id).toBe("sdk");
     expect(rank(dev, [sdk(169)], now).push).toBeUndefined();
     expect(rank(dev, [sdk(169)], now).feed).toHaveLength(1);

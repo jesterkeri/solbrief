@@ -50,16 +50,18 @@ function skillsOf(skills: unknown): string[] {
 const SLUG_RE = /^[a-z0-9-]{1,200}$/;
 
 // What the listing states about who may apply or what applicants must provide. Superteam's
-// `requirements` is free text; its `eligibility` array holds the questions applicants must answer.
-// "not specified" only when the listing states neither.
+// `requirements` is free text; its `eligibility` array holds the application's questions, each marked
+// (optional) when the listing says so: worded "asks", never "must", since a question may be optional
+// (adversary rk12). "not specified" only when the listing states neither.
 function eligibilityOf(detail: Record<string, unknown>): string {
   if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000);
   const qs = Array.isArray(detail.eligibility)
-    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim() ? [cutText(q.question.trim(), 200)] : []))
+    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
+      ? [cutText(q.question.trim(), 200) + (q.optional === true ? " (optional)" : "")] : []))
     : [];
   // At most 10 questions; more are marked as left out.
   const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;
-  return qs.length ? `Applicants must answer: ${shown.join("; ")}` : "not specified";
+  return qs.length ? `The application asks: ${shown.join("; ")}` : "not specified";
 }
 
 // `listSlug` is the slug from the listings index (validated in parseList). Identity and URL come
@@ -70,7 +72,7 @@ function eligibilityOf(detail: Record<string, unknown>): string {
 export function sponsorOf(raw: unknown): { sponsor?: string; sponsorVerified?: boolean; superteamChapter?: boolean } {
   if (!raw || typeof raw !== "object") return {};
   const s = raw as { name?: unknown; isVerified?: unknown; chapter?: unknown };
-  const name = typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 100) : undefined;
+  const name = typeof s.name === "string" && s.name.trim() ? cutText(s.name.trim(), 100) : undefined;
   const verified = typeof s.isVerified === "boolean" ? s.isVerified : undefined;
   const chapterId = s.chapter && typeof s.chapter === "object" ? (s.chapter as { id?: unknown }).id : undefined;
   return {

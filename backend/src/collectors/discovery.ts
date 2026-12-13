@@ -204,8 +204,25 @@ function skipElement(lower: string, name: string, gt: number): number {
   return end < 0 ? -1 : end + 1;
 }
 
-const decode = (t: string) => t.replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
-  .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+// Character references, decoded in one pass so "&amp;lt;" stays the text "&lt;" (adversary rk12): every
+// numeric reference, and the named ones page titles use. An unknown name stays as written; full HTML
+// decoding comes with the parse5 scanner on the backend branch.
+const NAMED: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014",
+  hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", laquo: "\u00AB",
+  raquo: "\u00BB", middot: "\u00B7", bull: "\u2022", copy: "\u00A9", reg: "\u00AE", trade: "\u2122",
+  times: "\u00D7", euro: "\u20AC", pound: "\u00A3", yen: "\u00A5", cent: "\u00A2", deg: "\u00B0", rarr: "\u2192",
+  larr: "\u2190", verbar: "|", vert: "|", colon: ":", comma: ",", period: ".", excl: "!", quest: "?", num: "#",
+  dollar: "$", percnt: "%", lpar: "(", rpar: ")", plus: "+", equals: "=", sol: "/", bsol: "\\",
+};
+const decode = (t: string) =>
+  t.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z]{2,8}));/g, (m, dec?: string, hex?: string, name?: string) => {
+    if (name !== undefined) return Object.hasOwn(NAMED, name) ? NAMED[name]! : m;
+    const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
+    // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
+    if (cp === 160) return " ";
+    return cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? "\uFFFD" : String.fromCodePoint(cp);
+  });
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);

@@ -21,6 +21,12 @@ describe("ranker boundaries", () => {
     expect(r.push).toBeUndefined();
     expect(r.feed.map((e) => e.id)).toEqual(["pm"]);
   });
+  it("an SDK major exactly 7 days old may push; one a millisecond older may not", () => {
+    const sdk = (observedAt: string): Event => ({ id: "sdk", type: "sdk_major", observedAt, subject: { pkg: "@solana/kit" }, evidence: { source: "npm", major: 3 } });
+    const dev = { ...base, declaredPackages: { "@solana/kit": 2 } };
+    expect(rank(dev, [sdk(at(-168 * H))], now).push?.id).toBe("sdk");
+    expect(rank(dev, [sdk(at(-168 * H - 1))], now).push).toBeUndefined();
+  });
   it("an event exactly 5 minutes ahead of now is ranked; one a millisecond later is not", () => {
     expect(rank(base, [move(at(CLOCK_SKEW_MS))], now).feed).toHaveLength(1);
     expect(rank(base, [move(at(CLOCK_SKEW_MS + 1))], now).feed).toHaveLength(0);
