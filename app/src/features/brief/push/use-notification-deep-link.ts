@@ -209,11 +209,16 @@ export function useNotificationDeepLink() {
           router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
           opened = true
         } catch (error) {
+          // Whatever was thrown, the message is a string: a value or Error message that is not text, or
+          // cannot be turned into text, gives a generic one (adversary r32, r33).
           let message = 'unknown error'
           try {
-            message = error instanceof Error ? error.message : String(error)
+            const text: unknown = error instanceof Error ? error.message : String(error)
+            if (typeof text === 'string') {
+              message = text
+            }
           } catch {
-            // a thrown value that cannot be turned into text (no toString) keeps the generic message
+            // keeps the generic message
           }
           record(`navigation failed: ${message}`)
           cannotOpenOnce(key, message)
