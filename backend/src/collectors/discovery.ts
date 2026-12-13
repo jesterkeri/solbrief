@@ -286,7 +286,7 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
       // The first <title> decides; one too short to name anything means no title, not the next one (rk14).
       if (!titleSeen && !inBody) {
         titleSeen = true;
-        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/ {2,}/g, " ").replace(/^ | $/g, "");
         // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
         if (hasChars(t, 3)) title = cutText(t, 200) || undefined;
       }
@@ -409,6 +409,10 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   if (year) end += year[0].length;
   const pageQuote = shown.slice(at, end);
   if (!quoteNamesDate(pageQuote, deadline, now)) return undefined;
+  // The page around the quote must agree too: a year written just before the date, or after a range
+  // or list ("December 20-22, 2025"), belongs to it even when the quote leaves it out (adversary rk22).
+  // Any other year nearby means the deadline is not trusted.
+  if (!quoteNamesDate(text.slice(Math.max(0, at - 40), Math.min(text.length, end + 40)), deadline, now)) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
