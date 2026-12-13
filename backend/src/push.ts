@@ -1,7 +1,13 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
-import { changePoints, CLOCK_SKEW_MS, pushCheckTimes, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+import { changePoints, CLOCK_SKEW_MS, FIT_MAX_POINTS, FRESH_WINDOW_HOURS, MAX_PUSH_AGE_HOURS, NO_DEADLINE_POINTS, OPP_MATCH_POINTS, OPP_PUSH_BAR, pushCheckTimes, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+
+// A listing with no deadline scores at most OPP_MATCH + FIT_MAX + NO_DEADLINE once its freshness is gone,
+// below the bar, so it can push only within FRESH_WINDOW_HOURS of being observed and older ones are not
+// loaded (adversary ps25: they piled up, never deleted, and were ranked for every phone). Checked here so a
+// change to the points cannot silently stop such listings from pushing.
+if (OPP_MATCH_POINTS + FIT_MAX_POINTS + NO_DEADLINE_POINTS >= OPP_PUSH_BAR) throw new Error("push: a listing with no deadline could push after its freshness ends; loadEvents must load it");
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
 import { cutText } from "./values";
@@ -70,11 +76,11 @@ async function loadEvents(env: Env, now: Date, profiles: Profile[], capped: stri
        ORDER BY observed_at DESC, id LIMIT ?4`,
     ).bind(ago(SDK_MAX_PUSH_AGE_HOURS + 1), soon, pkgs, MAX_EVENTS + 1),
     env.DB.prepare(
-      `SELECT * FROM events WHERE type = 'opportunity' AND (deadline IS NULL OR deadline > ?1) AND observed_at <= ?2
+      `SELECT * FROM events WHERE type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?5) OR deadline > ?1) AND observed_at <= ?2
          AND COALESCE(${J("evidence", "$.source")}, '') <> 'web'
          AND EXISTS (SELECT 1 FROM json_each(${SKILLS}) s WHERE lower(trim(s.value)) IN (SELECT value FROM json_each(?3)) OR s.value GLOB '*[^ -~]*')
        ORDER BY deadline IS NULL, deadline, observed_at DESC, id LIMIT ?4`,
-    ).bind(now.toISOString(), soon, skills, MAX_EVENTS + 1),
+    ).bind(now.toISOString(), soon, skills, MAX_EVENTS + 1, ago(FRESH_WINDOW_HOURS)),
   ]);
   const kinds = [["market", market!.results], ["sdk", sdk!.results], ["opportunity", opps!.results]] as const;
   for (const [kind, rows] of kinds) if (rows.length > MAX_EVENTS) capped.push(kind);
