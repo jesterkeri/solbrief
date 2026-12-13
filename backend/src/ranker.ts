@@ -1,3 +1,4 @@
+import { STARTER_TOKENS } from "./config";
 import type { Event } from "./types";
 
 // Pure ranker (handoff section 6). No I/O and no clock: `now` is a parameter.
@@ -117,7 +118,10 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
       const amt = e.evidence.amountUsd;
       if (!num(amt) || amt < WITHDRAWAL_MIN_USD || amt > MAX_USD) return undefined;
       size = SIZE_MIN_POINTS + (SIZE_MAX_POINTS - SIZE_MIN_POINTS) * clamp01((amt - WITHDRAWAL_MIN_USD) / (3 * WITHDRAWAL_MIN_USD));
-      const pool = tok ? `the ${tok} pool` : "this pool";
+      // The tracked pool by its own name (e.g. SHACK / JUP), never "the JUP pool", which reads as JUP's
+      // own pool (adversary rk49 suspicion).
+      const name = STARTER_TOKENS.find((t) => t.pool === e.subject.pool)?.poolName;
+      const pool = name ? `the ${name} pool` : tok ? `a ${tok} pool` : "this pool";
       why.push(`${usd(amt)} was withdrawn from ${pool} in one transaction.`);
       label = `The ${usd(amt)} withdrawal from ${pool}`;
     }

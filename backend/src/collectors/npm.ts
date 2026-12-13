@@ -27,6 +27,10 @@ export function parseLatest(pkg: string, json: unknown, now: Date, publishedAt?:
   const m = typeof v === "string" ? STABLE.exec(v) : null;
   if (!m || typeof v !== "string") throw new Error(`latest of ${pkg} is not a stable version`);
   const major = Number(m[1]);
+  // A major the ranker cannot use (not a whole number under 1000) is refused like an unstable version:
+  // the package keeps its last recorded major, so one bad answer can never hide the next real major
+  // (adversary rk49).
+  if (!Number.isSafeInteger(major) || major >= 1000) throw new Error(`latest of ${pkg} has an unusable major`);
   const releaseUrl = `https://www.npmjs.com/package/${pkg}/v/${v}`;
   return {
     version: v, major, releaseUrl,

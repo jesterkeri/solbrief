@@ -1,6 +1,7 @@
-import { cgGet } from "../coingecko";
+import { cgGet, UpstreamError } from "../coingecko";
 import { NETWORK, STARTER_TOKENS, type StarterToken } from "../config";
 import { eventId } from "../id";
+import { PartialRunError } from "../runner";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
 import { isoOrUndefined, isSolanaSignature, numberOrUndefined } from "../values";
@@ -108,6 +109,7 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
 
 export async function collectLiquidity(env: Env): Promise<number> {
   let inserted = 0, failures = 0;
+  const failed: string[] = [];
   for (const t of STARTER_TOKENS) {
     try {
       const json = await cgGet(env, `/onchain/networks/${NETWORK}/pools/${t.pool}/liquidity_events`, { kind: "remove", per_page: String(PER_PAGE) });
@@ -131,9 +133,12 @@ export async function collectLiquidity(env: Env): Promise<number> {
     } catch (e) {
       if ((e as Error).message?.includes("COINGECKO_API_KEY")) throw e;
       failures++;
+      failed.push(`${t.symbol}: ${e instanceof UpstreamError ? e.message : "internal error"}`);
       console.error(`[collector:liquidity] ${t.symbol} failed: ${(e as Error).message}`);
     }
   }
   if (failures === STARTER_TOKENS.length) throw new Error("all pools failed");
+  // Some pools failed: recorded as a partial run with what was stored (adversary rk49 suspicion).
+  if (failures) throw new PartialRunError(inserted, `liquidity partly failed (${inserted} stored): ${failed.join("; ")}`);
   return inserted;
 }
