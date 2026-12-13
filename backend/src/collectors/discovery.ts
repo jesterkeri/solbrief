@@ -218,11 +218,6 @@ const NAMED: Record<string, string> = {
   dollar: "$", percnt: "%", lpar: "(", rpar: ")", plus: "+", equals: "=", sol: "/", bsol: "\\",
 };
 const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const hasChars = (t: string, n: number) => {
-  let seen = 0;
-  for (const _ of titleGraphemes.segment(t)) if (++seen >= n) return true;
-  return false;
-};
 
 // What HTML reads numeric references 128-159 as; an unassigned slot keeps its own code point.
 const WIN1252 = ["\u20AC", undefined, "\u201A", "\u0192", "\u201E", "\u2026", "\u2020", "\u2021", "\u02C6", "\u2030",
@@ -373,7 +368,7 @@ const NOT_MAGNITUDE = new Set(["in", "of", "for", "to", "and", "or", "per", "eac
 // Grapheme clusters holding anything other than spaces and format characters, up to 3.
 function visibleClusters(t: string): number {
   let n = 0;
-  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)) {
+  for (const { segment } of titleGraphemes.segment(t)) {
     if (/[^\s\p{Cf}]/u.test(segment) && ++n >= 3) break;
   }
   return n;
