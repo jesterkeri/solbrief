@@ -68,8 +68,13 @@ const major = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 // returns replaces each unpaired surrogate with an ellipsis: no reason or runner-up line carries a broken
 // character, and a quote marks where a character was left out instead of losing it silently (Codex r4).
 const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\u2026");
-// At most `max` characters, counted by code point so an emoji is never split; an ellipsis marks a cut.
-const cut = (t: string, max: number) => { const cs = [...t]; return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t; };
+// At most `max` characters as people see them (grapheme clusters), so a flag, a skin-toned or a joined
+// emoji is never split; an ellipsis marks a cut.
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const cut = (t: string, max: number) => {
+  const cs = Array.from(graphemes.segment(t), (g) => g.segment);
+  return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t;
+};
 
 type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: string[]; label: string; held: boolean };
 type Blocked = "held" | "web" | "pushed" | "old" | undefined;
@@ -152,7 +157,8 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
     // listing states it (free text the ranker does not evaluate).
     // The Superteam collector writes "not specified" when a listing states nothing: that is not a quote.
-    const rawElig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
+    // Quoted as the listing wrote it, line breaks and spacing included; only outer whitespace is trimmed.
+    const rawElig = (e.requirements?.eligibility ?? "").trim();
     const elig = /^not specified$/i.test(rawElig) ? "" : rawElig;
     // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
     const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
