@@ -250,7 +250,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     try {
       // Only events that could push for this phone are ranked: the ranker scores each event on its own,
       // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
-      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), rankAt);
+      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), rankAt, { reasonsFor: "push" });
     } catch (e) {
       console.error("[push] rank failed:", (e as Error)?.name); // this phone only
       continue;
