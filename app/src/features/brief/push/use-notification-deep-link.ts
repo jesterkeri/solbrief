@@ -189,11 +189,22 @@ export function useNotificationDeepLink() {
       const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
       let read: Notifications.NotificationResponse | undefined // the one copy of the response (below)
       let tap: ReturnType<typeof readTap>
+      const partial: { identifier?: string; date?: number } = {}
       try {
         // One plain copy, read once; everything below uses only the copy.
-        read = snapshot(response) as Notifications.NotificationResponse
+        read = snapshot(response, partial) as Notifications.NotificationResponse
         tap = readTap(read)
       } catch {
+        // An unreadable response with a string identifier read before the failure can be told apart
+        // from other bad taps: it shows "Event not found" once (adversary r38). Its key has its own
+        // prefix, so it never matches a readable tap's key.
+        if (partial.identifier !== undefined) {
+          const unreadableKey = JSON.stringify(['unreadable', partial.identifier, partial.date ?? null])
+          if (wasHandled(unreadableKey) === true) {
+            return
+          }
+          remember(unreadableKey)
+        }
         setLastTap({
           ...(read === undefined ? { action: null, contentKeys: null, remoteKeys: null } : safeDescribe(read)),
           at: new Date().toISOString(),

@@ -77,19 +77,27 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 // are kept by name only, for the diagnostic, with their values never read (r7 F2). Everything else on
 // the response, such as expo-notifications' own deprecated `dataString` getter, is never read.
 const NOT_AN_OBJECT = '[not an object]'
-export function snapshot(response: unknown): unknown {
+// `seen` receives the request identifier and notification date as soon as they are read, so a response
+// that throws later can still be told apart from other bad taps (adversary r38).
+export function snapshot(response: unknown, seen: { identifier?: string; date?: number } = {}): unknown {
   const reads = new Map<object, Map<string, unknown>>()
   const keyNames = new Map<object, string[]>()
   const get = (from: Record<string, unknown>, key: string): unknown => {
-    let seen = reads.get(from)
-    if (!seen) {
-      seen = new Map()
-      reads.set(from, seen)
+    let memo = reads.get(from)
+    if (!memo) {
+      memo = new Map()
+      reads.set(from, memo)
     }
-    if (!seen.has(key)) {
-      seen.set(key, from[key])
+    if (!memo.has(key)) {
+      memo.set(key, from[key])
     }
-    return seen.get(key)
+    const value = memo.get(key)
+    if (key === 'identifier' && typeof value === 'string') {
+      seen.identifier = value
+    } else if (key === 'date' && typeof value === 'number' && Number.isFinite(value)) {
+      seen.date = value
+    }
+    return value
   }
   // defineProperty, so a key named "__proto__" stays plain data instead of setting the prototype.
   const put = (out: Record<string, unknown>, key: string, value: unknown) =>
