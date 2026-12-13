@@ -65,8 +65,9 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 // A major version as people write it: a whole number that prints without exponent notation.
 const major = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v < 1000;
 // Collector text can end mid-emoji (titles are cut at 200 UTF-16 units), so every sentence the ranker
-// returns drops unpaired surrogates: no reason or runner-up line carries a broken character.
-const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+// returns replaces each unpaired surrogate with an ellipsis: no reason or runner-up line carries a broken
+// character, and a quote marks where a character was left out instead of losing it silently (Codex r4).
+const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\u2026");
 // At most `max` characters, counted by code point so an emoji is never split; an ellipsis marks a cut.
 const cut = (t: string, max: number) => { const cs = [...t]; return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t; };
 
