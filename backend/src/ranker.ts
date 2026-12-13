@@ -217,14 +217,17 @@ function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
 
 // The times strictly between `from` and `to` (ms) that decide whether one event is the push throughout:
 // if rank()'s push is the same event at `from`, at `to` and at every returned time, it is that event at
-// every instant between. They are the change points (and the millisecond on either side) of every event
-// that could be the push somewhere in the interval. Between consecutive returned times those events'
-// scores are linear and their eligibility constant, so an event that beats each of them at both ends of
-// a piece beats it all across; an event that never qualifies (not blocked, score at or over its bar) in
-// the interval cannot be the push. Whether an event qualifies anywhere in the interval is decided at the
-// interval's ends and at its own points inside (adversary ps22c). They are NOT every time the push can
-// change: two scores can cross between them, so an event can be the push in between when the ends
-// differ (adversary rk56); the caller then treats the push as changed.
+// every instant between. For every event that qualifies (not blocked, score at or over its bar) somewhere
+// in the interval, they are its change points with the millisecond on either side, and the last
+// millisecond before and the first after each time its score crosses its bar (adversary rk57c). Between
+// two of its own points an event's score is linear and its eligibility constant, so whether it qualifies
+// changes at most once there, and is found by bisection; an event that qualifies at neither end of any
+// such piece never qualifies in it (adversary ps22c). So between consecutive returned times more than
+// 1 ms apart the set of qualifying events is the same at every instant, ends included, and their scores
+// are linear: an event that beats each of them at both ends beats it all across, and an event that
+// never qualifies cannot be the push. They are NOT every time the push can change: two scores can cross
+// between them, so an event can be the push in between when the ends differ (adversary rk56); the
+// caller then treats the push as changed.
 export function pushCheckTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
   const folded = fold(user);
   const pushed = new Set(user.pushedEventIds);
@@ -236,9 +239,19 @@ export function pushCheckTimes(user: UserProfile, events: Event[], from: number,
   };
   const times = new Set<number>();
   for (const e of events) {
-    const own: number[] = [];
-    for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > from && t < to) own.push(t);
-    if (own.length && [from, to, ...own].some((t) => qualifies(e, t))) for (const t of own) times.add(t);
+    const own = new Set<number>();
+    for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > from && t < to) own.add(t);
+    const ends = [from, ...[...own].sort((a, b) => a - b), to];
+    const q = ends.map((t) => qualifies(e, t));
+    if (!q.some(Boolean)) continue;
+    for (const t of own) times.add(t);
+    for (let i = 0; i + 1 < ends.length; i++) {
+      if (q[i] === q[i + 1]) continue;
+      let lo = ends[i]!, hi = ends[i + 1]!; // qualifies(lo) is q[i], qualifies(hi) is q[i + 1]
+      while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (qualifies(e, mid) === q[i]) lo = mid; else hi = mid; }
+      if (lo > from) times.add(lo);
+      if (hi < to) times.add(hi);
+    }
   }
   return [...times];
 }
