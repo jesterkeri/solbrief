@@ -208,7 +208,7 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
     const better = !had || (pushedIds.has(e.id) !== pushedIds.has(had.id) ? pushedIds.has(e.id) : e.id < had.id);
     if (better) byReading.set(k, e);
   }
-  unique.push(...byReading.values());
+  for (const e of byReading.values()) unique.push(e); // a loop, not a spread: no argument-count limit (adversary rk46c)
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
