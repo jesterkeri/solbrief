@@ -62,6 +62,10 @@ const usd = (n: number) => "$" + Math.round(n).toString().replace(/\B(?=(\d{3})+
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
 const hours = (n: number) => (n < 1 ? "under an hour" : n < 48 ? plural(Math.round(n), "hour") : plural(Math.round(n / 24), "day"));
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+// A major version as people write it: a whole number that prints without exponent notation.
+const major = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v < 1000;
+// At most `max` characters, counted by code point so an emoji is never split; an ellipsis marks a cut.
+const cut = (t: string, max: number) => { const cs = [...t]; return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t; };
 
 type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: string[]; label: string; held: boolean };
 type Blocked = "held" | "web" | "pushed" | "old" | undefined;
@@ -147,7 +151,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     const rawElig = (e.requirements?.eligibility ?? "").replace(/\s+/g, " ").trim();
     const elig = /^not specified$/i.test(rawElig) ? "" : rawElig;
     // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
-    const asks = elig ? `; the listing asks: "${elig.length > 120 ? elig.slice(0, 119) + "\u2026" : elig}"` : "";
+    const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
     const where = openToAll ? `Its region is listed as Global${asks}.`
       : unstated ? `Its region is not stated${asks}.`
       : regionOk ? `It is listed for your region${asks}.` : `It can be done remotely${asks}.`;
@@ -158,7 +162,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
   // sdk_major
   const pkg = e.subject.pkg ?? "";
   const declared = Object.hasOwn(user.declaredPackages, pkg) ? user.declaredPackages[pkg] : undefined;
-  if (!num(declared) || !num(e.evidence.major) || e.evidence.major <= declared) return undefined;
+  if (!major(declared) || !major(e.evidence.major) || e.evidence.major <= declared) return undefined;
   return {
     e, score: SDK_POINTS + fresh, bar: PUSH_BAR, pushable: true, held: false, label: `The ${pkg} release`,
     why: [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
@@ -186,7 +190,7 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const scored = unique.map((e) => score(user, e, now)).filter((s): s is Scored => !!s)
-    .sort((a, b) => tier(a) - tier(b) || b.score - a.score || a.e.id.localeCompare(b.e.id));
+    .sort((a, b) => tier(a) - tier(b) || b.score - a.score || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0)); // code units: no two ids tie
   const pushed = new Set(user.pushedEventIds);
   const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
   const recent = (s: Scored) =>
@@ -195,7 +199,7 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   const blocked = (s: Scored): Blocked => (s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent(s) ? "old" : undefined);
   const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
-  const reasons: Record<string, string[]> = {};
+  const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
   for (const s of scored) reasons[s.e.id] = s.why;
   // The runner-up line explains the push: with no push there is nothing to explain against.
   const next = top && scored.find((s) => s !== top);
