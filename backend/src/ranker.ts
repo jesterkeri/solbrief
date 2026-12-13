@@ -76,7 +76,9 @@ const cut = (t: string, max: number) => {
   return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t;
 };
 
-type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: string[]; label: string; held: boolean };
+// `why` is built only when asked for: the push sender ranks every phone and needs one event's reasons,
+// and quoting listing text for every event costs CPU per phone (adversary ps16).
+type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: () => string[]; label: string; held: boolean };
 type Blocked = "held" | "web" | "pushed" | "old" | undefined;
 
 function freshness(e: Event, now: Date): number {
@@ -129,7 +131,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     else if (poolFollowed) why.unshift("You follow this pool.");
     if (held) why.push(`You hold ${tok}, which counts a little but never wins on its own.`);
     const exposure = EXPOSURE_MAX_POINTS * clamp01(heldUsd / EXPOSURE_FULL_USD);
-    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, bar: PUSH_BAR, pushable: followed, why, label, held };
+    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, bar: PUSH_BAR, pushable: followed, why: () => why, label, held };
   }
   if (e.type === "opportunity") {
     const dl = e.deadline ? Date.parse(e.deadline) : undefined;
@@ -142,7 +144,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     if (e.evidence.source === "web") {
       const dlPts = left === undefined ? 0 : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
       return { e, score: dlPts + fresh, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
-        why: ["Found on the web; not matched to your skills.", ...closes] };
+        why: () => ["Found on the web; not matched to your skills.", ...closes] };
     }
     const have = new Set(user.skills.map(norm));
     const matched = [...new Map((e.requirements?.skills ?? []).filter((s) => have.has(norm(s))).map((s) => [norm(s), s])).values()];
@@ -161,14 +163,15 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
     // listing states it (free text the ranker does not evaluate).
     // Quoted as the listing wrote it, line breaks and spacing included; only outer whitespace is trimmed.
-    const elig = (e.requirements?.eligibility ?? "").trim();
-    // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
-    const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
-    const where = openToAll ? `Its region is listed as Global${asks}.`
-      : unstated ? `Its region is not stated${asks}.`
-      : `It is listed for your region${asks}.`;
-    const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, where];
-    why.push(...closes);
+    const why = () => {
+      const elig = (e.requirements?.eligibility ?? "").trim();
+      // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
+      const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
+      const where = openToAll ? `Its region is listed as Global${asks}.`
+        : unstated ? `Its region is not stated${asks}.`
+        : `It is listed for your region${asks}.`;
+      return [`This opportunity matches your skills: ${matched.join(", ")}.`, where, ...closes];
+    };
     return { e, score: OPP_MATCH_POINTS + fit + fresh + dlPts, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false };
   }
   // sdk_major
@@ -177,7 +180,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
   if (!major(declared) || !major(e.evidence.major) || e.evidence.major <= declared) return undefined;
   return {
     e, score: SDK_POINTS + fresh, bar: PUSH_BAR, pushable: true, held: false, label: `The ${pkg} release`,
-    why: [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
+    why: () => [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
   };
 }
 
@@ -185,7 +188,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
 // web finds, which are not matched to the user at all (Joshua, 2026-12-11).
 const tier = (s: Scored) => (s.pushable ? 0 : s.web ? 2 : 1);
 
-export function rank(user: UserProfile, events: Event[], now: Date): RankResult {
+// `reasonsFor: "push"` (the push sender) explains only the push: `reasons` then holds at most the push's id
+// and `runnerUp` is left out. The feed, the order and the push are the same either way.
+export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" } = {}): RankResult {
   // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
   // unique ids (D1 keys events by id); if two differ anyway, the later observedAt wins, then the
   // larger JSON, so the result never depends on input order. Copies with an unreadable or future time
@@ -226,9 +231,10 @@ export function rank(user: UserProfile, events: Event[], now: Date): RankResult 
   const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
-  for (const s of scored) reasons[s.e.id] = s.why.map(whole);
+  const pushOnly = opts.reasonsFor === "push";
+  for (const s of pushOnly ? (top ? [top] : []) : scored) reasons[s.e.id] = s.why().map(whole);
   // The runner-up line explains the push: with no push there is nothing to explain against.
-  const next = top && scored.find((s) => s !== top);
+  const next = !pushOnly && top && scored.find((s) => s !== top);
   let runnerUp: string | undefined;
   if (top && next) {
     const b = blocked(next);
