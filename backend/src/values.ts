@@ -7,7 +7,9 @@
 // "12:00 PM") and moves the result (adversary rk38). Numbers are unix milliseconds.
 // `observed` timestamps (when something happened) may not be in the future (5 min clock skew);
 // `deadline` timestamps may be up to 2 years ahead. Nothing before 2000 is accepted.
-export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "observed"): string | undefined {
+// `ref` is the time "now" means: a caller with its own run time passes it, so one run never checks one
+// value against two clocks (Codex ranker r7 F2).
+export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "observed", ref: number = Date.now()): string | undefined {
   if (typeof value === "string") {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(value.trim());
     if (!m) return undefined;
@@ -18,7 +20,7 @@ export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "
   } else if (typeof value !== "number") return undefined;
   const d = new Date(typeof value === "string" ? value.trim() : value);
   const t = d.getTime();
-  const max = Date.now() + (kind === "observed" ? 5 * 60_000 : 2 * 365 * 86400_000);
+  const max = ref + (kind === "observed" ? 5 * 60_000 : 2 * 365 * 86400_000);
   if (!Number.isFinite(t) || t < Date.UTC(2000, 0, 1) || t > max) return undefined;
   return d.toISOString();
 }
@@ -32,12 +34,13 @@ export function numberOrUndefined(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-// Solana transaction signatures are 64 bytes in base58: 86 to 88 characters (87 or 88 without leading
-// zero bytes), and they decode to exactly 64 bytes. Anything else is rejected (adversary rk39: the
-// earlier 64-90 range let impossible lengths through as signatures).
+// Solana transaction signatures are 64 bytes (Ed25519). In base58 each leading zero byte is a '1', so a
+// 64-byte value is 64 to 88 characters; the check is structural: at most 88 characters that decode to
+// exactly 64 bytes (adversary rk39; Codex ranker r7 F4: an 86-character minimum wrongly refused values
+// with leading zero bytes).
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 export function isSolanaSignature(s: unknown): s is string {
-  if (typeof s !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(s)) return false;
+  if (typeof s !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(s)) return false;
   let zeros = 0;
   while (zeros < s.length && s[zeros] === "1") zeros++;
   let n = 0n;

@@ -29,11 +29,13 @@ export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]
     if (!r || typeof r.usd_24h_change !== "number" || typeof r.usd !== "number" || pct === undefined || usd === undefined) continue;
     // A price at or below zero, or a 24h fall beyond -100%, cannot be real: skip it, never store it.
     if (usd <= 0 || pct < -100) continue;
-    // last_updated_at is unix seconds. Missing: the observation time is when we fetched it. Present but
-    // unreadable, or more than 5 minutes in the future: the reading is skipped, never restamped as now
+    // last_updated_at is unix seconds. Absent: the observation time is when we fetched it. Present but
+    // unreadable (null included), or more than 5 minutes in the future: the reading is skipped, never restamped as now
     // (adversary rk35; the same rule as an event with an unreadable or future time).
-    const upd = r.last_updated_at == null ? now.toISOString()
-      : typeof r.last_updated_at === "number" ? isoOrUndefined(r.last_updated_at * 1000) : undefined;
+    // Only an absent field is missing; a present null is unreadable (Codex ranker r7 F1). The future
+    // bound is checked against this run's own time, never a second clock reading (Codex ranker r7 F2).
+    const upd = r.last_updated_at === undefined ? now.toISOString()
+      : typeof r.last_updated_at === "number" ? isoOrUndefined(r.last_updated_at * 1000, "observed", now.getTime()) : undefined;
     if (upd === undefined) continue;
     out.push({
       // A move that grows into a bigger 4-point bucket within the window is a new event, so a 9%

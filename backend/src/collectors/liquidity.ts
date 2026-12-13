@@ -12,6 +12,16 @@ import { isoOrUndefined, isSolanaSignature, numberOrUndefined } from "../values"
 // Docs: https://docs.coingecko.com/reference/pool-liquidity-events-contract-address.md
 // Response fields used: attributes.tx_hash, block_timestamp, kind, volume_in_usd.
 
+// JSON with object keys sorted at every level: the same value gives the same text whatever its key order.
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
 export async function parseLiquidity(json: unknown, token: StarterToken): Promise<Event[]> {
   const data = (json as { data?: unknown })?.data;
   if (!Array.isArray(data)) throw new Error("unexpected liquidity response");
@@ -34,7 +44,9 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
       unknown.add(a.tx_hash);
       continue;
     }
-    const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : JSON.stringify(a);
+    // A row without a string id is identified by its attributes in a fixed key order, so a copy whose
+    // properties come in another order is the same row (Codex ranker r7 F3).
+    const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : canonical(a);
     const tx = byTx.get(a.tx_hash);
     if (!tx) {
       byTx.set(a.tx_hash, { observedAt, rows: new Map([[rowId, usd]]), times: new Map([[rowId, observedAt]]) });

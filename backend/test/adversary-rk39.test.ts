@@ -20,8 +20,10 @@ describe("adversary rk39 transaction signature length", () => {
     const ev = await parseLiquidity({ data: [withHash(real)] }, STARTER_TOKENS[0]!);
     expect(ev).toHaveLength(1);
   });
-  it("a 64-character tx_hash is not stored as a transaction signature with a Solscan link", async () => {
-    const ev = await parseLiquidity({ data: [withHash("1".repeat(64))] }, STARTER_TOKENS[0]!);
+  // Changed (disclosed, Codex ranker r7 F4): the input was "1" x 64, which is 64 zero bytes, a valid
+  // structural encoding. "2" x 64 decodes to 47 bytes, so it cannot be a signature. Assertion unchanged.
+  it("a 64-character tx_hash that does not decode to 64 bytes is not stored as a transaction signature", async () => {
+    const ev = await parseLiquidity({ data: [withHash("2".repeat(64))] }, STARTER_TOKENS[0]!);
     expect(ev).toHaveLength(0);
   });
   it("a 90-character tx_hash is not stored as a transaction signature", async () => {
@@ -48,7 +50,7 @@ describe("rk39 fix: a signature decodes to exactly 64 bytes", () => {
       if (seed % 50 === 0) b[0] = 0;
       expect(isSolanaSignature(enc(b)), enc(b)).toBe(true);
       const short = enc(b.slice(1)); // 63 bytes
-      if (short.length >= 86) expect(isSolanaSignature(short), short).toBe(false);
+      expect(isSolanaSignature(short), short).toBe(false);
     }
     expect(isSolanaSignature(enc(new Uint8Array(65).fill(255)))).toBe(false);
   });
