@@ -198,7 +198,10 @@ export async function collectSuperteam(env: Env): Promise<number> {
       const hrs = Object.hasOwn(SKIP_HOURS, r.reason) ? SKIP_HOURS[r.reason as keyof typeof SKIP_HOURS] : 0;
       const latest = new Date(nowMs + hrs * 3600_000).toISOString();
       if (typeof r.retry_after === "string" && r.retry_after > nowIso && r.retry_after <= latest) skipped.add(r.slug);
-      else tried.set(r.slug, typeof r.retry_after === "string" ? r.retry_after : "");
+      // A due skip queues by its retry time. One further ahead than its reason allows has no knowable due
+      // time: it queues first among retries (as one with no time does), so it is tried once and stamped
+      // honestly, never left behind every honest retry (adversary rk54c).
+      else tried.set(r.slug, typeof r.retry_after === "string" && r.retry_after <= nowIso ? r.retry_after : "");
     }
   }
 
