@@ -219,13 +219,17 @@ function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
   return s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent ? "old" : undefined;
 }
 
-// The times strictly between `from` and `to` (ms) at which rank()'s push can change: the change points of
-// every event that could be the push somewhere in that interval, and the millisecond on either side of
-// each. The push is the first event that qualifies (not blocked, score at or over its bar), so an event
-// that never qualifies in the interval cannot change it. An event's own score and eligibility change only
-// at its own points, so whether it qualifies anywhere in the interval is decided at the interval's ends
-// and at its own points inside. Events with no point inside add nothing (adversary ps22c).
-export function pushChangeTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
+// The times strictly between `from` and `to` (ms) that decide whether one event is the push throughout:
+// if rank()'s push is the same event at `from`, at `to` and at every returned time, it is that event at
+// every instant between. They are the change points (and the millisecond on either side) of every event
+// that could be the push somewhere in the interval. Between consecutive returned times those events'
+// scores are linear and their eligibility constant, so an event that beats each of them at both ends of
+// a piece beats it all across; an event that never qualifies (not blocked, score at or over its bar) in
+// the interval cannot be the push. Whether an event qualifies anywhere in the interval is decided at the
+// interval's ends and at its own points inside (adversary ps22c). They are NOT every time the push can
+// change: two scores can cross between them, so an event can be the push in between when the ends
+// differ (adversary rk56); the caller then treats the push as changed.
+export function pushCheckTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
   const folded = fold(user);
   const pushed = new Set(user.pushedEventIds);
   const qualifies = (e: Event, t: number) => {
