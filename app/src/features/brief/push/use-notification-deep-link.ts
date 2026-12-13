@@ -193,7 +193,7 @@ export function useNotificationDeepLink() {
         record('too many taps could not be saved')
         cannotOpenOnce(
           key,
-          'The app could not save the notifications it opened recently, so it cannot tell whether this one is new. Restart the app to open it.',
+          'The app could not save its record of recent notification taps, so it cannot tell whether this one is new. Restart the app to open it.',
         )
         return
       } else {

@@ -73,6 +73,10 @@ const absentOr = (v: unknown, ok: (v: unknown) => boolean) => v == null || ok(v)
 export function dataContainersOk(response: Tapped | null | undefined): boolean {
   // The envelopes too: optional chaining would read a number or string there as "no data" and let
   // another place's eventId through.
+  // The response itself first: a string, number or array has no envelopes to read at all.
+  if (!absentOr(response, isObject)) {
+    return false
+  }
   const notification: unknown = response?.notification
   const request: unknown = response?.notification?.request
   const content: unknown = response?.notification?.request?.content
@@ -100,12 +104,12 @@ export type ActionSeen = { value: string } | { missing: true } | { malformedType
 
 // Keys only (never values) for the on-screen diagnostic.
 export function describeResponse(response: Tapped | null | undefined): {
-  action: ActionSeen
+  action: ActionSeen | null // null: the response is not an object, so the action is unknown
   contentKeys: string[] | null // null: present but not an object (shown as unknown, never as none)
   remoteKeys: string[] | null
 } {
   return {
-    action: actionSeen(response?.actionIdentifier),
+    action: absentOr(response, isObject) ? actionSeen(response?.actionIdentifier) : null,
     contentKeys: keysOf(along(response, ['notification', 'request', 'content', 'data'])),
     remoteKeys: keysOf(along(response, ['notification', 'request', 'trigger', 'remoteMessage', 'data'])),
   }
