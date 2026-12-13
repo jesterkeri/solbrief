@@ -71,11 +71,16 @@ function freshness(e: Event, now: Date): number {
   return FRESH_MAX_POINTS * clamp01(1 - (Number.isFinite(age) ? age : FRESH_WINDOW_HOURS) / FRESH_WINDOW_HOURS);
 }
 
+// An event with a readable time no later than `now` (plus clock skew). Anything else is not known yet.
+function known(e: Event, now: Date): boolean {
+  const at = Date.parse(e.observedAt);
+  return Number.isFinite(at) && at <= now.getTime() + CLOCK_SKEW_MS;
+}
+
 function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
   // An event with no readable time, or from after `now` (a replay clock behind live data, or a bad
   // stamp), is not ranked.
-  const at = Date.parse(e.observedAt);
-  if (!Number.isFinite(at) || at > now.getTime() + CLOCK_SKEW_MS) return undefined;
+  if (!known(e, now)) return undefined;
   const fresh = freshness(e, now);
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token ?? "";
@@ -167,9 +172,11 @@ const tier = (s: Scored) => (s.pushable ? 0 : s.web ? 2 : 1);
 export function rank(user: UserProfile, events: Event[], now: Date): RankResult {
   // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
   // unique ids (D1 keys events by id); if two differ anyway, the later observedAt wins, then the
-  // larger JSON, so the result never depends on input order.
+  // larger JSON, so the result never depends on input order. Copies with an unreadable or future time
+  // are dropped first, so they never displace a copy that was known at `now` (Codex ranker r3).
   const byId = new Map<string, Event>();
   for (const e of events) {
+    if (!known(e, now)) continue;
     const had = byId.get(e.id);
     if (!had) { byId.set(e.id, e); continue; }
     const d = Date.parse(e.observedAt) - Date.parse(had.observedAt);
