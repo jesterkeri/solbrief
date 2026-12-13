@@ -19,12 +19,17 @@ const PER_PAGE = 50;
 // Nesting deeper than MAX_DEPTH gives undefined (the row cannot be identified), never a stack overflow that
 // would lose the whole response (adversary rk44c).
 const MAX_DEPTH = 32;
-function canonical(v: unknown, depth = 0): string | undefined {
+// At most MAX_NODES array items and object keys in all, counted before any sort, so a row as wide as the
+// response cap costs no more than a real one (about a dozen attributes); wider is undefined like deeper
+// (adversary rk52c).
+const MAX_NODES = 512;
+function canonical(v: unknown, depth = 0, budget = { left: MAX_NODES }): string | undefined {
   if (depth > MAX_DEPTH) return undefined;
   if (Array.isArray(v)) {
+    if ((budget.left -= v.length) < 0) return undefined;
     const parts: string[] = [];
     for (const x of v) {
-      const c = canonical(x, depth + 1);
+      const c = canonical(x, depth + 1, budget);
       if (c === undefined) return undefined;
       parts.push(c);
     }
@@ -32,9 +37,11 @@ function canonical(v: unknown, depth = 0): string | undefined {
   }
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
+    const keys = Object.keys(o);
+    if ((budget.left -= keys.length) < 0) return undefined;
     const parts: string[] = [];
-    for (const k of Object.keys(o).sort()) {
-      const c = canonical(o[k], depth + 1);
+    for (const k of keys.sort()) {
+      const c = canonical(o[k], depth + 1, budget);
       if (c === undefined) return undefined;
       parts.push(`${JSON.stringify(k)}:${c}`);
     }
