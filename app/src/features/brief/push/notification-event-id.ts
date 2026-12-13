@@ -24,9 +24,9 @@ export type FieldState = 'absent' | 'valid' | 'invalid'
 export type Field = { source: EventIdSource; state: FieldState; value: string | undefined }
 type Found = { has: false } | { has: true; value: string | undefined }
 
-function pick(obj: unknown, field: string): Found {
+function pick(obj: unknown, field: string, nullIsAbsent = false): Found {
   const v = obj && typeof obj === 'object' ? (obj as Record<string, unknown>)[field] : undefined
-  if (v === undefined) {
+  if (v === undefined || (nullIsAbsent && v === null)) {
     return { has: false }
   }
   return { has: true, value: typeof v === 'string' && v !== '' ? v : undefined }
@@ -43,13 +43,15 @@ function parseBody(body: unknown): unknown {
   }
 }
 
-export function fieldFromResponse(response: Tapped | null | undefined, field: string): Field {
+// `legacy`: read as builds up to 196ccf0 did, where a null field counted as absent (used only to find the
+// key such a build saved, adversary r49c).
+export function fieldFromResponse(response: Tapped | null | undefined, field: string, legacy = false): Field {
   const request = response?.notification?.request
   const remote = (request?.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | undefined)?.remoteMessage
   const places: [Exclude<EventIdSource, 'none'>, Found][] = [
-    ['content.data', pick(request?.content?.data, field)],
-    ['remoteMessage.data', pick(remote?.data, field)],
-    ['remoteMessage.data.body', pick(parseBody(remote?.data?.body), field)],
+    ['content.data', pick(request?.content?.data, field, legacy)],
+    ['remoteMessage.data', pick(remote?.data, field, legacy)],
+    ['remoteMessage.data.body', pick(parseBody(remote?.data?.body), field, legacy)],
   ]
   const present = places.filter(
     (p): p is [Exclude<EventIdSource, 'none'>, { has: true; value: string | undefined }] => p[1].has,

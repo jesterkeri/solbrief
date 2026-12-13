@@ -54,7 +54,16 @@ function readTap(response: Notifications.NotificationResponse) {
   // Expo gives every real tap an identifier and a date. A bad tap (one that only shows "Event not
   // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
+  // The key builds up to 196ccf0 saved for this tap (an invalid field as null, a null field as absent),
+  // read from the same copy: such a build may have saved it in the frozen record (adversary r49c).
+  const legacyKey = JSON.stringify([
+    identifierOk ? (identifier ?? null) : null,
+    dateOk ? (date ?? null) : null,
+    fieldFromResponse(response, 'eventId', true).value ?? null,
+    fieldFromResponse(response, 'pushId', true).value ?? null,
+  ])
   return {
+    legacyKey,
     // The notification's identity, when it has a string identifier (Codex day1 r10 F1).
     identity:
       typeof identifier === 'string' ? { identifier, date: typeof date === 'number' ? date : undefined } : undefined,
@@ -262,6 +271,11 @@ export function useNotificationDeepLink() {
       // taps: a well-formed one by its identifier or date, a malformed one by its string identifier
       // (adversary r37; a wrong-typed identifier says nothing, so two such taps are not merged by date).
       // Otherwise every bad tap would share one key and only the first would ever show the error.
+      // A bad tap an older build saved a key for (it showed its error, or opened it under looser rules) is
+      // not shown again after an upgrade, whatever the branch below decides (adversary r49c).
+      if (wasHandled(tap.legacyKey) === true) {
+        return
+      }
       if (tap.wellFormed ? tap.identified : tap.hasIdentifier) {
         // Its own key prefix: an error shown for a delivery never counts as that delivery opened, so a
         // later observation of it that would open still opens (Codex day1 r9 F1). With a string identifier
