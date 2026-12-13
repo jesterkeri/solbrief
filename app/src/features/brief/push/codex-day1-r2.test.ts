@@ -162,7 +162,7 @@ test('a long key is stored compactly on disk and still remembered by a new proce
   const reader = (await import(readerUrl)) as typeof import('./handled-taps.ts')
   assert.equal(reader.wasHandled(huge), true)
   assert.equal(reader.wasHandled('x'.repeat(3999)), false)
-  const stored: string[] = JSON.parse(stub.disk.get('handled'))
+  const stored: string[] = JSON.parse(stub.disk.get('opened'))
   assert.ok(
     stored.every((k) => k.length <= 300),
     'no stored entry is the full key',

@@ -29,7 +29,15 @@ const unsavedErrors = new Set<string>()
 // never in the record of opened taps: however many bad taps arrive, they never push an opened tap out
 // of its record (adversary r45). Forgetting an old bad tap costs at most its error shown again.
 const inMemoryErrors = new Set<string>()
-const KEY = 'handled'
+// Opened taps are saved under 'opened'. Builds up to b1f7031 saved every handled tap, opened or bad,
+// under 'handled': that record is now frozen, read and never written (Codex day1 r11). Policy: every
+// key in it still counts as handled, so a tap an older build opened never opens again (at most once
+// wins), and since nothing is added to it, its keys never age out and never push a newly opened tap out
+// of 'opened'. Stated limit: a key an older build saved for a delivery it only showed "Event not
+// found" for cannot be told from an opened one, so a later valid observation of that same delivery does
+// not open (no build that ran on a device saved such a key for a delivery that could later be valid).
+const KEY = 'opened'
+const LEGACY_KEY = 'handled'
 const ERROR_KEY = 'errors'
 const MAX_KEYS = 2000
 const MAX_KEY_LENGTH = 300
@@ -105,7 +113,14 @@ export function wasHandled(key: string): boolean | 'unreadable' | 'full' {
     rememberInMemory(saved, inMemoryErrors)
     return true
   }
-  if (stored === null) {
+  // The frozen record of older builds: a key there counts as handled; if it cannot be read, whether the
+  // tap was handled is unknown.
+  const legacy = load(LEGACY_KEY)
+  if (legacy?.includes(saved)) {
+    rememberInMemory(saved)
+    return true
+  }
+  if (stored === null || legacy === null) {
     return 'unreadable'
   }
   return unsaved.size >= MAX_KEYS ? 'full' : false

@@ -30,14 +30,14 @@ test('a failed read while saving a new tap does not erase the record of older ha
   markHandled('old-launch-tap')
   stub.flaky.failReads = 1 // one transient read failure inside markHandled's load()
   markHandled('newer-tap')
-  const stored = JSON.parse(stub.disk.get('handled'))
+  const stored = JSON.parse(stub.disk.get('opened'))
   assert.ok(stored.includes('old-launch-tap'), `old record lost, disk now holds ${JSON.stringify(stored)}`)
 })
 
 test('the handled record stays bounded at 2000 keys', () => {
   stub.disk.clear()
   for (let i = 0; i < 2005; i++) markHandled(`k${i}`)
-  const stored = JSON.parse(stub.disk.get('handled'))
+  const stored = JSON.parse(stub.disk.get('opened'))
   assert.equal(stored.length, 2000)
   assert.ok(wasHandled('k2004'))
 })

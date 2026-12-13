@@ -98,3 +98,53 @@ test('R45-1: an opened tap is still remembered after 1,000 newer distinct bad ta
   quiet(hook2)
   assert.deepEqual(stub.state.navigations, [], 'an already opened tap opened again after only 1,000 newer taps')
 })
+
+// Codex day1 r11 F1: a record saved by an older build (MMKV key 'handled') holding an opened tap and 1,000
+// bad-tap keys in 196ccf0's unprefixed format. Changed (disclosed): Codex's test made the opened tap's
+// legacy entry by opening it with the current build and reading 'handled'; the current build saves
+// opened taps under 'opened', so its saved key is moved into 'handled' to build the legacy record.
+// Codex's assertion is unchanged.
+test('a legacy handled record with bad-tap keys cannot evict an opened tap after fewer than 2000 newer opens', async () => {
+  stub.disk.clear()
+  const oldHook = await newProcess()
+  quiet(oldHook)
+  const opened = launchTap('legacy-open', { eventId: 'evt-open', pushId: 'p-open' })
+  quiet(() => stub.state.listeners[0](opened))
+  const legacy = JSON.parse(stub.disk.get('opened')) as string[]
+  stub.disk.delete('opened')
+  for (let i = 0; i < 1000; i++) legacy.push(JSON.stringify([`bad-${i}`, 1765000000000, '../bad', `p${i}`]))
+  stub.disk.set('handled', JSON.stringify(legacy))
+  const newHook = await newProcess()
+  quiet(newHook)
+  for (let i = 0; i < 1000; i++)
+    quiet(() => stub.state.listeners[0](launchTap(`new-${i}`, { eventId: `evt-${i}`, pushId: `new-p${i}` })))
+  const restarted = await newProcess()
+  stub.state.last = opened
+  quiet(restarted)
+  assert.deepEqual(stub.state.navigations, [])
+})
+
+// Codex day1 r11 F2, policy taken (disclosed, assertion inverted): a key in an older build's record
+// cannot be told from an opened tap, so it counts as handled and the delivery does not open again (at
+// most once wins). Codex's test expected it to open; this one asserts the stated policy instead.
+test('a key in an older build record counts as handled: the delivery does not open again', async () => {
+  stub.disk.clear()
+  const rawKey = JSON.stringify(['same-id', 1765000000000, 'evt-good', 'p-good'])
+  stub.disk.set('handled', JSON.stringify([rawKey]))
+  const hook = await newProcess()
+  quiet(hook)
+  quiet(() => stub.state.listeners[0](launchTap('same-id', { eventId: 'evt-good', pushId: 'p-good' })))
+  assert.deepEqual(stub.state.navigations, [])
+})
+
+test('the older build record is never written: new opened and bad taps go to their own records', async () => {
+  stub.disk.clear()
+  stub.disk.set('handled', JSON.stringify(['k-old']))
+  const hook = await newProcess()
+  quiet(hook)
+  quiet(() => stub.state.listeners[0](launchTap('n1', { eventId: 'evt-n1', pushId: 'p-n1' })))
+  quiet(() => stub.state.listeners[0](launchTap('n2', { eventId: '../bad', pushId: 'p-n2' })))
+  assert.equal(stub.disk.get('handled'), JSON.stringify(['k-old']))
+  assert.equal(JSON.parse(stub.disk.get('opened')).length, 1)
+  assert.ok(JSON.parse(stub.disk.get('errors')).length >= 1)
+})
