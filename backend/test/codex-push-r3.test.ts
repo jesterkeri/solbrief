@@ -86,3 +86,44 @@ it('two overlapping runs that both select the phone send once', async()=>{
   expect(sends).toHaveLength(0);
   raw.close();
 });
+
+// Codex push r4 F1: a backwards clock reading after the request. Codex's reproduction; changed (disclosed):
+// Codex expected the 12:35:00 run to send; the post-request reading (12:04:59) is earlier than the claim
+// (12:05:00), so when the request left is unknown and the phone waits as for a crashed run (until claim +
+// 45 min): the 12:35:00 run sends nothing, a run at 12:50:01 sends, and the gap assertion is unchanged.
+it('a backwards clock read after the request does not shorten real send spacing',async()=>{
+ const {db,raw}=makeD1();const env={DB:db} as Env;let real=base;let rollback=false;
+ await register(env,{token,profile},new Date(base));for(const [id,pct] of [['first',16],['second',8]] as const) raw.prepare('INSERT INTO events (id,type,observed_at,subject,evidence,deadline,requirements,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id,'price_move',new Date(base).toISOString(),JSON.stringify({token:'JUP'}),JSON.stringify({source:'coingecko',pctMove:pct}),null,null,new Date(base).toISOString());
+ const oldBatch=db.batch.bind(db);let delayed=false;(db as any).batch=async(stmts:any[])=>{const result=await oldBatch(stmts as any);if(!delayed&&stmts.some(s=>String(s.__b.sql).includes('INSERT OR IGNORE INTO pushes'))){delayed=true;real+=2000;}return result};
+ const sends:number[]=[];const fetcher=(async(_u:string,init:RequestInit)=>{sends.push(real);rollback=true;return new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}));}) as typeof fetch;
+ const clock=()=>new Date(rollback?base-1000:real);
+ expect(await sendPushes(env,clock,fetcher)).toBe(1);rollback=false;real=base+WINDOW_MS;
+ expect(await sendPushes(env,clock,fetcher)).toBe(0);
+ real=base+WINDOW_MS+MAX_RUN_MS+1_000;
+ expect(await sendPushes(env,clock,fetcher)).toBe(1);
+ expect(sends.length).toBe(2);expect(sends[1]!-sends[0]!).toBeGreaterThanOrEqual(WINDOW_MS);
+ raw.close();
+});
+
+it('a post-request reading earlier than the claim reading stores claim + 15 min, status still sent', async()=>{
+  const {raw,env}=await setup([['first',16]]);
+  // Clock: 12:05:00 at the start, 12:05:30 at the claim, 12:05:10 after the request.
+  const reads=[base, base+30_000, base+10_000];let i=0;
+  const clock=()=>new Date(reads[Math.min(i++,reads.length-1)]!);
+  const ok=(async (_u:string,init:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}))) as typeof fetch;
+  expect(await sendPushes(env,clock,ok)).toBe(1);
+  expect(raw.prepare('SELECT sent_at, status FROM pushes').get()).toEqual({sent_at:new Date(base+30_000+MAX_RUN_MS).toISOString(),status:'sent'});
+  raw.close();
+});
+
+it('a run that crashes after its request (the status update fails) leaves the phone blocked until claim + 45 min', async()=>{
+  const {db,raw,env}=await setup([['first',16],['second',8]]);
+  const oldBatch=db.batch.bind(db);
+  (db as any).batch=async (stmts:any[])=>{if(stmts.some(s=>String(s.__b.sql).startsWith('UPDATE pushes'))) throw new Error('D1 down');return oldBatch(stmts as any);};
+  const ok=(async (_u:string,init:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}))) as typeof fetch;
+  await expect(sendPushes(env,new Date(base),ok)).rejects.toThrow();
+  (db as any).batch=oldBatch;
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+MAX_RUN_MS-1_000),ok)).toBe(0);
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+MAX_RUN_MS+1_000),ok)).toBe(1);
+  raw.close();
+});

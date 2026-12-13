@@ -261,11 +261,18 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   if (toSend.length === 0) return 0;
 
   let accepted = 0, answered = 0;
+  // The latest clock reading this run has taken. The guarantee assumes the clock never goes back; a
+  // reading earlier than this one shows it did, so when the request left is unknown (Codex push r4 F1).
+  let latest = claimAt;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
     const out = await sendBatch(batch, fetchImpl);
-    // Read after the request returned: never earlier than the real send (Codex push r3 F1).
-    const doneAt = new Date(Math.max(claimAt, clock().getTime())).toISOString();
+    // Read after the request returned: never earlier than the real send (Codex push r3 F1). After a
+    // backwards reading, the request left at most MAX_RUN_MS after the claim (the run ends by then), so
+    // that is stored instead: the phone waits as for a run that crashed in flight (Codex push r4 F1).
+    const read = clock().getTime();
+    const doneAt = new Date(read < latest ? claimAt + MAX_RUN_MS : read).toISOString();
+    latest = Math.max(latest, read);
     if (out?.some((o) => o.ok || o.usable)) answered++;
     const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4, sent_at = ?5 WHERE token = ?1 AND event_id = ?2");
     const stmts = batch.map((p, j) => {
