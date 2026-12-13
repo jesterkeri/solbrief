@@ -141,12 +141,16 @@ test('nothing is handled before the root navigator is ready', () => {
   assert.deepEqual(stub.state.navigations, ['evt-wait'])
 })
 
-test('a handled launch response is cleared', () => {
+// Changed after adversary r35 (was: "a handled launch response is cleared"): the app no longer clears
+// expo's last response, since that slot can hold a newer tap; a handled one seen there again does nothing.
+test('a handled launch response left in place does not open again when the effect runs again', () => {
   freshProcess()
   stub.state.last = tap('msg-clear', 1765400000002, 'evt-clear')
   useNotificationDeepLink()
   assert.deepEqual(stub.state.navigations, ['evt-clear'])
-  assert.equal(stub.state.last, null)
+  assert.notEqual(stub.state.last, null)
+  useNotificationDeepLink()
+  assert.deepEqual(stub.state.navigations, ['evt-clear'])
 })
 
 test('a long key is stored compactly on disk and still remembered by a new process', async () => {

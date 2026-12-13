@@ -132,7 +132,10 @@ test('a launch tap held back by an unreadable record opens when the user presses
   stub.state.failReads = false
   pressTryAgain()
   assert.deepEqual(stub.state.navigations, ['evt-h'])
-  assert.equal(stub.state.last, null, 'the launch response is cleared once opened')
+  // Changed after adversary r35 (was: the launch response is cleared once opened): it stays, and the
+  // effect running again does not reopen it.
+  hook()
+  assert.deepEqual(stub.state.navigations, ['evt-h'])
   pressTryAgain() // an old alert pressed again does not open it twice
   assert.deepEqual(stub.state.navigations, ['evt-h'])
 })

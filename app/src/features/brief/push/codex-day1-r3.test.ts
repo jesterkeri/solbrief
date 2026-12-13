@@ -101,7 +101,8 @@ test('a fresh launch tap held back by an unreadable record opens once the record
   stub.state.failReads = false
   hook() // the effect runs again
   assert.deepEqual(stub.state.navigations, ['evt-b'])
-  assert.equal(stub.state.last, null)
+  hook() // changed after adversary r35 (was: the response is cleared): left in place, it does not reopen
+  assert.deepEqual(stub.state.navigations, ['evt-b'])
 })
 
 test('a tap found on disk is still known in that process after the record becomes unreadable', async () => {

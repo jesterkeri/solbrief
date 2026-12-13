@@ -97,12 +97,9 @@ type Seen = { eventId: string; key: string; shown: TapShown }
 type Opener = (seen: Seen, retry: boolean) => void
 const live: Opener[] = []
 
-// Cleanup only: the tap was handled. A failure here is logged, not shown.
-function clearLast() {
-  Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
-    console.warn('Could not clear the last notification response', error),
-  )
-}
+// The app never clears expo-notifications' last response: that slot holds the newest tap, not
+// necessarily the one just handled, so clearing it could erase a newer tap still waiting to open
+// (adversary r35). A handled tap seen there again is recognised by its key and does nothing.
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
@@ -184,7 +181,6 @@ export function useNotificationDeepLink() {
       pending.delete(compactKey(key))
       remember(key)
       record('opened event card')
-      clearLast()
     }
 
     // A delivery from expo-notifications: read once, then shown as "Event not found" or opened.
@@ -206,7 +202,6 @@ export function useNotificationDeepLink() {
           source: 'unknown',
         })
         notFound()
-        clearLast()
         return
       }
       const { eventId, key, source } = tap
@@ -249,15 +244,21 @@ export function useNotificationDeepLink() {
         !tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id',
       )
       notFound()
-      clearLast()
     }
+    // This instance joins `live` only once its listener is registered, so a setup that throws leaves
+    // nothing behind for Try again to call (adversary r35).
+    const sub = Notifications.addNotificationResponseReceivedListener(handle)
     live.push(open)
-    const last = Notifications.getLastNotificationResponse()
+    let last: Notifications.NotificationResponse | null | undefined
+    try {
+      last = Notifications.getLastNotificationResponse()
+    } catch (error) {
+      console.warn('Could not read the notification that launched the app', error)
+    }
     // null or undefined means no tap launched the app; any other value is handled (and shown as malformed).
     if (last != null) {
       handle(last)
     }
-    const sub = Notifications.addNotificationResponseReceivedListener(handle)
     return () => {
       const at = live.indexOf(open)
       if (at >= 0) {
