@@ -245,13 +245,16 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // miss an event the ranker would pick, so this run sends nothing (adversary ps16c). The phones wait
   // their next turn in the queue.
   if (claimAt > now.getTime() + MAX_RUN_MS) return 0;
-  const planned: (Sent & { stored: string; row: Record<string, unknown> })[] = [];
+  type Planned = Sent & { stored: string; row: Record<string, unknown>; user: Parameters<typeof rank>[0]; cands: Event[] };
+  const planned: Planned[] = [];
   for (const { token, profile, stored } of phones) {
     let r;
+    // Only events that could push for this phone are ranked: the ranker scores each event on its own,
+    // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
+    const user = { ...profile, pushedEventIds: pushed.get(token) ?? [] };
+    const cands = events.filter((e) => couldPush(profile, e));
     try {
-      // Only events that could push for this phone are ranked: the ranker scores each event on its own,
-      // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
-      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), rankAt, { reasonsFor: "push" });
+      r = rank(user, cands, rankAt, { reasonsFor: "push" });
     } catch (e) {
       console.error("[push] rank failed:", (e as Error)?.name); // this phone only
       continue;
@@ -259,7 +262,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     if (!r.push) continue;
     const reason = r.reasons[r.push.id]?.[0] ?? "";
     planned.push({ token, eventId: r.push.id, pushId: crypto.randomUUID(), title: title(r.push), body: cutText(reason, 180) || title(r.push),
-      stored, row: rows.get(r.push.id)! });
+      stored, row: rows.get(r.push.id)!, user, cands });
   }
   if (planned.length === 0) return 0;
 
@@ -294,14 +297,43 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at,
     new Date(claimRead - WINDOW_MS).toISOString(), new Date(claimRead - WINDOW_MS - MAX_RUN_MS).toISOString(), p.stored,
     ...["type", "observed_at", "subject", "evidence", "deadline", "requirements", "created_at"].map((k) => col(p.row, k)))));
-  const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
-  if (toSend.length === 0) return 0;
+  const won = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
+  if (won.length === 0) return 0;
 
-  let accepted = 0, answered = 0;
   // The latest clock reading this run has taken. The guarantee assumes the clock never goes back; any
   // reading in the run earlier than one before it shows it did, so when the request left is unknown
   // (Codex push r4 F1, adversary ps11).
   let latest = claimAt;
+  // The claim statement may run in D1 later than the reading the phones were ranked at (Codex push r8 F1).
+  // The clock is read again once it has returned, so the claim ran between the two readings, and each
+  // claimed phone is ranked again at the later one over the same loaded events (its profile and chosen
+  // event are as stored when the claim ran, which the claim checked). Only a phone whose push is still the
+  // same event is sent, with the reasons of that later ranking. Age limits and deadlines only tighten
+  // with time and a market or SDK event's score only falls, so an event pushable at both readings was
+  // pushable when the claim ran. A reading past start + MAX_RUN_MS sends nothing (as above).
+  const check = clock().getTime();
+  wentBack ||= check < latest;
+  latest = Math.max(latest, check);
+  const checkAt = new Date(latest);
+  const toSend: Planned[] = [];
+  const released: Planned[] = [];
+  for (const p of won) {
+    let r;
+    try { r = latest > now.getTime() + MAX_RUN_MS ? undefined : rank(p.user, p.cands, checkAt, { reasonsFor: "push" }); } catch { r = undefined; }
+    if (r?.push?.id !== p.eventId) { released.push(p); continue; }
+    const reason = r.reasons[p.eventId]?.[0] ?? "";
+    toSend.push({ ...p, title: title(r.push), body: cutText(reason, 180) || title(r.push) });
+  }
+  // A claim not sent is taken back: nothing reached the phone, so it neither blocks the window nor marks
+  // the event as pushed. If this fails the claims stay, blocking as for a run that crashed after claiming.
+  if (released.length) {
+    const unclaim = env.DB.prepare("DELETE FROM pushes WHERE token = ?1 AND event_id = ?2 AND push_id = ?3 AND status = 'claimed'");
+    try { await env.DB.batch(released.map((p) => unclaim.bind(p.token, p.eventId, p.pushId))); }
+    catch (e) { console.error("[push] releasing unsent claims failed:", (e as Error)?.name); }
+  }
+  if (toSend.length === 0) return 0;
+
+  let accepted = 0, answered = 0;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
     const out = await sendBatch(batch, fetchImpl);

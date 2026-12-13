@@ -51,10 +51,12 @@ it('a run whose clock starts inside the window of a finished push skips the phon
   expect(raw.prepare('SELECT sent_at FROM pushes').get()).toEqual({sent_at:t.toISOString()});
   // A clock that reads 12:34:59 at the start and the claim: inside the window, nothing is sent.
   expect(await sendPushes(env,()=>new Date(t.getTime()+30*60_000-1_000),ok)).toBe(0);
-  // A clock read at 12:35:00 at the start, 12:35:05 at the claim, 12:35:10 after Expo answered: the stored
-  // time is the last (Codex push r3 F1; was the claim's time before).
+  // A clock read at 12:35:00 at the start, 12:35:05 at the claim, 12:35:10 after the claim returned and
+  // 12:35:15 after Expo answered: the stored time is the last (Codex push r3 F1; was the claim's time before).
+  // Changed by the caller (disclosed): since Codex push r8 F1 the clock is also read after the claim returns,
+  // so the reading after Expo answered is the fourth (12:35:15), not the third.
   let reads=0;const clock=()=>new Date(t.getTime()+30*60_000+(reads++)*5_000);
   expect(await sendPushes(env,clock,ok)).toBe(1);
-  expect(raw.prepare("SELECT sent_at FROM pushes WHERE event_id='second'").get()).toEqual({sent_at:new Date(t.getTime()+30*60_000+10_000).toISOString()});
+  expect(raw.prepare("SELECT sent_at FROM pushes WHERE event_id='second'").get()).toEqual({sent_at:new Date(t.getTime()+30*60_000+15_000).toISOString()});
   raw.close();
 });
