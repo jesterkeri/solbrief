@@ -147,10 +147,13 @@ export function couldPush(p: Profile, e: Event): boolean {
 export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch): Promise<number> {
   const devices = await env.DB.prepare(
     // The window comes from `pushes`, which outlives DELETE /devices: removing and registering a phone
-    // again does not reset it (adversary ps1).
+    // again does not reset it (adversary ps1). A phone never checked waits from when it registered, so
+    // registering new phones never jumps the queue ahead of phones already waiting (adversary ps4).
+    // Phones already pushed in this window take no slot.
     `SELECT d.token, d.profile, (SELECT MAX(p.sent_at) FROM pushes p WHERE p.token = d.token) AS last_push_at
-     FROM devices d ORDER BY d.checked_at IS NOT NULL, d.checked_at, d.registered_at, d.token LIMIT ?1`,
-  ).bind(PHONES_PER_RUN).all();
+     FROM devices d WHERE NOT EXISTS (SELECT 1 FROM pushes p WHERE p.token = d.token AND p.sent_at > ?2)
+     ORDER BY COALESCE(d.checked_at, d.registered_at), d.checked_at IS NOT NULL, d.token LIMIT ?1`,
+  ).bind(PHONES_PER_RUN, new Date(now.getTime() - WINDOW_MS + 60_000).toISOString()).all();
   if (devices.results.length === 0) return 0;
   const tokens = JSON.stringify(devices.results.map((d) => d.token));
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();

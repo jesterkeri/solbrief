@@ -205,3 +205,14 @@ describe("push through SQL", () => {
     expect(pushes).toBeGreaterThan(40); // not vacuous
   });
 });
+
+describe("token spelling", () => {
+  it("ExpoPushToken[x] and ExponentPushToken[x] are one phone", async () => {
+    const { env, raw } = setup();
+    const a = parseRegistration({ token: "ExpoPushToken[abcdefghij1234]", profile })!;
+    expect(a.token).toBe(TOKEN);
+    await register(env, a, NOW);
+    await register(env, parseRegistration({ token: TOKEN, profile })!, NOW);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM devices").get()).toEqual({ n: 1 });
+  });
+});

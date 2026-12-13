@@ -33,8 +33,10 @@ const strings = (v: unknown, max: number, ok: (s: string) => boolean): string[] 
 
 const text = (s: string, max: number) => s.trim() === s && s.length >= 1 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
 
+// One spelling per device: Expo accepts both "ExpoPushToken[...]" and "ExponentPushToken[...]" for the
+// same phone, so both are stored as the latter and the same phone is never two rows (adversary ps4).
 export function parseToken(v: unknown): string | null {
-  return typeof v === "string" && TOKEN.test(v) ? v : null;
+  return typeof v === "string" && TOKEN.test(v) ? v.replace(/^ExpoPushToken\[/, "ExponentPushToken[") : null;
 }
 
 export function parseProfile(v: unknown): Profile | null {
