@@ -27,8 +27,12 @@ describe("adversary rk2", () => {
   });
 
   it("two events for the same token do not produce a runner-up that reads as the event itself", () => {
-    const r = rank(farmer, [bonk(30, { id: "n" }), bonk(10, { id: "o", observedAt: ago(8) })], now);
-    expect(r.runnerUp).not.toMatch(/The BONK move also qualified, but the BONK move/);
+    // Rewritten (disclosed; adversary rk60): the old assertion forbade wording the ranker no longer writes,
+    // and its two moves (30% and 10%) had different labels, so it could never fail. Two equal moves share
+    // a label; the runner-up must not name it on both sides.
+    const r = rank(farmer, [bonk(30, { id: "n" }), bonk(30, { id: "o", observedAt: ago(8) })], now);
+    expect(r.runnerUp).toBeDefined();
+    expect(r.runnerUp).not.toMatch(/^(.+) also qualified, but \1 /);
   });
 
   it("a listing published days ago that closes in hours still pushes (deadline proximity is the point)", () => {

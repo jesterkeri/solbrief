@@ -25,7 +25,16 @@ const MAX_LIST_PAGES = 3;
 // Details go to listings not yet stored, so every listing within these bounds is stored over later runs.
 // Stated limit: a hackathon past the first MAX_HACKATHONS valid ones is not seen.
 const MAX_HACKATHONS = 500;
-const SANE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// excludeIds[] is /live's only pagination, so an item whose id is not excluded comes back on every later
+// page, and a full page of them hides every listing behind it (adversary rk60c: 65-character ids). Any
+// string id is excluded whose URL-encoded form fits MAX_EXCLUDE_ID_BYTES; at most (MAX_LIST_PAGES - 1) *
+// LIVE_TAKE = 100 go into one URL, each costing its bytes plus "excludeIds%5B%5D=&" (18), so the
+// longest page URL stays under the 16 KB a Workers fetch accepts (adversary rk46). Stated limit: an
+// item whose id is longer, or not a string, is kept but not excluded; a full page of such items still
+// hides what is behind it. Real Superteam ids are 36-character UUIDs.
+const MAX_EXCLUDE_ID_BYTES = 128;
+const excludable = (id: unknown): id is string =>
+  typeof id === "string" && id.length > 0 && new URLSearchParams({ v: id }).toString().length - 2 <= MAX_EXCLUDE_ID_BYTES;
 // Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
 // two lookups, 3 batches and the collector_runs write. Detail fetches get the rest,
 // keeping a margin of 4, capped at 35.
@@ -157,12 +166,12 @@ export async function collectSuperteam(env: Env): Promise<number> {
       break;
     }
     // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows. Only an id
-    // of a sane shape goes into excludeIds[], so one hostile id cannot make the next page's URL
-    // unfetchable (adversary rk46); an item with another id is still kept, and a repeat of it is
-    // dropped by its slug.
+    // that is excludable (see MAX_EXCLUDE_ID_BYTES) goes into excludeIds[], so no id can make the next
+    // page's URL unfetchable (adversary rk46); an item with another id is still kept, and a repeat of it
+    // is dropped by its slug.
     const fresh = page.slice(0, LIVE_TAKE).filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
     raw.push(...fresh);
-    for (const x of fresh) if (typeof x?.id === "string" && SANE_ID.test(x.id)) seenIds.push(x.id);
+    for (const x of fresh) if (excludable(x?.id)) seenIds.push(x.id);
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
   let hackathons: unknown;
