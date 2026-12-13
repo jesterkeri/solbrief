@@ -329,14 +329,15 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
   return [-1, 0, 1].some((off) => {
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
+    // Any other year written anywhere: not trusted, ISO dates included (adversary rk21).
+    const years = q.match(/(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])/g) ?? [];
+    if (years.some((y) => y !== String(d.getUTCFullYear()))) return false;
     // A whole ISO date: not part of a longer digit run ("2026-12-2031", "12026-12-20"; adversary rk19).
     if (new RegExp(`(?<![0-9])${d.toISOString().slice(0, 10)}(?![0-9])`).test(q)) return true;
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
     const dd = `0?${day}(?:st|nd|rd|th)?`;
     // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
     const yr = `(?:(?:\\s*,\\s*|\\s+)((?:19|20)[0-9]{2})(?![0-9]))?`;
-    const years = q.match(/(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])/g) ?? [];
-    if (years.some((y) => y !== String(d.getUTCFullYear()))) return false;
     const pre = `(?:(?<![0-9])((?:19|20)[0-9]{2}),?\\s+)?`;
     const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
     // Day first: not the tail of a figure ("1,020 December" is not December 20).
