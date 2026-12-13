@@ -17,6 +17,8 @@ describe("adversary rk6", () => {
     const r = rank({ ...base, skills: ["video"] }, [e], now);
     const reason = r.reasons[e.id]!.join(" ");
     expect((reason as unknown as { isWellFormed(): boolean }).isWellFormed()).toBe(true);
+    // Tightened after rk19: the emoji itself survives the cut (whole() alone would also make it well formed).
+    expect(reason).toContain("a".repeat(118) + "\u{1F680}\u2026");
   });
 
   it("an absurd SDK major (1e23) is dropped, so no exponent text is printed", async () => {

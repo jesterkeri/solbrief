@@ -65,3 +65,12 @@ describe("collector text follow-ups (rk18)", () => {
     expect(q.requirements?.eligibility).toBe("The application asks: Q2");
   });
 });
+
+describe("collector text follow-ups (rk19)", () => {
+  it("a year after a tag boundary still belongs to the date", async () => {
+    vi.stubGlobal("fetch", async (u: string) =>
+      u.endsWith("/robots.txt") ? new Response("", { status: 404 })
+        : u === URL_ ? new Response(`<html><head><title>Solana Hackathon</title></head><body><p>Solana hackathon. Submissions close <span>December 20</span>, 2025.</p></body></html>`) : new Response("nf", { status: 404 }));
+    expect(await verify(claim("Submissions close December 20"), now, new Map())).toBeUndefined();
+  });
+});

@@ -26,6 +26,8 @@ describe("adversary rk13", () => {
         : new Response("nf", { status: 404 }));
     const base = { title: "x", url: URL_, kind: "hackathon" as const, deadline: "2026-12-20T23:59:00Z", deadlineQuote: quote };
     const e = await verify({ ...base, prize: "$50,000   usdc" }, new Date("2026-12-11T00:00:00Z"), new Map());
-    expect(e?.evidence.prizeText === undefined || e.evidence.prizeText === "$50,000 USDC").toBe(true);
+    // Tightened after rk19 (passed vacuously): the page writes "USDC", the model "usdc", so it is dropped.
+    expect(e).toBeDefined();
+    expect(e!.evidence.prizeText).toBeUndefined();
   });
 });

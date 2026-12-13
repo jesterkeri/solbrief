@@ -326,10 +326,12 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
   return [-1, 0, 1].some((off) => {
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
-    if (q.includes(d.toISOString().slice(0, 10))) return true;
+    // A whole ISO date: not part of a longer digit run ("2026-12-2031", "12026-12-20"; adversary rk19).
+    if (new RegExp(`(?<![0-9])${d.toISOString().slice(0, 10)}(?![0-9])`).test(q)) return true;
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
     const dd = `0?${day}(?:st|nd|rd|th)?`;
-    const yr = `(?:,?\\s+((?:19|20)[0-9]{2})(?![0-9]))?`;
+    // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
+    const yr = `(?:(?:\\s*,\\s*|\\s+)((?:19|20)[0-9]{2})(?![0-9]))?`;
     const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
     for (const re of [new RegExp(`(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`(?<![0-9])${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
       for (const m of q.matchAll(re)) if (m[1] ? m[1] === String(d.getUTCFullYear()) : next) return true;
@@ -395,7 +397,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // and checked against the deadline, so "December 20" on a page saying "December 20, 2025" cannot
   // support a 2026 deadline (adversary rk15).
   let end = at + needle.length;
-  const year = /^,? ?(?:19|20)[0-9]{2}(?![0-9])/.exec(text.slice(end, end + 8));
+  const year = /^(?: ?, ?| )(?:19|20)[0-9]{2}(?![0-9])/.exec(text.slice(end, end + 9));
   if (year) end += year[0].length;
   const pageQuote = shown.slice(at, end);
   if (!quoteNamesDate(pageQuote, deadline, now)) return undefined;

@@ -36,7 +36,7 @@ describe("adversary rk14", () => {
 
   it("K3: the title is the first <title>, even when it is short", () => {
     const html = `<html><head><title>Hi</title><title>Another Page Name</title></head><body>solana</body></html>`;
-    expect(scanPage(html).title).not.toBe("Another Page Name");
+    expect(scanPage(html).title).toBeUndefined(); // tightened after rk19: the short first title means no title
   });
 
   it("K4: a listing whose own requirements say 'Not specified' is quoted as stored", async () => {
