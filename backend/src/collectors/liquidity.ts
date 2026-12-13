@@ -13,11 +13,29 @@ import { isoOrUndefined, isSolanaSignature, numberOrUndefined } from "../values"
 // Response fields used: attributes.tx_hash, block_timestamp, kind, volume_in_usd.
 
 // JSON with object keys sorted at every level: the same value gives the same text whatever its key order.
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+// Nesting deeper than MAX_DEPTH gives undefined (the row cannot be identified), never a stack overflow that
+// would lose the whole response (adversary rk44c).
+const MAX_DEPTH = 32;
+function canonical(v: unknown, depth = 0): string | undefined {
+  if (depth > MAX_DEPTH) return undefined;
+  if (Array.isArray(v)) {
+    const parts: string[] = [];
+    for (const x of v) {
+      const c = canonical(x, depth + 1);
+      if (c === undefined) return undefined;
+      parts.push(c);
+    }
+    return `[${parts.join(",")}]`;
+  }
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
+    const parts: string[] = [];
+    for (const k of Object.keys(o).sort()) {
+      const c = canonical(o[k], depth + 1);
+      if (c === undefined) return undefined;
+      parts.push(`${JSON.stringify(k)}:${c}`);
+    }
+    return `{${parts.join(",")}}`;
   }
   return JSON.stringify(v) ?? "null";
 }
@@ -46,7 +64,12 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
     }
     // A row without a string id is identified by its attributes in a fixed key order, so a copy whose
     // properties come in another order is the same row (Codex ranker r7 F3).
+    // One nested too deeply to identify makes only its own transaction unknown (adversary rk44c).
     const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : canonical(a);
+    if (rowId === undefined) {
+      unknown.add(a.tx_hash);
+      continue;
+    }
     const tx = byTx.get(a.tx_hash);
     if (!tx) {
       byTx.set(a.tx_hash, { observedAt, rows: new Map([[rowId, usd]]), times: new Map([[rowId, observedAt]]) });
