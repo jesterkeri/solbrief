@@ -5,8 +5,8 @@ import { createMMKV } from 'react-native-mmkv'
 // launch intent's extras in onCreate and reports that tap again. This record is what stops it. A
 // tap the app never handled (navigation failed, or the process died first) is not in it, so the
 // replay opens it then, as it should. Bounded to the newest MAX_KEYS taps, the tap itself included:
-// an old launch tap can act again once MAX_KEYS or more newer distinct taps were saved after it
-// (years of a few pushes a day).
+// an old launch tap can act again once MAX_KEYS or more newer distinct opened taps were saved after
+// it (years of a few pushes a day). Taps that only showed "Event not found" have their own record.
 // Read from storage on every call, never cached in memory, so a new process sees what an old one
 // saved.
 // Opened on first use, inside the read and write guards: storage that cannot even be created counts
@@ -25,7 +25,12 @@ const unsaved = new Set<string>()
 // never fill the set that opening taps rely on (Codex day1 r8 F2), and bounded by dropping the oldest:
 // forgetting one costs at most that error shown again, never an event opened twice.
 const unsavedErrors = new Set<string>()
+// Taps that only showed "Event not found" are saved in their own record (ERROR_KEY, newest MAX_KEYS),
+// never in the record of opened taps: however many bad taps arrive, they never push an opened tap out
+// of its record (adversary r45). Forgetting an old bad tap costs at most its error shown again.
+const inMemoryErrors = new Set<string>()
 const KEY = 'handled'
+const ERROR_KEY = 'errors'
 const MAX_KEYS = 2000
 const MAX_KEY_LENGTH = 300
 
@@ -59,10 +64,10 @@ function cyrb53(text: string): number {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0)
 }
 
-function load(): string[] | null {
+function load(record: string = KEY): string[] | null {
   let raw: string | undefined
   try {
-    raw = store().getString(KEY)
+    raw = store().getString(record)
   } catch {
     return null
   }
@@ -74,11 +79,11 @@ function load(): string[] | null {
   }
 }
 
-function rememberInMemory(saved: string): void {
-  inMemory.delete(saved)
-  inMemory.add(saved)
-  if (inMemory.size > MAX_KEYS) {
-    inMemory.delete(inMemory.values().next().value as string)
+function rememberInMemory(saved: string, set: Set<string> = inMemory): void {
+  set.delete(saved)
+  set.add(saved)
+  if (set.size > MAX_KEYS) {
+    set.delete(set.values().next().value as string)
   }
 }
 
@@ -87,16 +92,21 @@ function rememberInMemory(saved: string): void {
 // read, but MAX_KEYS of this process's taps could not be saved, so new ones cannot be tracked).
 export function wasHandled(key: string): boolean | 'unreadable' | 'full' {
   const saved = diskKey(key)
-  if (inMemory.has(saved) || unsaved.has(saved) || unsavedErrors.has(saved)) {
+  if (inMemory.has(saved) || inMemoryErrors.has(saved) || unsaved.has(saved) || unsavedErrors.has(saved)) {
     return true
   }
   const stored = load()
-  if (stored === null) {
-    return 'unreadable'
-  }
-  if (stored.includes(saved)) {
+  if (stored?.includes(saved)) {
     rememberInMemory(saved)
     return true
+  }
+  // The record of bad taps: one that cannot be read only means an error may show again.
+  if (load(ERROR_KEY)?.includes(saved)) {
+    rememberInMemory(saved, inMemoryErrors)
+    return true
+  }
+  if (stored === null) {
+    return 'unreadable'
   }
   return unsaved.size >= MAX_KEYS ? 'full' : false
 }
@@ -116,7 +126,8 @@ export function markHandled(key: string, errorOnly = false): void {
       unsaved.add(saved)
     }
   }
-  const stored = load()
+  const record = errorOnly ? ERROR_KEY : KEY
+  const stored = load(record)
   if (stored === null) {
     notSaved()
     return
@@ -124,12 +135,12 @@ export function markHandled(key: string, errorOnly = false): void {
   const keys = stored.filter((k) => k !== saved)
   keys.push(saved)
   try {
-    store().set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
+    store().set(record, JSON.stringify(keys.slice(-MAX_KEYS)))
   } catch (error) {
     notSaved()
     throw error
   }
   unsaved.delete(saved)
   unsavedErrors.delete(saved)
-  rememberInMemory(saved)
+  rememberInMemory(saved, errorOnly ? inMemoryErrors : inMemory)
 }
