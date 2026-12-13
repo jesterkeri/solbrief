@@ -196,21 +196,23 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     // again does not reset it (adversary ps1). A phone never checked waits from when it registered, so
     // registering new phones never jumps the queue ahead of phones already waiting (adversary ps4).
     // Phones already pushed in this window, or with a push still in flight, take no slot.
-    `SELECT d.token, d.profile, d.checked_at FROM devices d WHERE NOT ${blockedBy("d.token", "?2", "?3")}
+    `SELECT d.token, d.profile FROM devices d WHERE NOT ${blockedBy("d.token", "?2", "?3")}
      ORDER BY COALESCE(d.checked_at, d.registered_at), d.checked_at IS NOT NULL, d.token LIMIT ?1`,
   ).bind(PHONES_PER_RUN, windowStart, inflightStart).all();
   if (devices.results.length === 0) return 0;
   const tokens = JSON.stringify(devices.results.map((d) => d.token));
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
   // Phones that may get a push this window, with their profiles.
-  // `stored` is the profile text as read and `prev` the phone's checked_at before this run, both for the claim.
-  const phones: { token: string; profile: Profile; stored: string; prev: unknown }[] = [];
+  // `stored` is the profile text as read, for the claim.
+  const phones: { token: string; profile: Profile; stored: string }[] = [];
   for (const d of devices.results) {
-    const token = parseToken(d.token);
-    if (!token) continue;
+    // Validated, but used exactly as stored: the claim, the history and Expo all see the row's own token,
+    // whatever spelling an earlier build stored it under (adversary ps14).
+    if (!parseToken(d.token)) continue;
+    const token = d.token as string;
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
-    if (profile) phones.push({ token, profile, stored: d.profile as string, prev: d.checked_at });
+    if (profile) phones.push({ token, profile, stored: d.profile as string });
   }
   if (phones.length === 0) return 0;
   const rows = new Map<string, Record<string, unknown>>();
@@ -227,8 +229,8 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     if (list) list.push(id); else pushed.set(t, [id]);
   }
 
-  const planned: (Sent & { stored: string; prev: unknown; row: Record<string, unknown> })[] = [];
-  for (const { token, profile, stored, prev } of phones) {
+  const planned: (Sent & { stored: string; row: Record<string, unknown> })[] = [];
+  for (const { token, profile, stored } of phones) {
     let r;
     try {
       // Only events that could push for this phone are ranked: the ranker scores each event on its own,
@@ -241,7 +243,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     if (!r.push) continue;
     const reason = r.reasons[r.push.id]?.[0] ?? "";
     planned.push({ token, eventId: r.push.id, pushId: crypto.randomUUID(), title: title(r.push), body: cutText(reason, 180) || title(r.push),
-      stored, prev, row: rows.get(r.push.id)! });
+      stored, row: rows.get(r.push.id)! });
   }
   if (planned.length === 0) return 0;
 
@@ -250,9 +252,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // meanwhile or an overlapping run never leads to a send (adversary ps1).
   // The claim is the consistency point for the push's own inputs (Codex push r6): it succeeds only if the
   // phone's stored profile is still the exact text ranked, and the chosen event's stored row still holds
-  // exactly the values ranked, with its deadline (if any) still after the claim time. A profile or event
-  // changed meanwhile sends nothing, and the phone keeps its place in the queue, so the next run ranks it
-  // again on the changed data. Limit: other events are taken as loaded; one that arrives or changes after
+  // exactly the values ranked, with an opportunity's deadline (if any) still after the claim time (the
+  // ranker reads deadlines only on opportunities). A profile or event changed meanwhile sends nothing; the
+  // phone is ranked again on the changed data at its next turn in the queue (a failed claim never moves it
+  // forward, so no phone whose claims keep failing can hold the front of the queue, adversary ps14). Limit: other events are taken as loaded; one that arrives or changes after
   // the load (which could have ranked above the chosen one) is ranked at the phone's next run, and the
   // push sent is still one the ranker picks for the stored profile and event. A change after the claim
   // does not stop the send (like DELETE after the claim).
@@ -271,7 +274,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
      WHERE EXISTS (SELECT 1 FROM devices WHERE token = ?1 AND profile = ?7)
        AND EXISTS (SELECT 1 FROM events WHERE id = ?2 AND type IS ?8 AND observed_at IS ?9 AND subject IS ?10
                      AND evidence IS ?11 AND deadline IS ?12 AND requirements IS ?13 AND created_at IS ?14
-                     AND (deadline IS NULL OR deadline > ?4))
+                     AND (type <> 'opportunity' OR deadline IS NULL OR deadline > ?4))
        AND NOT ${blockedBy("?1", "?5", "?6")}`,
   );
   const col = (r: Record<string, unknown>, k: string) => (r[k] === undefined ? null : r[k]);
@@ -279,13 +282,6 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     new Date(claimRead - WINDOW_MS).toISOString(), new Date(claimRead - WINDOW_MS - MAX_RUN_MS).toISOString(), p.stored,
     ...["type", "observed_at", "subject", "evidence", "deadline", "requirements", "created_at"].map((k) => col(p.row, k)))));
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
-  // A phone whose claim failed gets back the place in the queue it had before this run (only if no other
-  // run has checked it since), so it is ranked again soon on whatever changed.
-  const unclaimed = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) === 0);
-  if (unclaimed.length) {
-    const back = env.DB.prepare("UPDATE devices SET checked_at = ?2 WHERE token = ?1 AND checked_at = ?3");
-    await env.DB.batch(unclaimed.map((p) => back.bind(p.token, p.prev ?? null, now.toISOString())));
-  }
   if (toSend.length === 0) return 0;
 
   let accepted = 0, answered = 0;

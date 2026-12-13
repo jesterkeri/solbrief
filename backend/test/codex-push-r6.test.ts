@@ -37,7 +37,9 @@ const setup = async (profile: object, event: Event) => {
   return { db, raw, env, token, sends, fetcher, beforeClaim };
 };
 const base = { followedTokens: ['JUP'], followedPools: [], holdings: {}, skills: [], declaredPackages: {} };
-it('a phone whose claim failed on a changed profile keeps its place and the next run pushes for the new profile', async () => {
+// Changed (disclosed, adversary ps14): a failed claim no longer restores checked_at, so the assertion that
+// it was restored is removed; the next run still pushes for the new profile.
+it('a phone whose claim failed on a changed profile is ranked again on the new profile at its next turn', async () => {
   const now = new Date('2026-12-13T12:05:00Z');
   const jup: Event = { id: 'jup', type: 'price_move', observedAt: now.toISOString(), subject: { token: 'JUP' }, evidence: { source: 'coingecko', pctMove: 20 } };
   const t = await setup(base, jup);
@@ -45,7 +47,6 @@ it('a phone whose claim failed on a changed profile keeps its place and the next
     .run('sol', 'price_move', now.toISOString(), JSON.stringify({ token: 'SOL' }), JSON.stringify({ source: 'coingecko', pctMove: 20 }), null, null, now.toISOString());
   t.beforeClaim(() => register(t.env, { token: t.token, profile: { ...base, followedTokens: ['SOL'] } } as never, now).then(() => undefined));
   expect(await sendPushes(t.env, now, t.fetcher)).toBe(0);
-  expect(t.raw.prepare('SELECT checked_at FROM devices').get()).toEqual({ checked_at: null });
   expect(await sendPushes(t.env, new Date(now.getTime() + 60_000), t.fetcher)).toBe(1);
   expect(t.sends.map((m) => m.data.eventId)).toEqual(['sol']);
 });
