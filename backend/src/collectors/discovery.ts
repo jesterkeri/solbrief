@@ -454,6 +454,8 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
       // (adversary rk25). "3 500 USDC" meaning three prizes of 500 is also refused; a dropped prize is safe.
       if (shown[i - 1] === " " && /[0-9]/.test(shown[i - 2] ?? "") && /^[0-9]{3}(?![0-9])/.test(m[0])) continue;
       if ((shown[j] === "," || shown[j] === ".") && /[0-9]/.test(shown[j + 1] ?? "")) continue;
+      // Nor the head of a larger one: "$500" in "$500 000", "$5" in "$5 million" or "$5k" (adversary rk26).
+      if (/[0-9]$/.test(m[0]) && /^(?: [0-9]{3}(?![0-9])| ?(?:k|m|bn|b|thousand|million|billion|mil|mn)(?![a-z]))/i.test(shown.slice(j, j + 12))) continue;
       prize = words.join(" ");
       break;
     }
