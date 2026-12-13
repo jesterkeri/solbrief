@@ -21,13 +21,19 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
   // counts once. Stated limit: a transaction whose rows straddle the 50-row page is summed from the rows
   // seen when its event is first stored.
   const byTx = new Map<string, { observedAt: string; rows: Map<string, number> }>();
+  // A transaction with any remove row whose time or amount cannot be read has no known total: it is
+  // not stored, rather than stored as the sum of its other rows (adversary rk37).
+  const unknown = new Set<string>();
   for (const row of data) {
     const a = (row as { attributes?: Record<string, unknown> })?.attributes;
     if (!a || a.kind !== "remove" || typeof a.tx_hash !== "string" || !SOLANA_SIGNATURE_RE.test(a.tx_hash)) continue;
     const observedAt = isoOrUndefined(a.block_timestamp);
     const usd = numberOrUndefined(a.volume_in_usd);
     // A withdrawal without a real timestamp or USD amount is not stored (never defaulted to now or 0).
-    if (!observedAt || usd === undefined || usd < 0) continue;
+    if (!observedAt || usd === undefined || usd < 0) {
+      unknown.add(a.tx_hash);
+      continue;
+    }
     const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : JSON.stringify(a);
     const tx = byTx.get(a.tx_hash);
     if (!tx) {
@@ -40,8 +46,11 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
   const out: Event[] = [];
   const byKey = ([x]: [string, unknown], [y]: [string, unknown]) => (x < y ? -1 : x > y ? 1 : 0);
   for (const [hash, tx] of [...byTx].sort(byKey)) {
-    // Summed in row-id order, so the stored amount is the same whatever order the rows came in.
+    if (unknown.has(hash)) continue;
+    // Summed in row-id order, so the stored amount is the same whatever order the rows came in. A sum
+    // past the number range is not a real amount and is not stored (adversary rk37).
     const usd = [...tx.rows].sort(byKey).reduce((n, [, v]) => n + v, 0);
+    if (!Number.isFinite(usd)) continue;
     out.push({
       id: await eventId("lw", token.pool, hash),
       type: "liquidity_withdrawal",
