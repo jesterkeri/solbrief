@@ -100,8 +100,8 @@ export function snapshot(response: unknown, seen: { identifier?: string; date?: 
     return value
   }
   // defineProperty, so a key named "__proto__" stays plain data instead of setting the prototype.
-  const put = (out: Record<string, unknown>, key: string, value: unknown) =>
-    Object.defineProperty(out, key, { configurable: true, enumerable: true, value, writable: true })
+  const put = (out: Record<string, unknown>, key: string, value: unknown, enumerable = true) =>
+    Object.defineProperty(out, key, { configurable: true, enumerable, value, writable: true })
   const copyOf = (from: unknown, keys: readonly string[], namesOnly = false): unknown => {
     if (!isObject(from)) {
       // A primitive is safe to read again. An array or function where an object belongs is a wrong-type
@@ -109,9 +109,10 @@ export function snapshot(response: unknown, seen: { identifier?: string; date?: 
       return (typeof from === 'object' && from !== null) || typeof from === 'function' ? NOT_AN_OBJECT : from
     }
     const out: Record<string, unknown> = {}
+    let names: string[] | undefined
     if (namesOnly) {
       // Key names are observed once per object too (adversary r37): a shared object lists the same keys.
-      let names = keyNames.get(from)
+      names = keyNames.get(from)
       if (!names) {
         names = Object.keys(from)
         keyNames.set(from, names)
@@ -123,7 +124,10 @@ export function snapshot(response: unknown, seen: { identifier?: string; date?: 
     for (const k of keys) {
       const v = get(from, k)
       if (v !== undefined) {
-        put(out, k, v)
+        // A used value whose name the source does not list as its own enumerable key (inherited or
+        // non-enumerable) is kept non-enumerable, so the diagnostic's key list stays the source's own
+        // (Codex day1 r8 F1). The app reads it by name either way.
+        put(out, k, v, names === undefined || names.includes(k))
       }
     }
     return out

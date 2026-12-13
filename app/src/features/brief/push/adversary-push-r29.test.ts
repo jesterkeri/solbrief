@@ -119,7 +119,10 @@ test('R29-2: when 2000 bad taps (none opened) could not be saved, the held-back 
   assert.deepEqual(stub.state.navigations, [])
   stub.state.alerts.length = 0
   quiet(() => stub.state.listeners[0](launchTap('good-1', { data: { eventId: 'evt-ok', pushId: 'pg' } })))
-  const [title, message] = stub.state.alerts.at(-1) as string[]
-  assert.equal(title, 'Could not open the event')
-  assert.doesNotMatch(message, /opened/, `alert says: ${message}`)
+  // Changed after Codex day1 r8 F2: unsaved bad taps are kept in their own bounded set, so they no
+  // longer fill the record that opening taps rely on, and the good tap is not held back at all.
+  // The held-back alert's wording ("could not save its record of recent notification taps") still
+  // makes no claim that anything was opened.
+  assert.deepEqual(stub.state.alerts, [])
+  assert.deepEqual(stub.state.navigations, ['evt-ok'])
 })

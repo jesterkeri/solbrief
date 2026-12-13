@@ -103,9 +103,9 @@ const live: Opener[] = []
 // (adversary r35). A handled tap seen there again is recognised by its key and does nothing.
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
-function remember(key: string) {
+function remember(key: string, errorOnly = false) {
   try {
-    markHandled(key)
+    markHandled(key, errorOnly)
   } catch (error) {
     console.warn('Could not record a handled notification tap', error)
   }
@@ -203,7 +203,7 @@ export function useNotificationDeepLink() {
           if (wasHandled(unreadableKey) === true) {
             return
           }
-          remember(unreadableKey)
+          remember(unreadableKey, true)
         }
         setLastTap({
           ...(read === undefined ? { action: null, contentKeys: null, remoteKeys: null } : safeDescribe(read)),
@@ -250,7 +250,7 @@ export function useNotificationDeepLink() {
         if (wasHandled(key) === true) {
           return
         }
-        remember(key)
+        remember(key, true)
       }
       setShownTap(
         shown,

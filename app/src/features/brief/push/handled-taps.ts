@@ -18,6 +18,10 @@ const inMemory = new Set<string>()
 // tell a repeat from a new tap, so wasHandled answers 'full' for every new tap (the caller then holds
 // it back rather than risk opening a delivery twice, and tells the user a restart clears it).
 const unsaved = new Set<string>()
+// Taps that only showed "Event not found" and could not be saved. Kept apart from `unsaved`, so they
+// never fill the set that opening taps rely on (Codex day1 r8 F2), and bounded by dropping the oldest:
+// forgetting one costs at most that error shown again, never an event opened twice.
+const unsavedErrors = new Set<string>()
 const KEY = 'handled'
 const MAX_KEYS = 2000
 const MAX_KEY_LENGTH = 300
@@ -80,7 +84,7 @@ function rememberInMemory(saved: string): void {
 // read, but MAX_KEYS of this process's taps could not be saved, so new ones cannot be tracked).
 export function wasHandled(key: string): boolean | 'unreadable' | 'full' {
   const saved = diskKey(key)
-  if (inMemory.has(saved) || unsaved.has(saved)) {
+  if (inMemory.has(saved) || unsaved.has(saved) || unsavedErrors.has(saved)) {
     return true
   }
   const stored = load()
@@ -94,11 +98,18 @@ export function wasHandled(key: string): boolean | 'unreadable' | 'full' {
   return unsaved.size >= MAX_KEYS ? 'full' : false
 }
 
-// Throws when the write fails (after remembering the tap in this process).
-export function markHandled(key: string): void {
+// Throws when the write fails (after remembering the tap in this process). `errorOnly`: the tap only
+// showed "Event not found"; if it cannot be saved it is kept in the bounded set of such taps.
+export function markHandled(key: string, errorOnly = false): void {
   const saved = diskKey(key)
   const notSaved = () => {
-    if (unsaved.size < MAX_KEYS) {
+    if (errorOnly) {
+      unsavedErrors.delete(saved)
+      unsavedErrors.add(saved)
+      if (unsavedErrors.size > MAX_KEYS) {
+        unsavedErrors.delete(unsavedErrors.values().next().value as string)
+      }
+    } else if (unsaved.size < MAX_KEYS) {
       unsaved.add(saved)
     }
   }
@@ -116,5 +127,6 @@ export function markHandled(key: string): void {
     throw error
   }
   unsaved.delete(saved)
+  unsavedErrors.delete(saved)
   rememberInMemory(saved)
 }
