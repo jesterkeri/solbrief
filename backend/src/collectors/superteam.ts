@@ -21,6 +21,7 @@ const MAX_LIST_PAGES = 3;
 // LIVE_TAKE items from each /live page (what was asked for) and MAX_HACKATHONS hackathons, so at most
 // 200 listings and 6 lookups per run. Stated limit: items past those bounds wait for a later run.
 const MAX_HACKATHONS = 50;
+const SANE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
 // two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
 // keeping a margin of 4, capped at 35.
@@ -132,23 +133,46 @@ export async function collectSuperteam(env: Env): Promise<number> {
   // Page with excludeIds[] until a page is short or adds nothing new (max 3 pages).
   const raw: unknown[] = [];
   const seenIds: string[] = [];
+  // A list call that fails after the first page costs only what it would have added: the listings
+  // already read are still processed and stored, then the run reports the failure (adversary rk46).
+  const listFailures: string[] = [];
   let pages = 0;
   for (; pages < MAX_LIST_PAGES; ) {
     const qs = new URLSearchParams({ take: String(LIVE_TAKE), deadline: new Date().toISOString() });
     for (const id of seenIds) qs.append("excludeIds[]", id);
-    const page = await boundedJson(`${LIVE}?${qs}`, OPTS);
+    let page: unknown;
+    try {
+      page = await boundedJson(`${LIVE}?${qs}`, OPTS);
+    } catch (e) {
+      if (pages === 0) throw e;
+      pages++;
+      listFailures.push(`page ${pages}: ${(e as Error).message}`);
+      break;
+    }
     pages++;
-    if (!Array.isArray(page)) throw new Error("unexpected superteam list");
-    // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows.
+    if (!Array.isArray(page)) {
+      if (pages === 1) throw new Error("unexpected superteam list");
+      listFailures.push(`page ${pages}: unexpected superteam list`);
+      break;
+    }
+    // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows. Only an id
+    // of a sane shape goes into excludeIds[], so one hostile id cannot make the next page's URL
+    // unfetchable (adversary rk46); an item with another id is still kept, and a repeat of it is
+    // dropped by its slug.
     const fresh = page.slice(0, LIVE_TAKE).filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
     raw.push(...fresh);
-    for (const x of fresh) if (typeof x?.id === "string") seenIds.push(x.id);
+    for (const x of fresh) if (typeof x?.id === "string" && SANE_ID.test(x.id)) seenIds.push(x.id);
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
   }
-  const hackathons = await boundedJson(HACKATHONS, OPTS);
+  let hackathons: unknown;
+  try {
+    hackathons = await boundedJson(HACKATHONS, OPTS);
+  } catch (e) {
+    listFailures.push(`hackathons: ${(e as Error).message}`);
+  }
   pages++;
-  if (!Array.isArray(hackathons)) throw new Error("unexpected superteam hackathon list");
-  raw.push(...hackathons.slice(0, MAX_HACKATHONS));
+  if (hackathons !== undefined && !Array.isArray(hackathons)) listFailures.push("hackathons: unexpected superteam hackathon list");
+  if (Array.isArray(hackathons)) raw.push(...hackathons.slice(0, MAX_HACKATHONS));
   const list = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
@@ -207,5 +231,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
   if (fresh.length > 0 && events.length === 0 && skips.every((k) => k.reason === "failed")) {
     throw new Error(`all ${fresh.length} superteam detail fetches failed`);
   }
-  return insertEvents(env, events);
+  const stored = await insertEvents(env, events);
+  if (listFailures.length) throw new Error(`superteam list partly failed (${stored} stored): ${listFailures.join("; ")}`);
+  return stored;
 }
