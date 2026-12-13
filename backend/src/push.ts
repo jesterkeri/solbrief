@@ -1,5 +1,6 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
+import { PartialRunError } from "./runner";
 import { CLOCK_SKEW_MS, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
@@ -28,7 +29,9 @@ type Sent = { token: string; eventId: string; pushId: string; title: string; bod
 const J = (col: string, path: string) => `(CASE WHEN json_valid(${col}) THEN json_extract(${col}, '${path}') END)`;
 const SKILLS = `COALESCE(CASE WHEN json_valid(requirements) THEN CASE WHEN json_type(requirements, '$.skills') = 'array' THEN json_extract(requirements, '$.skills') END END, '[]')`;
 
-async function loadEvents(env: Env, now: Date, profiles: Profile[]): Promise<Event[]> {
+// Loads candidates; `capped` gets each kind that had more than MAX_EVENTS (only the first MAX_EVENTS in
+// the query's order are kept, so the push may then differ from rank() over all events: the run reports it).
+async function loadEvents(env: Env, now: Date, profiles: Profile[], capped: string[]): Promise<Event[]> {
   const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
   const soon = new Date(now.getTime() + CLOCK_SKEW_MS + 60_000).toISOString();
   const low = (xs: string[]) => JSON.stringify([...new Set(xs.map((x) => x.trim().toLowerCase()))]);
@@ -42,21 +45,23 @@ async function loadEvents(env: Env, now: Date, profiles: Profile[]): Promise<Eve
          AND (lower(trim(${J("subject", "$.token")})) IN (SELECT value FROM json_each(?3)) OR ${J("subject", "$.token")} GLOB '*[^ -~]*'
               OR (type = 'liquidity_withdrawal' AND ${J("subject", "$.pool")} IN (SELECT value FROM json_each(?4))))
        ORDER BY observed_at DESC, id LIMIT ?5`,
-    ).bind(ago(MAX_PUSH_AGE_HOURS + 1), soon, tokens, pools, MAX_EVENTS),
+    ).bind(ago(MAX_PUSH_AGE_HOURS + 1), soon, tokens, pools, MAX_EVENTS + 1),
     env.DB.prepare(
       `SELECT * FROM events WHERE type = 'sdk_major' AND observed_at >= ?1 AND observed_at <= ?2
          AND ${J("subject", "$.pkg")} IN (SELECT value FROM json_each(?3))
        ORDER BY observed_at DESC, id LIMIT ?4`,
-    ).bind(ago(SDK_MAX_PUSH_AGE_HOURS + 1), soon, pkgs, MAX_EVENTS),
+    ).bind(ago(SDK_MAX_PUSH_AGE_HOURS + 1), soon, pkgs, MAX_EVENTS + 1),
     env.DB.prepare(
       `SELECT * FROM events WHERE type = 'opportunity' AND (deadline IS NULL OR deadline > ?1) AND observed_at <= ?2
          AND COALESCE(${J("evidence", "$.source")}, '') <> 'web'
          AND EXISTS (SELECT 1 FROM json_each(${SKILLS}) s WHERE lower(trim(s.value)) IN (SELECT value FROM json_each(?3)) OR s.value GLOB '*[^ -~]*')
        ORDER BY deadline IS NULL, deadline, observed_at DESC, id LIMIT ?4`,
-    ).bind(now.toISOString(), soon, skills, MAX_EVENTS),
+    ).bind(now.toISOString(), soon, skills, MAX_EVENTS + 1),
   ]);
+  const kinds = [["market", market!.results], ["sdk", sdk!.results], ["opportunity", opps!.results]] as const;
+  for (const [kind, rows] of kinds) if (rows.length > MAX_EVENTS) capped.push(kind);
   const out: Event[] = [];
-  for (const r of [...market!.results, ...sdk!.results, ...opps!.results] as Record<string, unknown>[]) {
+  for (const r of kinds.flatMap(([, rows]) => rows.slice(0, MAX_EVENTS)) as Record<string, unknown>[]) {
     try {
       const e = rowToEvent(r);
       if (wellFormed(e)) out.push(e); // a corrupt row is skipped, never fatal (adversary ps1)
@@ -97,7 +102,10 @@ export function title(e: Event): string {
 }
 
 // Sends one batch to Expo. Returns per-message outcomes in order, or null when the whole request failed.
-async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<({ ok: true; id: string } | { ok: false; error: string })[] | null> {
+// A ticket that is neither {status:"ok", id} nor {status:"error"} is not a usable reply: it is recorded
+// as failed "invalid ticket" and does not count as Expo answering (Codex push r1 F3).
+type Outcome = { ok: true; id: string } | { ok: false; error: string; usable: boolean };
+async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<Outcome[] | null> {
   const messages = batch.map((m) => ({
     to: m.token, title: m.title, body: m.body, priority: "high", channelId: BRIEF_CHANNEL_ID,
     data: { eventId: m.eventId, pushId: m.pushId },
@@ -111,11 +119,13 @@ async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<({ ok
     const parsed: unknown = JSON.parse(res.text);
     const data = isObj(parsed) ? parsed.data : undefined;
     if (!Array.isArray(data) || data.length !== batch.length) return null;
-    return data.map((t: unknown) => {
-      const r = (t ?? {}) as { status?: unknown; id?: unknown; details?: { error?: unknown } };
-      if (r.status === "ok" && typeof r.id === "string") return { ok: true as const, id: r.id.slice(0, 100) };
-      const code = typeof r.details?.error === "string" ? r.details.error : "error";
-      return { ok: false as const, error: /^[A-Za-z]{1,40}$/.test(code) ? code : "error" };
+    return data.map((t: unknown): Outcome => {
+      if (!isObj(t)) return { ok: false, error: "invalid ticket", usable: false };
+      if (t.status === "ok" && typeof t.id === "string" && t.id) return { ok: true, id: t.id.slice(0, 100) };
+      if (t.status !== "error") return { ok: false, error: "invalid ticket", usable: false };
+      const details = isObj(t.details) ? t.details : {};
+      const code = typeof details.error === "string" ? details.error : "error";
+      return { ok: false, error: /^[A-Za-z]{1,40}$/.test(code) ? code : "error", usable: true };
     });
   } catch (e) {
     // Any failure of this request, whatever it is, fails this batch only (adversary ps1: a JSON null reply).
@@ -151,8 +161,18 @@ export function couldPush(p: Profile, e: Event): boolean {
   return !!e.subject.pkg && Object.hasOwn(p.declaredPackages, e.subject.pkg);
 }
 
-// Returns the number of pushes Expo accepted.
+// Returns the number of pushes Expo accepted. One push per phone per rolling 30 minutes: a push sent at
+// t blocks that phone until t + 30 min exactly (Codex push r1 F1). When a kind had more candidates than
+// MAX_EVENTS the run still sends, then reports a partial run (ok=0) naming the kinds (Codex push r1 F2).
 export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch): Promise<number> {
+  const capped: string[] = [];
+  const n = await send(env, now, capped, fetchImpl);
+  if (capped.length) throw new PartialRunError(n, `candidates capped at ${MAX_EVENTS}: ${capped.join(", ")}`);
+  return n;
+}
+
+async function send(env: Env, now: Date, capped: string[], fetchImpl?: typeof fetch): Promise<number> {
+  const windowStart = new Date(now.getTime() - WINDOW_MS).toISOString();
   const devices = await env.DB.prepare(
     // The window comes from `pushes`, which outlives DELETE /devices: removing and registering a phone
     // again does not reset it (adversary ps1). A phone never checked waits from when it registered, so
@@ -161,7 +181,7 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     `SELECT d.token, d.profile, (SELECT MAX(p.sent_at) FROM pushes p WHERE p.token = d.token) AS last_push_at
      FROM devices d WHERE NOT EXISTS (SELECT 1 FROM pushes p WHERE p.token = d.token AND p.sent_at > ?2)
      ORDER BY COALESCE(d.checked_at, d.registered_at), d.checked_at IS NOT NULL, d.token LIMIT ?1`,
-  ).bind(PHONES_PER_RUN, new Date(now.getTime() - WINDOW_MS + 60_000).toISOString()).all();
+  ).bind(PHONES_PER_RUN, windowStart).all();
   if (devices.results.length === 0) return 0;
   const tokens = JSON.stringify(devices.results.map((d) => d.token));
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
@@ -171,13 +191,13 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     const token = parseToken(d.token);
     if (!token) continue;
     const last = typeof d.last_push_at === "string" ? Date.parse(d.last_push_at) : NaN;
-    if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS - 60_000) continue; // one push per window (re-checked at the claim)
+    if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS) continue; // one push per window (re-checked at the claim)
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
     if (profile) phones.push({ token, profile });
   }
   if (phones.length === 0) return 0;
-  const events = await loadEvents(env, now, phones.map((p) => p.profile));
+  const events = await loadEvents(env, now, phones.map((p) => p.profile), capped);
   if (events.length === 0) return 0;
   // Earlier pushes of these events to these phones.
   const history = await env.DB.prepare(
@@ -211,7 +231,6 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
   // statement, that the phone is still registered and has no push inside this window, so a phone removed
   // meanwhile or an overlapping run never leads to a send (adversary ps1).
   const at = now.toISOString();
-  const windowStart = new Date(now.getTime() - WINDOW_MS + 60_000).toISOString();
   const claim = env.DB.prepare(
     `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
      SELECT ?1, ?2, ?3, ?4, 'claimed'
@@ -226,7 +245,7 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
     const out = await sendBatch(batch, fetchImpl);
-    if (out) answered++;
+    if (out?.some((o) => o.ok || o.usable)) answered++;
     const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4 WHERE token = ?1 AND event_id = ?2");
     const stmts = batch.map((p, j) => {
       const o = out?.[j];
@@ -240,7 +259,7 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     await env.DB.batch(stmts);
   }
   // Expo gave no usable reply to any batch: the claims are already recorded as failed (never retried), and
-  // the run is an error run, not "nothing to send" (adversary ps5).
+  // the run is an error run, not "nothing to send" (adversary ps5; a reply with no valid ticket, Codex r1 F3).
   if (answered === 0) throw new UpstreamError("status");
   return accepted;
 }
