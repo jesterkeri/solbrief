@@ -59,7 +59,9 @@ describe("adversary rk10 quotes and fields", () => {
     // Collector keeps title.slice(0, 200) in UTF-16 units: 198 letters + the first flag half (2 units) ends exactly at 200.
     const title = "a".repeat(198) + "\u{1F1F3}\u{1F1EC} launch week";
     const opp = await toEvent({ slug: "flag-title", title, type: "bounty", publishedAt: ago(30), skills: [{ skills: "Video", subskills: [] }] });
-    expect(opp.evidence.title!.endsWith("\u{1F1F3}")).toBe(true); // what the collector really stores
+    // Changed after Codex ranker r5 (was: the collector stores a title ending in the lone first half):
+    // the collector now cuts between whole characters and marks the cut, so the ranker quotes it as is.
+    expect(opp.evidence.title).toBe("a".repeat(198) + "\u2026");
     const move: Event = { id: "pm", type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 12 } };
     const r = rank(base, [move, opp], now);
     expect(r.push?.id).toBe("pm");

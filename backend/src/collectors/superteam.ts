@@ -49,15 +49,31 @@ function skillsOf(skills: unknown): string[] {
 
 const SLUG_RE = /^[a-z0-9-]{1,200}$/;
 
+// Cuts text to at most `max` UTF-16 units (a storage bound) between characters as people see them, never
+// inside a flag or emoji, and ends a cut with an ellipsis, so whoever quotes it can see it was cut
+// (Codex ranker r5: the ranker cannot tell a cut title from a complete one).
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export function cutText(t: string, max: number): string {
+  if (t.length <= max) return t;
+  let out = "";
+  for (const { segment } of graphemes.segment(t)) {
+    if (out.length + segment.length > max - 1) break;
+    out += segment;
+  }
+  return out + "\u2026";
+}
+
 // What the listing states about who may apply or what applicants must provide. Superteam's
 // `requirements` is free text; its `eligibility` array holds the questions applicants must answer.
 // "not specified" only when the listing states neither.
 function eligibilityOf(detail: Record<string, unknown>): string {
-  if (typeof detail.requirements === "string" && detail.requirements.trim()) return detail.requirements.trim().slice(0, 1000);
+  if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000);
   const qs = Array.isArray(detail.eligibility)
-    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim() ? [q.question.trim().slice(0, 200)] : [])).slice(0, 10)
+    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim() ? [cutText(q.question.trim(), 200)] : []))
     : [];
-  return qs.length ? `Applicants must answer: ${qs.join("; ")}` : "not specified";
+  // At most 10 questions; more are marked as left out.
+  const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;
+  return qs.length ? `Applicants must answer: ${shown.join("; ")}` : "not specified";
 }
 
 // `listSlug` is the slug from the listings index (validated in parseList). Identity and URL come
@@ -94,7 +110,7 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
     evidence: {
       source: "superteam",
       url: `https://superteam.fun/earn/listing/${slug}`,
-      ...(typeof detail.title === "string" && detail.title.trim() ? { title: detail.title.trim().slice(0, 200) } : {}),
+      ...(typeof detail.title === "string" && detail.title.trim() ? { title: cutText(detail.title.trim(), 200) } : {}),
       ...sponsorOf(detail.sponsor ?? listSponsor),
       ...(detail.type === "bounty" || detail.type === "project" || detail.type === "hackathon" ? { listingType: detail.type } : {}),
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),

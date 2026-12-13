@@ -67,10 +67,6 @@ const major = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 // returns replaces each unpaired surrogate with an ellipsis: no reason or runner-up line carries a broken
 // character, and a quote marks where a character was left out instead of losing it silently (Codex r4).
 const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\u2026");
-// The collector keeps a title's first 200 UTF-16 units, which can end in half a flag or after an emoji
-// joiner; that dangling part becomes an ellipsis, marking the cut (a lone surrogate is handled by whole()).
-const DANGLING = /(?<![\u{1F1E6}-\u{1F1FF}])((?:[\u{1F1E6}-\u{1F1FF}]{2})*)[\u{1F1E6}-\u{1F1FF}]$|\u200D$/u;
-const titleOf = (t: string) => t.replace(DANGLING, "$1\u2026");
 // At most `max` characters as people see them (grapheme clusters), so a flag, a skin-toned or a joined
 // emoji is never split; an ellipsis marks a cut.
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -134,7 +130,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
   if (e.type === "opportunity") {
     const dl = e.deadline ? Date.parse(e.deadline) : undefined;
     if (dl !== undefined && (!Number.isFinite(dl) || dl <= now.getTime())) return undefined;
-    const title = e.evidence.title ? `"${titleOf(e.evidence.title)}"` : "The opportunity";
+    const title = e.evidence.title ? `"${e.evidence.title}"` : "The opportunity";
     const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
     const closes = left === undefined ? [] : [`It closes in ${hours(left)}.`];
     // Found on the open web, with no skills to match (Joshua, 2026-12-11): shown in the feed, labelled,
