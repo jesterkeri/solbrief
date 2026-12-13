@@ -127,3 +127,16 @@ it('a run that crashes after its request (the status update fails) leaves the ph
   expect(await sendPushes(env,new Date(base+WINDOW_MS+MAX_RUN_MS+1_000),ok)).toBe(1);
   raw.close();
 });
+
+// Adversary ps11 suspicion: a claim reading earlier than the start reading shows the clock went back;
+// the claim's window is checked from that earlier reading, which only blocks more.
+it('a claim reading earlier than the start checks the window from the earlier reading', async()=>{
+  const {raw,env}=await setup([['second',16]]);
+  raw.prepare('INSERT INTO pushes (token,event_id,push_id,sent_at,status) VALUES (?,?,?,?,?)').run(token,'first','p',new Date(base).toISOString(),'sent');
+  // Start reads base + 31 min (outside the window), the claim reads base + 25 min (inside it).
+  const reads=[base+31*60_000, base+25*60_000];let i=0;
+  const clock=()=>new Date(reads[Math.min(i++,reads.length-1)]!);
+  const ok=(async (_u:string,init:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}))) as typeof fetch;
+  expect(await sendPushes(env,clock,ok)).toBe(0);
+  raw.close();
+});

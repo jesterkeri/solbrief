@@ -244,10 +244,14 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // Claim before sending: only rows this run inserted are sent. The claim itself re-checks, in one
   // statement, that the phone is still registered and has no push inside this window, so a phone removed
   // meanwhile or an overlapping run never leads to a send (adversary ps1).
-  // The claim reads the clock again and checks the window against it (never earlier than the run's
-  // start). Its time is stored while the push is in flight; once the Expo request returns, the time
-  // read then replaces it (Codex push r3 F1).
-  const claimAt = Math.max(now.getTime(), clock().getTime());
+  // The claim reads the clock again and checks the window against that reading. The time stored while
+  // the push is in flight is never earlier than the run's start; once the Expo request returns, the time
+  // read then replaces it (Codex push r3 F1). A claim reading earlier than the start shows the clock
+  // went back (adversary ps11): the window is then checked from the earlier reading (it only blocks
+  // more), and the push's time is stored conservatively below.
+  const claimRead = clock().getTime();
+  const claimAt = Math.max(now.getTime(), claimRead);
+  let wentBack = claimRead < now.getTime();
   const at = new Date(claimAt).toISOString();
   const claim = env.DB.prepare(
     `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
@@ -256,13 +260,14 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
        AND NOT ${blockedBy("?1", "?5", "?6")}`,
   );
   const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at,
-    new Date(claimAt - WINDOW_MS).toISOString(), new Date(claimAt - WINDOW_MS - MAX_RUN_MS).toISOString())));
+    new Date(claimRead - WINDOW_MS).toISOString(), new Date(claimRead - WINDOW_MS - MAX_RUN_MS).toISOString())));
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
   if (toSend.length === 0) return 0;
 
   let accepted = 0, answered = 0;
-  // The latest clock reading this run has taken. The guarantee assumes the clock never goes back; a
-  // reading earlier than this one shows it did, so when the request left is unknown (Codex push r4 F1).
+  // The latest clock reading this run has taken. The guarantee assumes the clock never goes back; any
+  // reading in the run earlier than one before it shows it did, so when the request left is unknown
+  // (Codex push r4 F1, adversary ps11).
   let latest = claimAt;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
@@ -271,7 +276,8 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     // backwards reading, the request left at most MAX_RUN_MS after the claim (the run ends by then), so
     // that is stored instead: the phone waits as for a run that crashed in flight (Codex push r4 F1).
     const read = clock().getTime();
-    const doneAt = new Date(read < latest ? claimAt + MAX_RUN_MS : read).toISOString();
+    wentBack ||= read < latest;
+    const doneAt = new Date(wentBack ? claimAt + MAX_RUN_MS : read).toISOString();
     latest = Math.max(latest, read);
     if (out?.some((o) => o.ok || o.usable)) answered++;
     const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4, sent_at = ?5 WHERE token = ?1 AND event_id = ?2");
