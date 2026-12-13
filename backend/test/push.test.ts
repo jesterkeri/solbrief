@@ -100,7 +100,8 @@ describe("push sender", () => {
     await register(env, { token: TOKEN, profile }, NOW);
     addEvent(move("pm_jup", "JUP", 40));
     const down = expo(() => new Response("bad gateway", { status: 502 }));
-    expect(await sendPushes(env, NOW, down.f)).toBe(0);
+    // Changed after adversary ps5: Expo down makes an error run; the claim is still recorded as failed.
+    await expect(sendPushes(env, NOW, down.f)).rejects.toThrow("upstream");
     expect(raw.prepare("SELECT status, ticket FROM pushes").all()).toEqual([{ status: "failed", ticket: "request failed" }]);
     const up = expo(ok);
     expect(await sendPushes(env, new Date(NOW.getTime() + WINDOW_MS), up.f)).toBe(0);

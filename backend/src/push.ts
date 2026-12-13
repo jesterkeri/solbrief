@@ -214,10 +214,11 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
   if (toSend.length === 0) return 0;
 
-  let accepted = 0;
+  let accepted = 0, answered = 0;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
     const out = await sendBatch(batch, fetchImpl);
+    if (out) answered++;
     const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4 WHERE token = ?1 AND event_id = ?2");
     const stmts = batch.map((p, j) => {
       const o = out?.[j];
@@ -230,5 +231,8 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     }
     await env.DB.batch(stmts);
   }
+  // Expo gave no usable reply to any batch: the claims are already recorded as failed (never retried), and
+  // the run is an error run, not "nothing to send" (adversary ps5).
+  if (answered === 0) throw new UpstreamError("status");
   return accepted;
 }

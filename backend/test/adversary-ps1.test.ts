@@ -52,7 +52,8 @@ describe("adversary ps1: push sender", () => {
     addMove("pm_jup", "JUP", 40);
     // first request: 200 with body "null" (valid JSON, wrong shape); later requests fine
     const x = expo((n, m) => (n === 1 ? new Response("null") : ok(m)));
-    await expect(sendPushes(env, NOW, x.f)).resolves.toBe(0);
+    // Changed after adversary ps5: with no usable Expo reply the run is an error run; the rows are still written.
+    await expect(sendPushes(env, NOW, x.f)).rejects.toThrow("upstream");
     expect(raw.prepare("SELECT COUNT(*) AS n FROM pushes WHERE status = 'claimed'").get()).toEqual({ n: 0 });
     await expect(sendPushes(env, new Date(NOW.getTime() + 60_000), x.f)).resolves.toBe(5);
     expect(x.calls).toHaveLength(2);
