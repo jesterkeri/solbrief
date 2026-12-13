@@ -2,12 +2,14 @@
 // inventing a value (0, now, "") when the upstream field is missing or malformed.
 
 // ISO string for a date-like upstream value, or undefined if it is missing or not a real date.
-// Strings must start with an ISO date (YYYY-MM-DD); numbers are unix milliseconds.
+// Strings must be a whole ISO date (YYYY-MM-DD) or date and time (T or a space, HH:MM, optional seconds
+// and fraction, optional Z or offset), nothing more: JS Date reads text after a date ("junk" as June,
+// "12:00 PM") and moves the result (adversary rk38). Numbers are unix milliseconds.
 // `observed` timestamps (when something happened) may not be in the future (5 min clock skew);
 // `deadline` timestamps may be up to 2 years ahead. Nothing before 2000 is accepted.
 export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "observed"): string | undefined {
   if (typeof value === "string") {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(value.trim());
     if (!m) return undefined;
     // JS Date rolls impossible dates forward (2026-02-31 -> 2026-03-03): reject them instead.
     const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -21,10 +23,11 @@ export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "
   return d.toISOString();
 }
 
-// Finite number from a number or a non-empty numeric string. null, "", booleans, NaN -> undefined.
+// Finite number from a number or a plain decimal string ("12", "-3.5", "1e6"). null, "", booleans, NaN,
+// and hex, binary or octal strings ("0x1F4", which Number() reads as 500) -> undefined (adversary rk38).
 export function numberOrUndefined(value: unknown): number | undefined {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== "string" || value.trim() === "") return undefined;
+  if (typeof value !== "string" || !/^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(value)) return undefined;
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
 }

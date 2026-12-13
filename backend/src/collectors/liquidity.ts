@@ -20,7 +20,7 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
   // and the result never depends on row order (adversary rk36). A row repeated under the same row id
   // counts once. Stated limit: a transaction whose rows straddle the 50-row page is summed from the rows
   // seen when its event is first stored.
-  const byTx = new Map<string, { observedAt: string; rows: Map<string, number> }>();
+  const byTx = new Map<string, { observedAt: string; rows: Map<string, number>; times: Map<string, string> }>();
   // A transaction with any remove row whose time or amount cannot be read has no known total: it is
   // not stored, rather than stored as the sum of its other rows (adversary rk37).
   const unknown = new Set<string>();
@@ -37,10 +37,14 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
     const rowId = typeof (row as { id?: unknown }).id === "string" ? (row as { id: string }).id : JSON.stringify(a);
     const tx = byTx.get(a.tx_hash);
     if (!tx) {
-      byTx.set(a.tx_hash, { observedAt, rows: new Map([[rowId, usd]]) });
+      byTx.set(a.tx_hash, { observedAt, rows: new Map([[rowId, usd]]), times: new Map([[rowId, observedAt]]) });
     } else if (!tx.rows.has(rowId)) {
       tx.rows.set(rowId, usd);
+      tx.times.set(rowId, observedAt);
       if (observedAt < tx.observedAt) tx.observedAt = observedAt;
+    } else if (tx.rows.get(rowId) !== usd || tx.times.get(rowId) !== observedAt) {
+      // The same row id with another amount or time: which is right is unknown (adversary rk38).
+      unknown.add(a.tx_hash);
     }
   }
   const out: Event[] = [];
