@@ -78,13 +78,40 @@ const cut = (t: string, max: number) => {
 
 // `why` is built only when asked for: the push sender ranks every phone and needs one event's reasons,
 // and quoting listing text for every event costs CPU per phone (adversary ps16).
-type Scored = { e: Event; score: number; bar: number; pushable: boolean; web?: boolean; why: () => string[]; label: string; held: boolean };
+// k is the score as an exact integer (see key()); score = k / (GRID * UNIT) is only for reading.
+type Scored = { e: Event; k: number; score: number; bar: number; pushable: boolean; web?: boolean; why: () => string[]; label: string; held: boolean };
 type Blocked = "held" | "web" | "pushed" | "old" | undefined;
 
-function freshness(e: Event, now: Date): number {
-  const age = Math.max(0, (now.getTime() - Date.parse(e.observedAt)) / HOUR);
-  return FRESH_MAX_POINTS * clamp01(1 - (Number.isFinite(age) ? age : FRESH_WINDOW_HOURS) / FRESH_WINDOW_HOURS);
+// Scores are compared as exact integers, so two events whose scores are equal tie exactly (and the id
+// decides), and between change points a score moves in a straight line with no rounding noise (adversary
+// rk58: two equal scores computed in floating point flipped between each other second by second). The
+// only parts that change with time, freshness and deadline points, are counted in whole units: points
+// times UNIT, from whole milliseconds. The fixed part is rounded to 1/GRID of a point (it does not change
+// with time, so this adds no noise over time; two fixed parts closer than 1/GRID may tie and the id then
+// decides). key() = fixed * GRID * UNIT + units * GRID stays below Number.MAX_SAFE_INTEGER for any score
+// up to the sum of every points constant, checked here.
+const UNIT = (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS) * HOUR;
+const GRID = 65_536;
+if (UNIT % (FRESH_WINDOW_HOURS * HOUR) !== 0 || !Number.isInteger(FRESH_MAX_POINTS) || !Number.isInteger(DEADLINE_MAX_POINTS)) throw new Error("ranker: score units are not exact");
+if ((FOLLOW_POINTS + EXPOSURE_MAX_POINTS + SIZE_MAX_POINTS + FRESH_MAX_POINTS + DEADLINE_MAX_POINTS + OPP_MATCH_POINTS + FIT_MAX_POINTS + NO_DEADLINE_POINTS + SDK_POINTS) * GRID * UNIT >= Number.MAX_SAFE_INTEGER) throw new Error("ranker: score keys could exceed the exact integer range");
+const key = (fixed: number, units: number) => Math.round(fixed * GRID) * UNIT + units * GRID;
+const read = (k: number) => k / (GRID * UNIT);
+// Freshness in units: FRESH_MAX_POINTS at age 0, falling to 0 at FRESH_WINDOW_HOURS.
+function freshUnits(e: Event, now: Date): number {
+  const W = FRESH_WINDOW_HOURS * HOUR;
+  const age = now.getTime() - Date.parse(e.observedAt);
+  const left = Number.isFinite(age) ? Math.min(W, Math.max(0, W - Math.max(0, age))) : 0;
+  return FRESH_MAX_POINTS * left * (UNIT / W);
 }
+// Deadline points in units: 0 a week or more before the deadline, rising to DEADLINE_MAX_POINTS a day before.
+function deadlineUnits(leftMs: number): number {
+  return DEADLINE_MAX_POINTS * Math.min(UNIT, Math.max(0, DEADLINE_WINDOW_HOURS * HOUR - Math.max(leftMs, DEADLINE_FULL_HOURS * HOUR)));
+}
+function scored(fixed: number, units: number, rest: Omit<Scored, "k" | "score">): Scored {
+  const k = key(fixed, units);
+  return { ...rest, k, score: read(k) };
+}
+const meetsBar = (s: Scored) => s.k >= key(s.bar, 0);
 
 // The times at which anything time-dependent in this event's score or eligibility changes: it becomes
 // known, freshness starts and stops falling, deadline points start and stop rising, an age limit or the
@@ -120,7 +147,7 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
   // An event with no readable time, or from after `now` (a replay clock behind live data, or a bad
   // stamp), is not ranked.
   if (!known(e, now)) return undefined;
-  const fresh = freshness(e, now);
+  const fresh = freshUnits(e, now);
   if (e.type === "price_move" || e.type === "liquidity_withdrawal") {
     const tok = e.subject.token ?? "";
     const tokenFollowed = !!tok && f.follow.has(norm(tok));
@@ -154,7 +181,7 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
     else if (poolFollowed) why.unshift("You follow this pool.");
     if (held) why.push(`You hold ${tok}, which counts a little but never wins on its own.`);
     const exposure = EXPOSURE_MAX_POINTS * clamp01(heldUsd / EXPOSURE_FULL_USD);
-    return { e, score: (followed ? FOLLOW_POINTS : 0) + exposure + size + fresh, bar: PUSH_BAR, pushable: followed, why: () => why, label, held };
+    return scored((followed ? FOLLOW_POINTS : 0) + exposure + size, fresh, { e, bar: PUSH_BAR, pushable: followed, why: () => why, label, held });
   }
   if (e.type === "opportunity") {
     const dl = e.deadline ? Date.parse(e.deadline) : undefined;
@@ -165,9 +192,9 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
     // Found on the open web (Joshua, 2026-12-11): shown in the feed, labelled, never pushed, and not
     // matched to skills, whatever skills it carries (adversary rk11: a web find with skills was pushed).
     if (e.evidence.source === "web") {
-      const dlPts = left === undefined ? 0 : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
-      return { e, score: dlPts + fresh, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
-        why: () => ["Found on the web; not matched to your skills.", ...closes] };
+      const dlUnits = dl === undefined ? 0 : deadlineUnits(dl - now.getTime());
+      return scored(0, dlUnits + fresh, { e, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
+        why: () => ["Found on the web; not matched to your skills.", ...closes] });
     }
     const matched = [...new Map((e.requirements?.skills ?? []).filter((s) => f.have.has(norm(s))).map((s) => [norm(s), s])).values()];
     if (!matched.length) return undefined;
@@ -180,8 +207,8 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
     if (!regionOk) return undefined;
     const fit = Math.min(FIT_MAX_POINTS, FIT_BASE_POINTS + FIT_EXTRA_POINTS * (matched.length - 1));
     // Closing within a day is as urgent as it gets (full points); from a day to a week, points fall away.
-    const dlPts = left === undefined ? NO_DEADLINE_POINTS
-      : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
+    const noDeadline = dl === undefined ? NO_DEADLINE_POINTS : 0;
+    const dlUnits = dl === undefined ? 0 : deadlineUnits(dl - now.getTime());
     // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
     // listing states it (free text the ranker does not evaluate).
     // Quoted as the listing wrote it, line breaks and spacing included; only outer whitespace is trimmed.
@@ -194,16 +221,16 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
         : `It is listed for your region${asks}.`;
       return [`This opportunity matches your skills: ${matched.join(", ")}.`, where, ...closes];
     };
-    return { e, score: OPP_MATCH_POINTS + fit + fresh + dlPts, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false };
+    return scored(OPP_MATCH_POINTS + fit + noDeadline, fresh + dlUnits, { e, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false });
   }
   // sdk_major
   const pkg = e.subject.pkg ?? "";
   const declared = Object.hasOwn(user.declaredPackages, pkg) ? user.declaredPackages[pkg] : undefined;
   if (!major(declared) || !major(e.evidence.major) || e.evidence.major <= declared) return undefined;
-  return {
-    e, score: SDK_POINTS + fresh, bar: PUSH_BAR, pushable: true, held: false, label: `The ${pkg} release`,
+  return scored(SDK_POINTS, fresh, {
+    e, bar: PUSH_BAR, pushable: true, held: false, label: `The ${pkg} release`,
     why: () => [`Your repo declares ${pkg} ${declared}.x.`, `A newer major, ${e.evidence.major}.x, is available.`],
-  };
+  });
 }
 
 // Feed tiers: events that may push, then events personal to the user that may not (held only), then
@@ -233,13 +260,15 @@ function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
 // between them, so an event can be the push in between when the ends differ (adversary rk56); the
 // caller then treats the push as changed.
 export function pushCheckTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
+  // Whole milliseconds only: the bisection below would not end between fractional or infinite times.
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) throw new RangeError("pushCheckTimes: times must be whole milliseconds");
   const folded = fold(user);
   const pushed = new Set(user.pushedEventIds);
   const qualifies = (e: Event, t: number) => {
     const now = new Date(t);
     if (!known(e, now)) return false;
     const s = score(user, folded, e, now);
-    return !!s && !blockedAt(s, pushed, now) && s.score >= s.bar;
+    return !!s && !blockedAt(s, pushed, now) && meetsBar(s);
   };
   const times = new Set<number>();
   for (const e of events) {
@@ -292,11 +321,11 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
   // not even the top of the feed.
   const folded = fold(user);
   const scored = unique.map((e) => score(user, folded, e, now)).filter((s): s is Scored => !!s)
-    .sort((a, b) => tier(a) - tier(b) || b.score - a.score || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0)); // code units: no two ids tie
+    .sort((a, b) => tier(a) - tier(b) || b.k - a.k || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0)); // code units: no two ids tie
   const pushed = new Set(user.pushedEventIds);
   const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
   const blocked = (s: Scored) => blockedAt(s, pushed, now);
-  const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
+  const top = scored.find((s) => !blocked(s) && meetsBar(s));
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
   const pushOnly = opts.reasonsFor === "push";
@@ -312,8 +341,8 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
       : b === "pushed" ? `${name} already reached you earlier, so it stayed in your feed.`
       : b === "web" ? `${name} was found on the web and is not matched to your skills, so it stayed in your feed.`
       : b === "old" ? `${name} is from ${hours(ageHours(next))} ago, too old to send as an alert, so it stayed in your feed.`
-      : next.score < next.bar ? `${name} is not urgent or close enough to your interests for an alert, so it stayed in your feed.`
-      : next.score === top.score ? `${name} mattered just as much, but only one alert is sent at a time, so it stayed in your feed.`
+      : !meetsBar(next) ? `${name} is not urgent or close enough to your interests for an alert, so it stayed in your feed.`
+      : next.k === top.k ? `${name} mattered just as much, but only one alert is sent at a time, so it stayed in your feed.`
       : `${name} also qualified, but ${next.label === top.label ? "this one" : top.label.replace(/^The /, "the ")} mattered more to you, so it stayed in your feed.`;
   }
   return { ...(top ? { push: top.e } : {}), feed: scored.map((s) => s.e), reasons, ...(runnerUp ? { runnerUp: whole(runnerUp) } : {}) };
