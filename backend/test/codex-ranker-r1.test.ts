@@ -24,9 +24,13 @@ describe("codex ranker r1", () => {
     expect(why).not.toContain("everyone");
   });
   it("F3: a higher-scoring event too old to push is explained by its age, not by mattering less", () => {
-    const old: Event = { id: "pm", type: "price_move", observedAt: ago(72), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 8 } };
+    // Strengthened after adversary rk8: the old event must really score higher than the push.
+    const old: Event = { id: "pm", type: "price_move", observedAt: ago(60), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 30 } };
     const sdk: Event = { id: "sdk", type: "sdk_major", observedAt: ago(1), subject: { pkg: "@solana/kit" }, evidence: { source: "npm", major: 3 } };
-    const r = rank({ ...base, followedTokens: ["BONK"], declaredPackages: { "@solana/kit": 2 } }, [old, sdk], now);
+    const user = { ...base, followedTokens: ["BONK"], holdings: { BONK: 1000 }, declaredPackages: { "@solana/kit": 2 } };
+    // With nothing able to push, the feed is in score order within a tier: the old move scores higher.
+    expect(rank({ ...user, pushedEventIds: ["sdk"] }, [old, sdk], now).feed.map((e) => e.id)).toEqual(["pm", "sdk"]);
+    const r = rank(user, [old, sdk], now);
     expect(r.push?.id).toBe("sdk");
     expect(r.runnerUp).toContain("too old to send as an alert");
     expect(r.runnerUp).not.toContain("mattered more");

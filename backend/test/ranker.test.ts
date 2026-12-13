@@ -68,7 +68,7 @@ describe("quiet window, dedupe, push rules", () => {
     expect(r.push).toBeUndefined();
     expect(r.feed[0]!.id).toBe("lw-jup");
   });
-  it("pushes only one event even when several clear the bar", () => {
+  it("with several qualifying events, one is pushed and every event stays in the feed", () => {
     const r = rank({ ...creator, ...developer, skills: ["video"], region: "Nigeria" }, batch(), now);
     expect(r.push).toBeDefined();
     expect(r.feed.length).toBe(2);
