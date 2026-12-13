@@ -18,7 +18,9 @@ const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {},
 const creator: UserProfile = { ...base, skills: ["video"], region: "Nigeria" };
 
 describe("adversary rk1", () => {
-  it("a held-only token must not outrank the pushed event at the top of the feed", () => {
+  // Renamed after adversary rk10: the held event scores lower here, so this checks only that the push
+  // leads the feed; "followed before held-only" is pinned by adversary-rk9 and codex-ranker-r2 F1.
+  it("with a held-only token present, the pushed event leads the feed", () => {
     const r = rank({ ...creator, holdings: { BONK: 5000 } }, [bonk(40), opp()], now);
     expect(r.push?.id).toBe("op-video");
     expect(r.feed[0]!.id).toBe("op-video");

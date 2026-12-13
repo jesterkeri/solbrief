@@ -17,7 +17,7 @@ describe("adversary rk2", () => {
 
   it("a huge finite pctMove never prints Infinity or exponent text in a reason", () => {
     const r = rank(farmer, [bonk(1e308)], now);
-    expect(JSON.stringify({ reasons: r.reasons, runnerUp: r.runnerUp })).not.toMatch(/Infinity|NaN/);
+    expect(JSON.stringify({ reasons: r.reasons, runnerUp: r.runnerUp })).not.toMatch(/Infinity|NaN|\de[+-]?\d/); // exponent text too, as the name says (rk10)
   });
 
   it("a user who follows a pool but not the token is not told 'You follow JUP'", () => {
