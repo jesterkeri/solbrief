@@ -67,38 +67,56 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 // else is a malformed response, even if another place holds a valid field. Real Expo responses meet
 // this: expo-notifications parses content.data from JSON (leaving it unset if that fails) and reads
 // remoteMessage.data.body itself as a JSON object (NotificationData.kt).
-// Reads the fields the app uses from the response exactly once each, into plain data, so validation,
-// routing and the diagnostic all see one observation: a getter cannot answer differently on a second
-// read (Codex day1 r6). Each field is read with a normal property get, so a getter, hidden or not, still
-// runs (once) and a throwing one makes the response unreadable. Everything else on the response, such as
-// expo-notifications' own deprecated `dataString` getter, is never read. A non-object stays as it is,
-// for the checks to reject.
+// Reads the fields the app uses from the response once each, into plain data, so validation, routing
+// and the diagnostic all see one observation: a getter cannot answer differently on a second read
+// (Codex day1 r6). Each field is read with a normal property get, so a getter, hidden or not, still runs
+// and a throwing one makes the response unreadable. Reads are remembered per object and key, so an
+// object reached by two paths (one data object as both content.data and remoteMessage.data) is still
+// read once (Codex day1 r7 F1). Of a data object only eventId, pushId and body are read; its other keys
+// are kept by name only, for the diagnostic, with their values never read (r7 F2). Everything else on
+// the response, such as expo-notifications' own deprecated `dataString` getter, is never read.
 const NOT_AN_OBJECT = '[not an object]'
 export function snapshot(response: unknown): unknown {
-  const copyOf = (from: unknown, keys: readonly string[], all = false): unknown => {
+  const reads = new Map<object, Map<string, unknown>>()
+  const get = (from: Record<string, unknown>, key: string): unknown => {
+    let seen = reads.get(from)
+    if (!seen) {
+      seen = new Map()
+      reads.set(from, seen)
+    }
+    if (!seen.has(key)) {
+      seen.set(key, from[key])
+    }
+    return seen.get(key)
+  }
+  // defineProperty, so a key named "__proto__" stays plain data instead of setting the prototype.
+  const put = (out: Record<string, unknown>, key: string, value: unknown) =>
+    Object.defineProperty(out, key, { configurable: true, enumerable: true, value, writable: true })
+  const copyOf = (from: unknown, keys: readonly string[], namesOnly = false): unknown => {
     if (!isObject(from)) {
       // A primitive is safe to read again. An array or function where an object belongs is a wrong-type
       // container either way; a marker replaces it, so nothing reads its properties later (adversary r32).
       return (typeof from === 'object' && from !== null) || typeof from === 'function' ? NOT_AN_OBJECT : from
     }
-    const source = from as Record<string, unknown>
     const out: Record<string, unknown> = {}
-    // Data objects: every enumerable key (the diagnostic lists them) plus the fields read by name.
-    for (const k of new Set([...(all ? Object.keys(source) : []), ...keys])) {
-      const v = source[k]
-      if (v !== undefined || Object.hasOwn(source, k)) {
-        // defineProperty, so a key named "__proto__" stays plain data instead of setting the prototype.
-        Object.defineProperty(out, k, { configurable: true, enumerable: true, value: v, writable: true })
+    if (namesOnly) {
+      for (const k of Object.keys(from)) {
+        put(out, k, undefined) // the name only; the value is not read
+      }
+    }
+    for (const k of keys) {
+      const v = get(from, k)
+      if (v !== undefined) {
+        put(out, k, v)
       }
     }
     return out
   }
   const data = (d: unknown) => copyOf(d, ['eventId', 'pushId', 'body'], true)
-  const r = copyOf(response, ['actionIdentifier', 'notification'])
-  if (!isObject(r)) {
-    return r
+  const res = copyOf(response, ['actionIdentifier', 'notification'])
+  if (!isObject(res)) {
+    return res
   }
-  const res = r as Record<string, any>
   res.notification = copyOf(res.notification, ['date', 'request'])
   if (isObject(res.notification)) {
     res.notification.request = copyOf(res.notification.request, ['identifier', 'content', 'trigger'])

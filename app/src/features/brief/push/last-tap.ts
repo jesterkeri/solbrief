@@ -65,10 +65,26 @@ function showAction(action: ActionSeen | string | null): string {
   return 'missing' in action ? 'none given' : `malformed (${action.malformedType}, not text)`
 }
 
+// The report without its time and result, formatted (quoted and shortened), so its size is bounded
+// whatever the push held. The handler keeps one per tap that could not open, for Try again.
+export type TapShown = Omit<LastTap, 'at' | 'result'>
+
 export function setLastTap(tap: TapReport) {
+  setShownTap(showTap(tap), tap.at, tap.result)
+}
+
+export function setShownTap(shown: TapShown, at: string, result: string) {
   current = {
+    ...shown,
+    at,
+    result: result.replace(NOT_PRINTABLE_ASCII, '?'), // the app's own text, but may hold a router error message
+  }
+  for (const l of listeners) l()
+}
+
+export function showTap(tap: Omit<TapReport, 'at' | 'result'>): TapShown {
+  return {
     action: showAction(tap.action),
-    at: tap.at,
     contentKeys: tap.contentKeys === null ? ['unknown'] : quoteKeys(tap.contentKeys),
     eventId: tap.eventIdUnknown
       ? 'unknown (response unreadable)'
@@ -78,10 +94,8 @@ export function setLastTap(tap: TapReport) {
           ? 'none'
           : quote(tap.eventId),
     remoteKeys: tap.remoteKeys === null ? ['unknown'] : quoteKeys(tap.remoteKeys),
-    result: tap.result.replace(NOT_PRINTABLE_ASCII, '?'), // the app's own text, but may hold a router error message
     source: tap.source,
   }
-  for (const l of listeners) l()
 }
 
 export function useLastTap(): LastTap | null {

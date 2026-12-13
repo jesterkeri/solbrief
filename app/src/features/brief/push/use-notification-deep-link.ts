@@ -5,7 +5,7 @@ import { Alert } from 'react-native'
 
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { compactKey, markHandled, wasHandled } from '@/features/brief/push/handled-taps'
-import { setLastTap } from '@/features/brief/push/last-tap'
+import { setLastTap, setShownTap, showTap, type TapShown } from '@/features/brief/push/last-tap'
 import {
   dataContainersOk,
   describeResponse,
@@ -85,11 +85,24 @@ function setPending(key: string) {
   }
 }
 
-// The handlers of the effects running now, one per mounted instance of the hook, newest last. Try again
+// A tap that would open, as first observed, cut down to what opening it needs: the delivery's compact
+// key, its valid event id (at most 64 characters) and the diagnostic already formatted. Its size is
+// bounded whatever the push held, so a Try again alert keeps nothing else of the push alive (Codex
+// day1 r7 F3).
+type Seen = { eventId: string; key: string; shown: TapShown }
+
+// The openers of the effects running now, one per mounted instance of the hook, newest last. Try again
 // calls the newest, so an alert shown before the effect re-ran or the hook remounted still works while
 // any instance is mounted; with none mounted it does nothing.
-type Handler = (response: Notifications.NotificationResponse, retry?: boolean) => void
-const live: Handler[] = []
+type Opener = (seen: Seen, retry: boolean) => void
+const live: Opener[] = []
+
+// Cleanup only: the tap was handled. A failure here is logged, not shown.
+function clearLast() {
+  Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
+    console.warn('Could not clear the last notification response', error),
+  )
+}
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
@@ -108,25 +121,76 @@ export function useNotificationDeepLink() {
     if (!ready) {
       return
     }
-    const handle = (response: Notifications.NotificationResponse, retry = false) => {
-      const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
-      // The response is kept (a cold-start tap exists only there), and Try again runs this handler on
-      // it once more. Nothing retries on its own.
-      let read: Notifications.NotificationResponse | undefined // the one copy of the response (below)
-      // One alert per delivery: a repeat sighting of one already showing its alert stays quiet.
-      const cannotOpenOnce = (key: string, message: string) => {
-        const shown = pending.has(compactKey(key))
+    // Opens a tap that would open, first time or from Try again, unless it was already handled or the
+    // app cannot tell (held back with "Could not open the event").
+    const open: Opener = (seen, retry) => {
+      const { eventId, key, shown } = seen
+      const record = (result: string) => setShownTap(shown, new Date().toISOString(), result)
+      // One alert per delivery: a repeat sighting of one already showing its alert stays quiet. Try
+      // again acts on the same observation: the Seen taken the first time.
+      const cannotOpenOnce = (message: string) => {
+        const alreadyShown = pending.has(compactKey(key))
         setPending(key)
-        if (retry || !shown) {
-          cannotOpen(message)
+        if (retry || !alreadyShown) {
+          Alert.alert('Could not open the event', message, [
+            { style: 'cancel', text: 'Cancel' },
+            { onPress: () => live.at(-1)?.(seen, true), text: 'Try again' },
+          ])
         }
       }
-      const cannotOpen = (message: string) =>
-        Alert.alert('Could not open the event', message, [
-          { style: 'cancel', text: 'Cancel' },
-          // The copy read the first time, so Try again acts on the same observation (adversary r32).
-          { onPress: () => live.at(-1)?.(read ?? response, true), text: 'Try again' },
-        ])
+      const handled = wasHandled(key)
+      if (handled === true) {
+        return
+      }
+      if (handled === 'unreadable') {
+        // The app cannot tell whether this tap was already opened (the record could not be read and
+        // this process has not seen it), so it may be Android replaying an old launch tap. Not
+        // opening it is the safer mistake: the user sees why and can try again. If storage stays
+        // broken, taps keep showing this message instead of opening.
+        record('tap record unreadable')
+        cannotOpenOnce('The app could not check whether this notification was already opened.')
+        return
+      }
+      if (handled === 'full') {
+        // The record was read, but this process could not save its last taps, so it cannot tell a
+        // new tap from a repeat. Try again cannot clear that; a restart does (it starts with an empty
+        // unsaved set, at the stated risk that one of those unsaved taps opens once more).
+        record('too many taps could not be saved')
+        cannotOpenOnce(
+          'The app could not save its record of recent notification taps, so it cannot tell whether this one is new. Restart the app to open it.',
+        )
+        return
+      }
+      try {
+        // expo-router queues the navigation; a throw here is what counts as failed. The routing
+        // tests check the queued action really shows the card.
+        router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
+      } catch (error) {
+        // Whatever was thrown, the message is a string: a value or Error message that is not text, or
+        // cannot be turned into text, gives a generic one (adversary r32, r33).
+        let message = 'unknown error'
+        try {
+          const text: unknown = error instanceof Error ? error.message : String(error)
+          if (typeof text === 'string') {
+            message = text
+          }
+        } catch {
+          // keeps the generic message
+        }
+        record(`navigation failed: ${message}`)
+        cannotOpenOnce(message)
+        return
+      }
+      pending.delete(compactKey(key))
+      remember(key)
+      record('opened event card')
+      clearLast()
+    }
+
+    // A delivery from expo-notifications: read once, then shown as "Event not found" or opened.
+    const handle = (response: Notifications.NotificationResponse) => {
+      const notFound = () => Alert.alert('Event not found', 'This notification does not point to a valid event.')
+      let read: Notifications.NotificationResponse | undefined // the one copy of the response (below)
       let tap: ReturnType<typeof readTap>
       try {
         // One plain copy, read once; everything below uses only the copy.
@@ -142,17 +206,19 @@ export function useNotificationDeepLink() {
           source: 'unknown',
         })
         notFound()
-        Notifications.clearLastNotificationResponseAsync().catch(() => {})
+        clearLast()
         return
       }
       const { eventId, key, source } = tap
-      const opens = tap.wellFormed && tap.pushOk && isValidEventId(eventId)
-      // A tap that opens a card is always deduped (Expo gives every real response an identifier and a
-      // date; one with neither is keyed by its eventId and pushId alone, a stated limit). One that only
-      // shows "Event not found" is deduped
-      // only when it can be told apart from other bad taps; otherwise every bad tap would share one
-      // key and only the first would ever show the error.
-      const deduped = opens || (tap.wellFormed && tap.identified)
+      // A place that could hold an eventId was unreadable: the event id is unknown, even when another
+      // place held one (the unreadable place could have disagreed), and so is where it came from.
+      const shown = showTap({
+        ...tap.described,
+        eventId: eventId ?? null, // showTap quotes and shortens it
+        eventIdInvalid: tap.eventIdInvalid,
+        eventIdUnknown: !tap.containersOk,
+        source: tap.containersOk ? source : 'unknown',
+      })
       // One key per delivered notification. The identifier alone is not unique (Android uses a
       // push's `tag`, or a message id that can be null), so the key adds the send time, the event id
       // and the pushId our backend puts in every push. A hand-sent push has no pushId, so two of them
@@ -161,81 +227,29 @@ export function useNotificationDeepLink() {
       // new process) matches and acts once. Our pushes keep autoDismiss's default (true), so a tapped
       // notification leaves the shade; one kept with autoDismiss false would open only on its first
       // tap. A tap is recorded only once it was handled, so a failed navigation can be retried.
-      const handled = deduped ? wasHandled(key) : false
-      if (handled === true) {
+      if (tap.wellFormed && tap.pushOk && isValidEventId(eventId)) {
+        // A tap that opens a card is always deduped (Expo gives every real response an identifier and
+        // a date; one with neither is keyed by its eventId and pushId alone, a stated limit).
+        open({ eventId, key: compactKey(key), shown }, false)
         return
       }
-      const record = (result: string) =>
-        setLastTap({
-          ...tap.described,
-          at: new Date().toISOString(),
-          eventId: eventId ?? null, // setLastTap quotes and shortens it
-          eventIdInvalid: tap.eventIdInvalid,
-          // A place that could hold an eventId was unreadable: the event id is unknown, even when another
-          // place held one (the unreadable place could have disagreed).
-          eventIdUnknown: !tap.containersOk,
-          result,
-          source: tap.containersOk ? source : 'unknown', // an unknown id has no known place
-        })
-      if (!opens || !isValidEventId(eventId)) {
-        if (deduped) {
-          remember(key)
-        }
-        record(!tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id')
-        notFound()
-      } else if (handled === 'unreadable') {
-        // The app cannot tell whether this tap was already opened (the record could not be read and
-        // this process has not seen it), so it may be Android replaying an old launch tap. Not
-        // opening it is the safer mistake: the user sees why and can try again. If storage stays
-        // broken, taps keep showing this message instead of opening.
-        record('tap record unreadable')
-        cannotOpenOnce(key, 'The app could not check whether this notification was already opened.')
-        return
-      } else if (handled === 'full') {
-        // The record was read, but this process could not save its last taps, so it cannot tell a
-        // new tap from a repeat. Try again cannot clear that; a restart does (it starts with an empty
-        // unsaved set, at the stated risk that one of those unsaved taps opens once more).
-        record('too many taps could not be saved')
-        cannotOpenOnce(
-          key,
-          'The app could not save its record of recent notification taps, so it cannot tell whether this one is new. Restart the app to open it.',
-        )
-        return
-      } else {
-        let opened = false
-        try {
-          // expo-router queues the navigation; a throw here is what counts as failed. The routing
-          // tests check the queued action really shows the card.
-          router.navigate({ params: { id: eventId }, pathname: '/event/[id]' })
-          opened = true
-        } catch (error) {
-          // Whatever was thrown, the message is a string: a value or Error message that is not text, or
-          // cannot be turned into text, gives a generic one (adversary r32, r33).
-          let message = 'unknown error'
-          try {
-            const text: unknown = error instanceof Error ? error.message : String(error)
-            if (typeof text === 'string') {
-              message = text
-            }
-          } catch {
-            // keeps the generic message
-          }
-          record(`navigation failed: ${message}`)
-          cannotOpenOnce(key, message)
-        }
-        if (!opened) {
+      // One that only shows "Event not found" is deduped only when it can be told apart from other bad
+      // taps; otherwise every bad tap would share one key and only the first would ever show the error.
+      if (tap.wellFormed && tap.identified) {
+        if (wasHandled(key) === true) {
           return
         }
-        pending.delete(compactKey(key))
         remember(key)
-        record('opened event card')
       }
-      // Cleanup only: the tap was handled. A failure here is logged, not shown.
-      Notifications.clearLastNotificationResponseAsync().catch((error: unknown) =>
-        console.warn('Could not clear the last notification response', error),
+      setShownTap(
+        shown,
+        new Date().toISOString(),
+        !tap.wellFormed ? 'malformed response' : tap.pushOk ? 'invalid event id' : 'invalid push id',
       )
+      notFound()
+      clearLast()
     }
-    live.push(handle)
+    live.push(open)
     const last = Notifications.getLastNotificationResponse()
     // null or undefined means no tap launched the app; any other value is handled (and shown as malformed).
     if (last != null) {
@@ -243,7 +257,7 @@ export function useNotificationDeepLink() {
     }
     const sub = Notifications.addNotificationResponseReceivedListener(handle)
     return () => {
-      const at = live.indexOf(handle)
+      const at = live.indexOf(open)
       if (at >= 0) {
         live.splice(at, 1)
       }
