@@ -67,11 +67,16 @@ function eligibilityOf(detail: Record<string, unknown>): string | undefined {
   // Requirements that cannot be stored (not one whole character fits) fall through to the questions (adversary rk23).
   const req = typeof detail.requirements === "string" ? cutText(detail.requirements.trim(), 1000) : "";
   if (req) return req;
-  const qs = Array.isArray(detail.eligibility)
-    ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
-      // The "(optional)" mark counts toward the 200 (adversary rk17 suspicion).
-      ? [q.optional === true ? cutText(q.question.trim(), 189) + " (optional)" : cutText(q.question.trim(), 200)].filter((t) => t && t !== " (optional)") : []))
-    : [];
+  // Questions are cut only until 11 usable ones are found (10 shown, the 11th only marks that more were
+  // left out), so a detail with thousands of questions costs no more than one with 11 (adversary rk47).
+  const qs: string[] = [];
+  for (const q of Array.isArray(detail.eligibility) ? detail.eligibility : []) {
+    if (qs.length > 10) break;
+    if (typeof q?.question !== "string" || !q.question.trim()) continue;
+    // The "(optional)" mark counts toward the 200 (adversary rk17 suspicion).
+    const t = q.optional === true ? cutText(q.question.trim(), 189) + " (optional)" : cutText(q.question.trim(), 200);
+    if (t && t !== " (optional)") qs.push(t);
+  }
   // At most 10 questions; more are marked as left out.
   const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;
   return qs.length ? `The application asks: ${shown.join("; ")}` : undefined;
