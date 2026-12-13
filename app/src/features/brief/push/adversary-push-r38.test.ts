@@ -100,3 +100,79 @@ test('R38-1: an unreadable response with a string identifier shows "Event not fo
     'the same identified delivery showed "Event not found" ' + notFound.length + ' times',
   )
 })
+
+// Codex day1 r10 F1 (its reproduction, kept), then both directions, distinct deliveries and a later valid
+// observation. One "Event not found" per notification identity (string identifier and date), whether a
+// given observation of it was readable or not; an error never stops a later valid observation opening.
+const TAP = 'expo.modules.notifications.actions.DEFAULT'
+const changing = (identifier: string, date: number, order: ('throw' | 'bad' | 'good')[]) => {
+  let reads = 0
+  const content = {
+    get data() {
+      const step = order[Math.min(reads++, order.length - 1)]
+      if (step === 'throw') throw new Error('unreadable')
+      return step === 'bad' ? { eventId: '../bad', pushId: 'p1' } : { eventId: 'evt-1', pushId: 'p1' }
+    },
+  }
+  return { actionIdentifier: TAP, notification: { date, request: { identifier, content } } }
+}
+const notFoundCount = () => stub.state.alerts.filter((a: unknown[]) => a[0] === 'Event not found').length
+
+test('Codex day1 r10 F1: a bad delivery first unreadable then readable is shown once', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  quiet(hook)
+  const response = changing('same-delivery', 1700000000000, ['throw', 'bad'])
+  quiet(() => stub.state.listeners[0](response))
+  quiet(() => stub.state.listeners[0](response))
+  assert.equal(notFoundCount(), 1)
+})
+
+test('Codex day1 r10 F1: a bad delivery first readable then unreadable is shown once', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  quiet(hook)
+  const response = changing('same-delivery-2', 1700000000000, ['bad', 'throw'])
+  quiet(() => stub.state.listeners[0](response))
+  quiet(() => stub.state.listeners[0](response))
+  assert.equal(notFoundCount(), 1)
+})
+
+test('Codex day1 r10 F1: deliveries with different identifiers or dates each show their own error', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  quiet(hook)
+  quiet(() => stub.state.listeners[0](changing('a', 1700000000000, ['throw'])))
+  quiet(() => stub.state.listeners[0](changing('b', 1700000000000, ['bad'])))
+  quiet(() => stub.state.listeners[0](changing('a', 1700000000001, ['bad'])))
+  assert.equal(notFoundCount(), 3)
+})
+
+test('Codex day1 r10 F1: after an unreadable and a readable bad observation, a valid one still opens', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  quiet(hook)
+  const response = changing('same-delivery-3', 1700000000000, ['throw', 'bad', 'good'])
+  quiet(() => stub.state.listeners[0](response))
+  quiet(() => stub.state.listeners[0](response))
+  quiet(() => stub.state.listeners[0](response))
+  assert.equal(notFoundCount(), 1)
+  assert.deepEqual(stub.state.navigations, ['evt-1'])
+})
+
+test('Codex day1 r10 F1: distinct readable bad deliveries sharing an identifier and date each show their error', async () => {
+  stub.disk.clear()
+  const hook = await newProcess()
+  quiet(hook)
+  const bad = (eventId: string) => ({
+    actionIdentifier: TAP,
+    notification: {
+      date: 1700000000000,
+      request: { identifier: 'tag-1', content: { data: { eventId, pushId: 'p1' } } },
+    },
+  })
+  quiet(() => stub.state.listeners[0](bad('../a')))
+  quiet(() => stub.state.listeners[0](bad('../b')))
+  quiet(() => stub.state.listeners[0](bad('../a')))
+  assert.equal(notFoundCount(), 2)
+})

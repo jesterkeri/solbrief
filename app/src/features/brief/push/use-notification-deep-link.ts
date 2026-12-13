@@ -22,6 +22,18 @@ import {
 // identifier and action (or none) and a numeric date; a response with any other type is malformed and must not
 // navigate, even with a valid eventId. A hostile object (throwing getter, proxy) makes this throw,
 // and the caller treats that as malformed too.
+// "Event not found" across readable and unreadable observations of one notification (Codex day1 r10
+// F1). An unreadable observation reveals at most the notification's identity (its string identifier and
+// its date, when that is a finite number), not its payload. So: an unreadable one is shown once per
+// identity, and not after a readable bad observation of that identity; a readable bad one is shown once
+// per full key (identifier, date, eventId, pushId) as before, and not after an unreadable observation of
+// its identity. Distinct readable deliveries sharing an identity still each show their error. Stated
+// limit: an unreadable observation is merged with every bad observation of its identity. The prefixes
+// keep these keys apart from those of taps that open, so an error never stops a later valid one opening.
+function identityKey(kind: 'error-id' | 'error-unreadable', identifier: string, date: number | undefined): string {
+  return JSON.stringify([kind, identifier, date !== undefined && Number.isFinite(date) ? date : null])
+}
+
 function readTap(response: Notifications.NotificationResponse) {
   const identifier: unknown = response?.notification?.request?.identifier
   const date: unknown = response?.notification?.date
@@ -43,6 +55,9 @@ function readTap(response: Notifications.NotificationResponse) {
   // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
   return {
+    // The notification's identity, when it has a string identifier (Codex day1 r10 F1).
+    identity:
+      typeof identifier === 'string' ? { identifier, date: typeof date === 'number' ? date : undefined } : undefined,
     hasIdentifier: typeof identifier === 'string',
     described,
     eventId: event.value,
@@ -196,11 +211,12 @@ export function useNotificationDeepLink() {
         tap = readTap(read)
       } catch {
         // An unreadable response with a string identifier read before the failure can be told apart
-        // from other bad taps: it shows "Event not found" once (adversary r38). Its key has its own
-        // prefix, so it never matches a readable tap's key.
+        // from other bad taps: it shows "Event not found" once (adversary r38), under the same key a
+        // readable bad observation of that notification uses (Codex day1 r10 F1).
         if (partial.identifier !== undefined) {
-          const unreadableKey = JSON.stringify(['unreadable', partial.identifier, partial.date ?? null])
-          if (wasHandled(unreadableKey) === true) {
+          const unreadableKey = identityKey('error-unreadable', partial.identifier, partial.date)
+          const seenReadable = identityKey('error-id', partial.identifier, partial.date)
+          if (wasHandled(unreadableKey) === true || wasHandled(seenReadable) === true) {
             return
           }
           remember(unreadableKey, true)
@@ -248,12 +264,21 @@ export function useNotificationDeepLink() {
       // Otherwise every bad tap would share one key and only the first would ever show the error.
       if (tap.wellFormed ? tap.identified : tap.hasIdentifier) {
         // Its own key prefix: an error shown for a delivery never counts as that delivery opened, so a
-        // later observation of it that would open still opens (Codex day1 r9 F1).
+        // later observation of it that would open still opens (Codex day1 r9 F1). With a string identifier
+        // it is also matched against, and marks, the notification's identity for the unreadable branch
+        // (Codex day1 r10 F1).
         const errorKey = JSON.stringify(['error', key])
-        if (wasHandled(errorKey) === true) {
+        const id = tap.identity
+        if (
+          wasHandled(errorKey) === true ||
+          (id !== undefined && wasHandled(identityKey('error-unreadable', id.identifier, id.date)) === true)
+        ) {
           return
         }
         remember(errorKey, true)
+        if (id !== undefined) {
+          remember(identityKey('error-id', id.identifier, id.date), true)
+        }
       }
       setShownTap(
         shown,
