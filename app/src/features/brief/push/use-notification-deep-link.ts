@@ -247,10 +247,13 @@ export function useNotificationDeepLink() {
       // (adversary r37; a wrong-typed identifier says nothing, so two such taps are not merged by date).
       // Otherwise every bad tap would share one key and only the first would ever show the error.
       if (tap.wellFormed ? tap.identified : tap.hasIdentifier) {
-        if (wasHandled(key) === true) {
+        // Its own key prefix: an error shown for a delivery never counts as that delivery opened, so a
+        // later observation of it that would open still opens (Codex day1 r9 F1).
+        const errorKey = JSON.stringify(['error', key])
+        if (wasHandled(errorKey) === true) {
           return
         }
-        remember(key, true)
+        remember(errorKey, true)
       }
       setShownTap(
         shown,

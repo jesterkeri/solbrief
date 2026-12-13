@@ -108,7 +108,7 @@ for (const [name, response] of [
   })
 }
 
-test('R29-2: when 2000 bad taps (none opened) could not be saved, the held-back alert does not claim they were opened', async () => {
+test('R29-2: when 2000 bad taps (none opened) could not be saved, a good tap still opens with no alert', async () => {
   stub.disk.clear()
   const { hook } = await newProcess()
   quiet(hook)
