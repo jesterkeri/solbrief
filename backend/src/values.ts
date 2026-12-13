@@ -32,8 +32,19 @@ export function numberOrUndefined(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-// Solana transaction signatures are base58, 64 bytes (87 or 88 chars). Anything else is rejected.
-export const SOLANA_SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+// Solana transaction signatures are 64 bytes in base58: 86 to 88 characters (87 or 88 without leading
+// zero bytes), and they decode to exactly 64 bytes. Anything else is rejected (adversary rk39: the
+// earlier 64-90 range let impossible lengths through as signatures).
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function isSolanaSignature(s: unknown): s is string {
+  if (typeof s !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(s)) return false;
+  let zeros = 0;
+  while (zeros < s.length && s[zeros] === "1") zeros++;
+  let n = 0n;
+  for (let i = zeros; i < s.length; i++) n = n * 58n + BigInt(BASE58.indexOf(s[i]!));
+  const bytes = n === 0n ? 0 : Math.ceil(n.toString(16).length / 2);
+  return zeros + bytes === 64;
+}
 
 // Cuts text to at most `max` UTF-16 units (a storage bound) between characters as people see them, never
 // inside a flag or emoji, and ends a cut with an ellipsis, so whoever quotes it can see it was cut

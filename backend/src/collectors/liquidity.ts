@@ -3,7 +3,7 @@ import { NETWORK, STARTER_TOKENS, type StarterToken } from "../config";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
-import { isoOrUndefined, numberOrUndefined, SOLANA_SIGNATURE_RE } from "../values";
+import { isoOrUndefined, isSolanaSignature, numberOrUndefined } from "../values";
 
 // Endpoint: GET /onchain/networks/{network}/pools/{pool_address}/liquidity_events
 //   params used: kind=remove, per_page=50 (1..50)
@@ -26,7 +26,7 @@ export async function parseLiquidity(json: unknown, token: StarterToken): Promis
   const unknown = new Set<string>();
   for (const row of data) {
     const a = (row as { attributes?: Record<string, unknown> })?.attributes;
-    if (!a || a.kind !== "remove" || typeof a.tx_hash !== "string" || !SOLANA_SIGNATURE_RE.test(a.tx_hash)) continue;
+    if (!a || a.kind !== "remove" || !isSolanaSignature(a.tx_hash)) continue;
     const observedAt = isoOrUndefined(a.block_timestamp);
     const usd = numberOrUndefined(a.volume_in_usd);
     // A withdrawal without a real timestamp or USD amount is not stored (never defaulted to now or 0).
