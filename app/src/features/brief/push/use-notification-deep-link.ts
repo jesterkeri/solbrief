@@ -84,12 +84,11 @@ function setPending(key: string) {
   }
 }
 
-// The handler of the effect running now, in any mounted instance of the hook. Try again calls it, so an
-// alert shown before the effect re-ran or the hook remounted still works; with no hook mounted it does
-// nothing.
-const live: { current: ((response: Notifications.NotificationResponse, retry?: boolean) => void) | null } = {
-  current: null,
-}
+// The handlers of the effects running now, one per mounted instance of the hook, newest last. Try again
+// calls the newest, so an alert shown before the effect re-ran or the hook remounted still works while
+// any instance is mounted; with none mounted it does nothing.
+type Handler = (response: Notifications.NotificationResponse, retry?: boolean) => void
+const live: Handler[] = []
 
 // Saving the record is a guard, not the action: if storage fails, the tap still counts as opened.
 function remember(key: string) {
@@ -123,7 +122,7 @@ export function useNotificationDeepLink() {
       const cannotOpen = (message: string) =>
         Alert.alert('Could not open the event', message, [
           { style: 'cancel', text: 'Cancel' },
-          { onPress: () => live.current?.(response, true), text: 'Try again' },
+          { onPress: () => live.at(-1)?.(response, true), text: 'Try again' },
         ])
       let tap: ReturnType<typeof readTap>
       try {
@@ -220,15 +219,16 @@ export function useNotificationDeepLink() {
         console.warn('Could not clear the last notification response', error),
       )
     }
-    live.current = handle
+    live.push(handle)
     const last = Notifications.getLastNotificationResponse()
     if (last) {
       handle(last)
     }
     const sub = Notifications.addNotificationResponseReceivedListener(handle)
     return () => {
-      if (live.current === handle) {
-        live.current = null
+      const at = live.indexOf(handle)
+      if (at >= 0) {
+        live.splice(at, 1)
       }
       sub.remove()
     }
