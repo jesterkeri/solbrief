@@ -1,0 +1,23 @@
+-- Phones that receive alerts. token = the Expo push token (the only identity; knowing it is what
+-- lets a caller change or remove its profile). profile = the ranker's UserProfile without
+-- pushedEventIds (that comes from `pushes`).
+CREATE TABLE devices (
+  token         TEXT PRIMARY KEY,
+  profile       TEXT NOT NULL,            -- JSON
+  registered_at TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  last_push_at  TEXT                      -- ISO; one alert per device per window
+);
+
+-- One row per (device, event) ever alerted. The row is written BEFORE the send, so an event is
+-- alerted at most once per device even when a send fails or its outcome is unknown.
+CREATE TABLE pushes (
+  token    TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  push_id  TEXT NOT NULL,                 -- sent in the notification's data; the app keys taps by it
+  sent_at  TEXT NOT NULL,
+  status   TEXT NOT NULL,                 -- claimed | sent | failed
+  ticket   TEXT,                          -- Expo ticket id when sent, or Expo's error code
+  PRIMARY KEY (token, event_id)
+);
+CREATE INDEX pushes_event ON pushes (event_id);

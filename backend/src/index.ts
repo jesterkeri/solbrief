@@ -4,7 +4,9 @@ import { collectNpm } from "./collectors/npm";
 import { collectPrices } from "./collectors/prices";
 import { collectSuperteam } from "./collectors/superteam";
 import { EVENT_TYPES } from "./config";
+import { parseRegistration, parseToken, readJson, register, unregister } from "./devices";
 import { handleProxy } from "./proxy";
+import { sendPushes } from "./push";
 import { runCollector } from "./runner";
 import { rowToEvent } from "./store";
 import type { Env } from "./types";
@@ -48,8 +50,26 @@ export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: s
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     const url = new URL(req.url);
+    if (url.pathname === "/devices") {
+      if (req.method !== "POST" && req.method !== "DELETE") return J({ error: "method not allowed" }, 405, { allow: "POST, DELETE" });
+      try {
+        const body = await readJson(req);
+        if (req.method === "DELETE") {
+          const token = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 ? parseToken((body as { token?: unknown }).token) : null;
+          if (!token) return J({ error: "bad request" }, 400);
+          await unregister(env, token);
+          return J({ ok: true });
+        }
+        const r = parseRegistration(body);
+        if (!r) return J({ error: "bad request" }, 400);
+        return (await register(env, r, new Date())) === "registered" ? J({ ok: true }) : J({ error: "full" }, 503);
+      } catch (e) {
+        console.error("[devices] failed:", (e as Error)?.name);
+        return J({ error: "internal error" }, 500);
+      }
+    }
+    if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     try {
       if (url.pathname === "/health") {
         await env.DB.prepare("SELECT 1").first();
@@ -93,6 +113,9 @@ export default {
         break;
       case "*/20 * * * *":
         ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
+        break;
+      case "5,35 * * * *":
+        ctx.waitUntil(runCollector(env, "push", () => sendPushes(env, new Date())));
         break;
       default:
         console.error("[scheduled] unknown cron");

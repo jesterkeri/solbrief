@@ -2,7 +2,7 @@ name = "solbrief-backend"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# Four cron triggers (Workers Free allows 5 per account). Each fires its own
+# Five cron triggers (Workers Free allows 5 per account). Each fires its own
 # invocation with its own subrequest budget (50 on Free).
 [triggers]
 crons = [
@@ -10,6 +10,7 @@ crons = [
   "7 * * * *",     # Superteam Earn listings
   "23 */6 * * *",  # npm registry
   "*/20 * * * *",  # Discovery agent: one queued page verified per run; one OpenRouter call a day
+  "5,35 * * * *",  # Push sender: one alert per phone per 30-minute window, through Expo
 ]
 
 [[d1_databases]]
