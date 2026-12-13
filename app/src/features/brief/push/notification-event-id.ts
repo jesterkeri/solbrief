@@ -79,6 +79,7 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 const NOT_AN_OBJECT = '[not an object]'
 export function snapshot(response: unknown): unknown {
   const reads = new Map<object, Map<string, unknown>>()
+  const keyNames = new Map<object, string[]>()
   const get = (from: Record<string, unknown>, key: string): unknown => {
     let seen = reads.get(from)
     if (!seen) {
@@ -101,7 +102,13 @@ export function snapshot(response: unknown): unknown {
     }
     const out: Record<string, unknown> = {}
     if (namesOnly) {
-      for (const k of Object.keys(from)) {
+      // Key names are observed once per object too (adversary r37): a shared object lists the same keys.
+      let names = keyNames.get(from)
+      if (!names) {
+        names = Object.keys(from)
+        keyNames.set(from, names)
+      }
+      for (const k of names) {
         put(out, k, undefined) // the name only; the value is not read
       }
     }

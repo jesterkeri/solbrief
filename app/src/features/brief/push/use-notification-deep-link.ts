@@ -43,6 +43,7 @@ function readTap(response: Notifications.NotificationResponse) {
   // found") without either cannot be told apart from other bad taps, so it is not deduped.
   const identified = typeof identifier === 'string' || (dateOk && typeof date === 'number')
   return {
+    hasIdentifier: typeof identifier === 'string',
     described,
     eventId: event.value,
     eventIdInvalid: event.state === 'invalid',
@@ -231,8 +232,10 @@ export function useNotificationDeepLink() {
         return
       }
       // One that only shows "Event not found" is deduped only when it can be told apart from other bad
-      // taps; otherwise every bad tap would share one key and only the first would ever show the error.
-      if (tap.wellFormed && tap.identified) {
+      // taps: a well-formed one by its identifier or date, a malformed one by its string identifier
+      // (adversary r37; a wrong-typed identifier says nothing, so two such taps are not merged by date).
+      // Otherwise every bad tap would share one key and only the first would ever show the error.
+      if (tap.wellFormed ? tap.identified : tap.hasIdentifier) {
         if (wasHandled(key) === true) {
           return
         }
