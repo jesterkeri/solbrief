@@ -156,10 +156,8 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
       : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
     // No structured region is not proof that anyone may apply: say so, and quote who can apply if the
     // listing states it (free text the ranker does not evaluate).
-    // The Superteam collector writes "not specified" when a listing states nothing: that is not a quote.
     // Quoted as the listing wrote it, line breaks and spacing included; only outer whitespace is trimmed.
-    const rawElig = (e.requirements?.eligibility ?? "").trim();
-    const elig = /^not specified$/i.test(rawElig) ? "" : rawElig;
+    const elig = (e.requirements?.eligibility ?? "").trim();
     // A region says where, not who: the listing's own eligibility text is quoted whenever it has some.
     const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
     const where = openToAll ? `Its region is listed as Global${asks}.`

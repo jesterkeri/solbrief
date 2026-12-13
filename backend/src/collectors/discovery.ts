@@ -216,6 +216,10 @@ const NAMED: Record<string, string> = {
   larr: "\u2190", verbar: "|", vert: "|", colon: ":", comma: ",", period: ".", excl: "!", quest: "?", num: "#",
   dollar: "$", percnt: "%", lpar: "(", rpar: ")", plus: "+", equals: "=", sol: "/", bsol: "\\",
 };
+// What HTML reads numeric references 128-159 as; an unassigned slot keeps its own code point.
+const WIN1252 = ["\u20AC", undefined, "\u201A", "\u0192", "\u201E", "\u2026", "\u2020", "\u2021", "\u02C6", "\u2030",
+  "\u0160", "\u2039", "\u0152", undefined, "\u017D", undefined, undefined, "\u2018", "\u2019", "\u201C", "\u201D",
+  "\u2022", "\u2013", "\u2014", "\u02DC", "\u2122", "\u0161", "\u203A", "\u0153", undefined, "\u017E", "\u0178"];
 // HTML's Latin-1 names, in code point order from U+00A0.
 const LATIN1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute " +
   "micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil " +
@@ -230,23 +234,25 @@ const decode = (t: string) =>
     const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
     // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
     if (cp === 160) return " ";
+    // Like a browser, 128-159 are read as windows-1252 (&#150; is an en dash), not control characters (rk14).
+    if (cp >= 0x80 && cp <= 0x9f) return WIN1252[cp - 0x80] ?? String.fromCodePoint(cp);
     return cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? "\uFFFD" : String.fromCodePoint(cp);
   });
 
-export function scanPage(html: string): { text: string; title?: string } {
+export function scanPage(html: string): { text: string; shown: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
   // Positions found in `lower` are used to slice `html`, so the two must have the same length. A few
   // characters lowercase to two units (U+0130 "İ"); then only ASCII is lowercased (adversary rk13).
   let lower = html.toLowerCase();
   if (lower.length !== html.length) lower = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
   const parts: string[] = [];
-  let i = 0, title: string | undefined, inBody = false;
+  let i = 0, title: string | undefined, inBody = false, titleSeen = false;
   // Name test without allocating: is lower[from..to) exactly `n`?
   const is = (from: number, to: number, n: string) => to - from === n.length && lower.startsWith(n, from);
   while (i < lower.length) {
     const lt = lower.indexOf("<", i);
-    if (lt < 0) { parts.push(lower.slice(i)); break; }
-    parts.push(lt > i ? lower.slice(i, lt) + " " : " ");
+    if (lt < 0) { parts.push(html.slice(i)); break; }
+    parts.push(lt > i ? html.slice(i, lt) + " " : " ");
     if (lower.charCodeAt(lt + 1) === 33 && lower.startsWith("<!--", lt)) {
       const end = lower.indexOf("-->", lt + 4);
       if (end < 0) break;
@@ -267,7 +273,9 @@ export function scanPage(html: string): { text: string; title?: string } {
     if (is(from, to, "title")) {
       const end = lower.indexOf("</title", i);
       if (end < 0) break;
-      if (!title && !inBody) {
+      // The first <title> decides; one too short to name anything means no title, not the next one (rk14).
+      if (!titleSeen && !inBody) {
+        titleSeen = true;
         const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         if (t.length >= 3) title = cutText(t, 200); // marked cut, whole characters (adversary rk11)
       }
@@ -284,8 +292,11 @@ export function scanPage(html: string): { text: string; title?: string } {
     if (end < 0) break;
     i = end;
   }
-  const text = parts.join("");
-  return { text: (text.includes("&") ? decode(text) : text).replace(/\s+/g, " "), ...(title ? { title } : {}) };
+  // `shown` keeps the page's case, so a stored quote can be the page's own words; `text` is its lowercase
+  // for matching (adversary rk14).
+  const joined = parts.join("");
+  const shown = (joined.includes("&") ? decode(joined) : joined).replace(/\s+/g, " ");
+  return { text: shown.toLowerCase(), shown, ...(title ? { title } : {}) };
 }
 
 export const pageText = (html: string) => scanPage(html).text;
@@ -351,8 +362,13 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   } catch { return undefined; }
   // Cheap pre-check on the raw page before the full scan (saves CPU on pages that cannot pass).
   if (!html.toLowerCase().includes("solana")) return undefined;
-  const { text, title } = scanPage(html);
-  if (!text.includes("solana") || !text.includes(norm(quote))) return undefined;
+  const { text, shown, title } = scanPage(html);
+  const at = text.indexOf(norm(quote));
+  if (!text.includes("solana") || at < 0) return undefined;
+  // The quote stored is the page's own words at that place, not the model's copy of them (adversary
+  // rk14). If lowercasing changed the length (rare characters), positions do not line up: dropped.
+  if (text.length !== shown.length) return undefined;
+  const pageQuote = shown.slice(at, at + norm(quote).length);
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
@@ -368,7 +384,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     type: "opportunity",
     observedAt: now.toISOString(), // when we found it; the page's own publish time is not known
     subject: {},
-    evidence: { source: "web", url: u.toString(), listingType: c.kind, title, deadlineQuote: quote, foundBy: MODEL,
+    evidence: { source: "web", url: u.toString(), listingType: c.kind, title, deadlineQuote: pageQuote, foundBy: MODEL,
       ...(prize ? { prizeText: prize } : {}) },
     deadline,
   };

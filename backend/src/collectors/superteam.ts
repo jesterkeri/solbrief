@@ -52,8 +52,9 @@ const SLUG_RE = /^[a-z0-9-]{1,200}$/;
 // What the listing states about who may apply or what applicants must provide. Superteam's
 // `requirements` is free text; its `eligibility` array holds the application's questions, each marked
 // (optional) when the listing says so: worded "asks", never "must", since a question may be optional
-// (adversary rk12). "not specified" only when the listing states neither.
-function eligibilityOf(detail: Record<string, unknown>): string {
+// (adversary rk12). Undefined when the listing states neither: no stand-in text a reader could take for
+// the listing's own (adversary rk14).
+function eligibilityOf(detail: Record<string, unknown>): string | undefined {
   if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000);
   const qs = Array.isArray(detail.eligibility)
     ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
@@ -61,7 +62,7 @@ function eligibilityOf(detail: Record<string, unknown>): string {
     : [];
   // At most 10 questions; more are marked as left out.
   const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;
-  return qs.length ? `The application asks: ${shown.join("; ")}` : "not specified";
+  return qs.length ? `The application asks: ${shown.join("; ")}` : undefined;
 }
 
 // `listSlug` is the slug from the listings index (validated in parseList). Identity and URL come
@@ -104,7 +105,7 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),
       ...(typeof detail.rewardAmount === "number" && numberOrUndefined(detail.rewardAmount) !== undefined ? { rewardAmount: detail.rewardAmount } : {}),
     },
-    requirements: { skills: skillsOf(detail.skills), ...(region ? { region: [region] } : {}), eligibility: req },
+    requirements: { skills: skillsOf(detail.skills), ...(region ? { region: [region] } : {}), ...(req ? { eligibility: req } : {}) },
   };
   const deadline = isoOrUndefined(detail.deadline, "deadline");
   if (deadline) e.deadline = deadline;

@@ -10,9 +10,10 @@ const user: UserProfile = { followedTokens: ["JUP"], followedPools: [], holdings
 
 describe("adversary rk4", () => {
   it("a real collector event with no stated eligibility is not described as the listing asking something", async () => {
-    // Built with the repo's own collector: no requirements text and no eligibility questions gives "not specified".
+    // Built with the repo's own collector: no requirements text and no eligibility questions. Changed after
+    // adversary rk14 (was: the collector stores "not specified"): it now stores no eligibility at all.
     const e = await toEvent({ slug: "no-elig", title: "T", type: "bounty", publishedAt: ago(1), deadline: ahead(12), skills: [{ skills: "Video", subskills: [] }] });
-    expect(e.requirements?.eligibility).toBe("not specified");
+    expect(e.requirements?.eligibility).toBeUndefined();
     const r = rank(user, [e], now);
     const text = r.reasons[e.id]!.join(" ");
     expect(text).not.toMatch(/the listing asks: "not specified"/);
