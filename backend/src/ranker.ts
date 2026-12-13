@@ -86,6 +86,20 @@ function freshness(e: Event, now: Date): number {
   return FRESH_MAX_POINTS * clamp01(1 - (Number.isFinite(age) ? age : FRESH_WINDOW_HOURS) / FRESH_WINDOW_HOURS);
 }
 
+// The times at which anything time-dependent in this event's score or eligibility changes: it becomes
+// known, freshness starts and stops falling, deadline points start and stop rising, an age limit or the
+// deadline passes. Between two consecutive points every score is linear in time and every eligibility is
+// constant, so whether one event is the push over a whole interval is decided by rank() at the interval's
+// ends and at these points inside it (the push sender, adversary ps20).
+export function changePoints(e: Event): number[] {
+  const at = Date.parse(e.observedAt);
+  if (!Number.isFinite(at)) return [];
+  const pts = [at - CLOCK_SKEW_MS, at, at + FRESH_WINDOW_HOURS * HOUR, at + MAX_PUSH_AGE_HOURS * HOUR, at + SDK_MAX_PUSH_AGE_HOURS * HOUR];
+  const dl = e.type === "opportunity" && e.deadline ? Date.parse(e.deadline) : NaN;
+  if (Number.isFinite(dl)) pts.push(dl - DEADLINE_WINDOW_HOURS * HOUR, dl - DEADLINE_FULL_HOURS * HOUR, dl);
+  return pts;
+}
+
 // An event with a readable time no later than `now` (plus clock skew). Anything else is not known yet.
 function known(e: Event, now: Date): boolean {
   const at = Date.parse(e.observedAt);
