@@ -229,13 +229,22 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     if (list) list.push(id); else pushed.set(t, [id]);
   }
 
+  // The claim's clock is read here, before ranking, and each phone is ranked at that time: everything
+  // that depends on time (the age limits, the push bar, an opportunity's deadline) is judged at the same
+  // instant the claim stores and checks, with no await between the ranking and the claim statement, so
+  // an event that ages out after the load is not sent (Codex push r7 F1).
+  const claimRead = clock().getTime();
+  const claimAt = Math.max(now.getTime(), claimRead);
+  let wentBack = claimRead < now.getTime();
+  const at = new Date(claimAt).toISOString();
+  const rankAt = new Date(claimAt);
   const planned: (Sent & { stored: string; row: Record<string, unknown> })[] = [];
   for (const { token, profile, stored } of phones) {
     let r;
     try {
       // Only events that could push for this phone are ranked: the ranker scores each event on its own,
       // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
-      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), now);
+      r = rank({ ...profile, pushedEventIds: pushed.get(token) ?? [] }, events.filter((e) => couldPush(profile, e)), rankAt);
     } catch (e) {
       console.error("[push] rank failed:", (e as Error)?.name); // this phone only
       continue;
@@ -259,15 +268,11 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // the load (which could have ranked above the chosen one) is ranked at the phone's next run, and the
   // push sent is still one the ranker picks for the stored profile and event. A change after the claim
   // does not stop the send (like DELETE after the claim).
-  // The claim reads the clock again and checks the window against that reading. The time stored while
+  // The claim's clock (read above, before ranking) is checked against the window. The time stored while
   // the push is in flight is never earlier than the run's start; once the Expo request returns, the time
   // read then replaces it (Codex push r3 F1). A claim reading earlier than the start shows the clock
   // went back (adversary ps11): the window is then checked from the earlier reading (it only blocks
   // more), and the push's time is stored conservatively below.
-  const claimRead = clock().getTime();
-  const claimAt = Math.max(now.getTime(), claimRead);
-  let wentBack = claimRead < now.getTime();
-  const at = new Date(claimAt).toISOString();
   const claim = env.DB.prepare(
     `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
      SELECT ?1, ?2, ?3, ?4, 'claimed'
