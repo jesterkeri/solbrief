@@ -54,3 +54,14 @@ describe("collector text follow-ups (rk17)", () => {
     expect(r.runnerUp).not.toMatch(/qualified/);
   });
 });
+
+describe("collector text follow-ups (rk18)", () => {
+  const huge = "a" + "́".repeat(1200); // one character people see, longer than any bound
+  it("text with no whole character inside its bound is not stored as a bare ellipsis", async () => {
+    const e = await toEvent({ slug: "z", title: "T", type: "bounty", requirements: huge, sponsor: { name: huge } });
+    expect(e.requirements?.eligibility).toBeUndefined();
+    expect(e.evidence.sponsor).toBeUndefined();
+    const q = await toEvent({ slug: "z2", title: "T", type: "bounty", eligibility: [{ question: huge, optional: true }, { question: "Q2" }] });
+    expect(q.requirements?.eligibility).toBe("The application asks: Q2");
+  });
+});

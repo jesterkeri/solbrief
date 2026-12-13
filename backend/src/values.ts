@@ -44,5 +44,7 @@ export function cutText(t: string, max: number): string {
     if (out.length + segment.length > max - 1) break;
     out += segment;
   }
-  return out + "\u2026";
+  // Not even one whole character fits: nothing is stored rather than a bare ellipsis standing in for
+  // the text (adversary rk18). Callers treat "" as no text.
+  return out ? out + "\u2026" : "";
 }

@@ -57,11 +57,11 @@ const SLUG_RE = /^[a-z0-9-]{1,200}$/;
 // (adversary rk12). Undefined when the listing states neither: no stand-in text a reader could take for
 // the listing's own (adversary rk14).
 function eligibilityOf(detail: Record<string, unknown>): string | undefined {
-  if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000);
+  if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000) || undefined;
   const qs = Array.isArray(detail.eligibility)
     ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
       // The "(optional)" mark counts toward the 200 (adversary rk17 suspicion).
-      ? [q.optional === true ? cutText(q.question.trim(), 189) + " (optional)" : cutText(q.question.trim(), 200)] : []))
+      ? [q.optional === true ? cutText(q.question.trim(), 189) + " (optional)" : cutText(q.question.trim(), 200)].filter((t) => t && t !== " (optional)") : []))
     : [];
   // At most 10 questions; more are marked as left out.
   const shown = qs.length > 10 ? [...qs.slice(0, 10), "\u2026"] : qs;
@@ -76,7 +76,7 @@ function eligibilityOf(detail: Record<string, unknown>): string | undefined {
 export function sponsorOf(raw: unknown): { sponsor?: string; sponsorVerified?: boolean; superteamChapter?: boolean } {
   if (!raw || typeof raw !== "object") return {};
   const s = raw as { name?: unknown; isVerified?: unknown; chapter?: unknown };
-  const name = typeof s.name === "string" && s.name.trim() ? cutText(s.name.trim(), 100) : undefined;
+  const name = typeof s.name === "string" && s.name.trim() ? cutText(s.name.trim(), 100) || undefined : undefined;
   const verified = typeof s.isVerified === "boolean" ? s.isVerified : undefined;
   const chapterId = s.chapter && typeof s.chapter === "object" ? (s.chapter as { id?: unknown }).id : undefined;
   return {
@@ -102,7 +102,7 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
     evidence: {
       source: "superteam",
       url: `https://superteam.fun/earn/listing/${slug}`,
-      ...(typeof detail.title === "string" && detail.title.trim() ? { title: cutText(detail.title.trim(), 200) } : {}),
+      ...(typeof detail.title === "string" && cutText(detail.title.trim(), 200) ? { title: cutText(detail.title.trim(), 200) } : {}),
       ...sponsorOf(detail.sponsor ?? listSponsor),
       ...(detail.type === "bounty" || detail.type === "project" || detail.type === "hackathon" ? { listingType: detail.type } : {}),
       ...(typeof detail.token === "string" ? { rewardToken: detail.token } : {}),

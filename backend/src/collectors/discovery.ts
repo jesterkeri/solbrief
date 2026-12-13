@@ -70,7 +70,7 @@ export function parseCandidates(content: unknown): Candidate[] {
     if (typeof c.title !== "string" || typeof c.url !== "string" || typeof c.deadline !== "string" || typeof c.deadlineQuote !== "string") continue;
     if (c.kind !== "hackathon" && c.kind !== "bounty") continue;
     out.push({ title: c.title, url: c.url, kind: c.kind, deadline: c.deadline, deadlineQuote: c.deadlineQuote,
-      ...(typeof c.prize === "string" && c.prize.trim() ? { prize: cutText(c.prize.trim(), 120) } : {}) });
+      ...(typeof c.prize === "string" && cutText(c.prize.trim(), 120) ? { prize: cutText(c.prize.trim(), 120) } : {}) });
   }
   return out;
 }
@@ -288,7 +288,7 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
         titleSeen = true;
         const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
         // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
-        if (hasChars(t, 3)) title = cutText(t, 200);
+        if (hasChars(t, 3)) title = cutText(t, 200) || undefined;
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
@@ -416,6 +416,8 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     for (const m of shown.matchAll(re)) {
       const i = m.index, j = i + m[0].length;
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
+      // Not the tail of a larger figure: "500" in "1,500" or "5" in "0.5" (adversary rk18).
+      if ((shown[i - 1] === "," || shown[i - 1] === ".") && /[0-9]/.test(shown[i - 2] ?? "")) continue;
       if ((shown[j] === "," || shown[j] === ".") && /[0-9]/.test(shown[j + 1] ?? "")) continue;
       prize = words.join(" ");
       break;
