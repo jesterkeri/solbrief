@@ -178,7 +178,9 @@ export async function collectSuperteam(env: Env): Promise<number> {
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
   const ids = await Promise.all(list.map((l) => eventId("op", l.slug)));
-  const nowIso = new Date().toISOString();
+  // One clock reading for the run: skips are read and written against it.
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
 
   const known = new Set<string>();
   const skipped = new Set<string>();
@@ -187,11 +189,15 @@ export async function collectSuperteam(env: Env): Promise<number> {
   if (list.length) {
     const rows = await env.DB.prepare(`SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).all<{ id: string }>();
     for (const r of rows.results) known.add(r.id);
-    const sk = await env.DB.prepare(`SELECT slug, retry_after FROM listing_skips WHERE slug IN (SELECT value FROM json_each(?1))`)
-      .bind(JSON.stringify(list.map((l) => l.slug))).all<{ slug: string; retry_after: string }>();
+    const sk = await env.DB.prepare(`SELECT slug, reason, retry_after FROM listing_skips WHERE slug IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(list.map((l) => l.slug))).all<{ slug: string; reason: string; retry_after: string }>();
     for (const r of sk.results) {
       if (typeof r.slug !== "string") continue;
-      if (typeof r.retry_after === "string" && r.retry_after > nowIso) skipped.add(r.slug);
+      // A retry time further ahead than its reason allows was written by a run whose clock was ahead: it
+      // is due now, so a listing is never hidden past its skip period by one wrong clock (adversary rk53).
+      const hrs = Object.hasOwn(SKIP_HOURS, r.reason) ? SKIP_HOURS[r.reason as keyof typeof SKIP_HOURS] : 0;
+      const latest = new Date(nowMs + hrs * 3600_000).toISOString();
+      if (typeof r.retry_after === "string" && r.retry_after > nowIso && r.retry_after <= latest) skipped.add(r.slug);
       else tried.set(r.slug, typeof r.retry_after === "string" ? r.retry_after : "");
     }
   }
@@ -236,7 +242,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
     const ins = env.DB.prepare(
       `INSERT INTO listing_skips (slug, reason, retry_after) VALUES (?1,?2,?3) ON CONFLICT(slug) DO UPDATE SET reason=?2, retry_after=?3`,
     );
-    await env.DB.batch(skips.map((k) => ins.bind(k.slug, k.reason, new Date(Date.now() + SKIP_HOURS[k.reason] * 3600_000).toISOString())));
+    await env.DB.batch(skips.map((k) => ins.bind(k.slug, k.reason, new Date(nowMs + SKIP_HOURS[k.reason] * 3600_000).toISOString())));
   }
   // Every detail we tried failed (skips are saved above, so they retry): report the run as failed.
   if (fresh.length > 0 && events.length === 0 && skips.every((k) => k.reason === "failed")) {
