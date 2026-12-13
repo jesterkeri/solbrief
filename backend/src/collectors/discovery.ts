@@ -345,7 +345,7 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
     // A whole ISO date: not part of a longer digit run ("2026-12-2031", "12026-12-20"; adversary rk19).
     if (new RegExp(`(?<![0-9])${d.toISOString().slice(0, 10)}(?![0-9])`).test(q)) return true;
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
-    const dd = `0?${day}(?:st|nd|rd|th)?`;
+    const dd = `0?${day}(?:st|nd|rd|th)?(?![.,'\u2019][0-9])`; // not the head of a figure: "December 20,000 USDC"
     // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
     const yr = `(?:(?:\\s*,\\s*|\\s+)(?<ay>[12][0-9]{3})(?![0-9]))?`;
     const pre = `(?:(?<![0-9])(?<py>[12][0-9]{3}),?\\s+)?`;
@@ -448,14 +448,14 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
     for (const m of shown.matchAll(re)) {
       const i = m.index, j = i + m[0].length;
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
-      // Not the tail of a larger figure: "500" in "1,500" or "5" in "0.5" (adversary rk18).
-      if ((shown[i - 1] === "," || shown[i - 1] === ".") && /[0-9]/.test(shown[i - 2] ?? "")) continue;
-      // Nor the tail of one written with a space between thousands: "500" in "1 500" or "1&nbsp;500"
-      // (adversary rk25). "3 500 USDC" meaning three prizes of 500 is also refused; a dropped prize is safe.
-      if (shown[i - 1] === " " && /[0-9]/.test(shown[i - 2] ?? "") && /^[0-9]{3}(?![0-9])/.test(m[0])) continue;
-      if ((shown[j] === "," || shown[j] === ".") && /[0-9]/.test(shown[j + 1] ?? "")) continue;
-      // Nor the head of a larger one: "$500" in "$500 000", "$5" in "$5 million" or "$5k" (adversary rk26).
-      if (/[0-9]$/.test(m[0]) && /^(?: [0-9]{3}(?![0-9])| ?(?:k|m|bn|b|thousand|million|billion|mil|mn)(?![a-z]))/i.test(shown.slice(j, j + 12))) continue;
+      // Not part of a larger figure, whatever separates its digit groups (",", ".", a space, an
+      // apostrophe as in Swiss "1'500", ...): refused when a digit sits right before it or one non-letter
+      // character before it, or, if it ends in a digit, when one non-letter character and a digit or a
+      // magnitude word follow it (adversary rk18, rk25, rk26, rk27 each closed one spelling; this closes
+      // the class). "3 500 USDC" meaning three prizes of 500 is also refused; a dropped prize is safe.
+      if (/[0-9][^\p{L}\p{N}]?$/u.test(shown.slice(Math.max(0, i - 2), i))) continue;
+      if (/[0-9]$/.test(m[0]) && (/^[^\p{L}\p{N}][0-9]/u.test(shown.slice(j, j + 2))
+        || /^[ \u00a0]?(?:k|m|mm|b|bn|t|tn|thousand|million|billion|trillion|mil|mio|mln|mn|lakh|crore)(?![a-z])/i.test(shown.slice(j, j + 12)))) continue;
       prize = words.join(" ");
       break;
     }
