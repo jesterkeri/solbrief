@@ -205,8 +205,9 @@ function skipElement(lower: string, name: string, gt: number): number {
 }
 
 // Character references, decoded in one pass so "&amp;lt;" stays the text "&lt;" (adversary rk12): every
-// numeric reference, and the named ones page titles use. An unknown name stays as written; full HTML
-// decoding comes with the parse5 scanner on the backend branch.
+// numeric reference (leading zeros allowed), and the named ones titles use: the common punctuation set,
+// HTML's Latin-1 names and the legacy uppercase forms. Limit: any other name (and a reference without
+// its semicolon) stays as written; full HTML decoding comes with the parse5 scanner on the backend branch.
 const NAMED: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014",
   hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", laquo: "\u00AB",
@@ -215,8 +216,16 @@ const NAMED: Record<string, string> = {
   larr: "\u2190", verbar: "|", vert: "|", colon: ":", comma: ",", period: ".", excl: "!", quest: "?", num: "#",
   dollar: "$", percnt: "%", lpar: "(", rpar: ")", plus: "+", equals: "=", sol: "/", bsol: "\\",
 };
+// HTML's Latin-1 names, in code point order from U+00A0.
+const LATIN1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute " +
+  "micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil " +
+  "Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute " +
+  "Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute " +
+  "icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml").split(" ");
+LATIN1.forEach((name, i) => { if (!Object.hasOwn(NAMED, name)) NAMED[name] = String.fromCodePoint(0xa0 + i); });
+Object.assign(NAMED, { AMP: "&", LT: "<", GT: ">", QUOT: '"', COPY: "\u00A9", REG: "\u00AE" }); // legacy uppercase forms
 const decode = (t: string) =>
-  t.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z]{2,8}));/g, (m, dec?: string, hex?: string, name?: string) => {
+  t.replace(/&(?:#0*(\d{1,7})|#[xX]0*([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,7}));/g, (m, dec?: string, hex?: string, name?: string) => {
     if (name !== undefined) return Object.hasOwn(NAMED, name) ? NAMED[name]! : m;
     const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
     // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
@@ -226,7 +235,10 @@ const decode = (t: string) =>
 
 export function scanPage(html: string): { text: string; title?: string } {
   if (html.length > PAGE_BYTES) html = html.slice(0, PAGE_BYTES);
-  const lower = html.toLowerCase();
+  // Positions found in `lower` are used to slice `html`, so the two must have the same length. A few
+  // characters lowercase to two units (U+0130 "İ"); then only ASCII is lowercased (adversary rk13).
+  let lower = html.toLowerCase();
+  if (lower.length !== html.length) lower = html.replace(/[A-Z]+/g, (m) => m.toLowerCase());
   const parts: string[] = [];
   let i = 0, title: string | undefined, inBody = false;
   // Name test without allocating: is lower[from..to) exactly `n`?
@@ -345,7 +357,11 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
   if (c.kind === "hackathon" ? !text.includes("hackathon") : !/bount(y|ies)/.test(text)) return undefined;
-  const prize = c.prize && statesExactly(text, norm(c.prize)) ? c.prize : undefined;
+  // Stored only as the page wrote it: the same characters, in the same case, anywhere in the raw page
+  // (spacing between words may differ). Otherwise it is dropped (adversary rk13).
+  const words = c.prize?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const verbatim = words.length > 0 && new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).test(html);
+  const prize = c.prize && verbatim && statesExactly(text, norm(c.prize)) ? words.join(" ") : undefined;
 
   return {
     id: await eventId("op", "web", u.toString()),
