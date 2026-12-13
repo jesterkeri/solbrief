@@ -79,6 +79,9 @@ export function fieldFromResponse(response: Tapped | null | undefined, field: st
 const NOT_AN_OBJECT = '[not an object]'
 // `seen` receives the request identifier and notification date as soon as they are read, so a response
 // that throws later can still be told apart from other bad taps (adversary r38).
+// Key names of each data copy, in the source object's own order, as observed once.
+const observedKeys = new WeakMap<object, string[]>()
+
 export function snapshot(response: unknown, seen: { identifier?: string; date?: number } = {}): unknown {
   const reads = new Map<object, Map<string, unknown>>()
   const keyNames = new Map<object, string[]>()
@@ -120,6 +123,9 @@ export function snapshot(response: unknown, seen: { identifier?: string; date?: 
       for (const k of names) {
         put(out, k, undefined) // the name only; the value is not read
       }
+      // A plain object puts integer-like names first, so the source's own order is kept beside it for
+      // the diagnostic (adversary r42).
+      observedKeys.set(out, [...names])
     }
     for (const k of keys) {
       const v = get(from, k)
@@ -238,5 +244,5 @@ function keysOf(container: unknown): string[] | null {
   if (container == null) {
     return []
   }
-  return isObject(container) ? Object.keys(container as object) : null
+  return isObject(container) ? (observedKeys.get(container) ?? Object.keys(container as object)) : null
 }
