@@ -119,13 +119,17 @@ test('R28-3: nothing exported from notification-event-id.ts exists only for test
     }
   }
   walk(root)
-  const source = files.map((f) => readFileSync(f, 'utf8')).join('\n')
-  // Corrected by the author after the fix: the original check (uses > 1) could only pass if the
-  // helpers stayed exported and gained a caller, so the recommended fix (removing them) failed it.
-  // The rule in the title: an export either has a shipped caller or does not exist.
-  for (const name of ['eventIdFromResponse', 'pushIdFromResponse']) {
-    const exported = new RegExp(`export (function|const) ${name}\\b`).test(source)
-    const uses = source.split(name).length - 1
-    assert.ok(!exported || uses > 1, `${name} is exported but no shipped code calls it (only tests)`)
+  // Corrected by the author twice. The rule in the title: every value notification-event-id.ts exports
+  // is used by some other shipped file (adversary r31 showed that checking two fixed names was weaker).
+  const self = files.find((f) => f.endsWith('/push/notification-event-id.ts'))!
+  const own = readFileSync(self, 'utf8')
+  const others = files
+    .filter((f) => f !== self)
+    .map((f) => readFileSync(f, 'utf8'))
+    .join('\n')
+  const names = [...own.matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)].map((m) => m[1]!)
+  assert.ok(names.length > 0, 'found no exports to check')
+  for (const name of names) {
+    assert.ok(new RegExp(`\\b${name}\\b`).test(others), `${name} is exported but no shipped code calls it (only tests)`)
   }
 })
