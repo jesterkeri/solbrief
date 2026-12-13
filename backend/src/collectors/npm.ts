@@ -54,7 +54,19 @@ export async function collectNpm(env: Env): Promise<number> {
       if (typeof v === "string") {
         try {
           const search = await boundedJson(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(pkg)}&size=5`, { maxBytes: 128 * 1024, timeoutMs: 8000 });
+          // A body that is not a search answer (a rate-limit or error JSON with status 200), or an entry
+          // for this exact version whose date is present but unreadable, says nothing about the
+          // version: the lookup failed (adversary rk45c). An answer without this version, or with no
+          // date for it, is an answer.
+          const objects = (search as { objects?: unknown })?.objects;
+          const entry = Array.isArray(objects)
+            ? objects.map((o) => (o as { package?: Record<string, unknown> })?.package).find((x) => x?.name === pkg)
+            : undefined;
           publishedAt = parsePublishDate(pkg, v, search);
+          if (!Array.isArray(objects) || (entry?.version === v && entry.date !== undefined && publishedAt === undefined)) {
+            dateLookupFailed = true;
+            console.error(`[collector:npm] ${pkg} publish date unavailable: not a search answer or unreadable date`);
+          }
         } catch (e) {
           dateLookupFailed = true;
           console.error(`[collector:npm] ${pkg} publish date unavailable: ${(e as Error).message}`);
@@ -68,8 +80,8 @@ export async function collectNpm(env: Env): Promise<number> {
       const isNew = prev ? p.major > prev.major : p.version === `${p.major}.0.0` && p.event.evidence.publishedAt !== undefined;
       if (isNew) events.push({ id: await eventId("sdk", pkg, p.major), ...p.event });
       // First sight of an X.0.0 whose date lookup failed: whether it is news is unknown, so the package
-      // is not recorded and the next run decides again (adversary rk34). A search that answers without
-      // a date for it is a silent baseline, as above.
+      // is not recorded and the next run decides again (adversary rk34, rk45c). A search that answers
+      // without a date for it is a silent baseline, as above.
       if (!prev && !isNew && dateLookupFailed && p.version === `${p.major}.0.0`) continue;
       // Queued only once this package's event, when it has one, was built: a failure above leaves the
       // package as last seen, so the next run finds the new major again (Codex ranker r6).
