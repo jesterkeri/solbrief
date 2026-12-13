@@ -9,7 +9,10 @@ import { createMMKV } from 'react-native-mmkv'
 // (years of a few pushes a day).
 // Read from storage on every call, never cached in memory, so a new process sees what an old one
 // saved.
-const storage = createMMKV({ id: 'notification-taps' })
+// Opened on first use, inside the read and write guards: storage that cannot even be created counts
+// as an unreadable record, never a crash at app start (adversary r41).
+let storage: ReturnType<typeof createMMKV> | undefined
+const store = () => (storage ??= createMMKV({ id: 'notification-taps' }))
 // Taps known to be on disk, kept in memory too (as disk keys, newest MAX_KEYS), so a later failed
 // read in this process still knows them. Dropping the oldest is safe: it is still on disk.
 const inMemory = new Set<string>()
@@ -59,7 +62,7 @@ function cyrb53(text: string): number {
 function load(): string[] | null {
   let raw: string | undefined
   try {
-    raw = storage.getString(KEY)
+    raw = store().getString(KEY)
   } catch {
     return null
   }
@@ -121,7 +124,7 @@ export function markHandled(key: string, errorOnly = false): void {
   const keys = stored.filter((k) => k !== saved)
   keys.push(saved)
   try {
-    storage.set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
+    store().set(KEY, JSON.stringify(keys.slice(-MAX_KEYS)))
   } catch (error) {
     notSaved()
     throw error

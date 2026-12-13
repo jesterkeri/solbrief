@@ -6,15 +6,20 @@ import { Platform } from 'react-native'
 
 export const BRIEF_CHANNEL_ID = 'brief'
 
-// Show the notification even when the app is in the foreground.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-})
+// Show the notification even when the app is in the foreground. Guarded: this runs when the root
+// layout loads, so a throw here would stop the app from starting (adversary r41).
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  })
+} catch (error) {
+  console.warn('Could not set the foreground notification handler', error)
+}
 
 export type PushRegistration = { status: 'granted'; token: string } | { status: 'error'; message: string }
 
