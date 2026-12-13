@@ -269,8 +269,11 @@ export function useNotificationDeepLink() {
         // (Codex day1 r10 F1).
         const errorKey = JSON.stringify(['error', key])
         const id = tap.identity
+        // Also its plain key: an older build saved a bad tap it showed "Event not found" for under that key
+        // in the frozen record (adversary r48c); a delivery already opened needs no error either.
         if (
           wasHandled(errorKey) === true ||
+          wasHandled(key) === true ||
           (id !== undefined && wasHandled(identityKey('error-unreadable', id.identifier, id.date)) === true)
         ) {
           return
