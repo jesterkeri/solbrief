@@ -26,3 +26,10 @@ describe("collector text follow-ups", () => {
     expect(e.requirements?.skills).toEqual(["Video"]);
   });
 });
+
+describe("collector text follow-ups (rk16)", () => {
+  it("skill names are stored without outer whitespace", async () => {
+    const e = await toEvent({ slug: "s", title: "T", type: "bounty", skills: [{ skills: "Rust ", subskills: [" Video"] }] });
+    expect(e.requirements?.skills).toEqual(["Rust", "Video"]);
+  });
+});

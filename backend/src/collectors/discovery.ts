@@ -205,9 +205,9 @@ function skipElement(lower: string, name: string, gt: number): number {
 }
 
 // Character references, decoded in one pass so "&amp;lt;" stays the text "&lt;" (adversary rk12): every
-// numeric reference (leading zeros allowed), and the named ones titles use: the common punctuation set,
-// HTML's Latin-1 names and the legacy uppercase forms. Limit: any other name (and a reference without
-// its semicolon) stays as written; full HTML decoding comes with the parse5 scanner on the backend branch.
+// numeric reference (any length, with or without its semicolon, as browsers read it), and the named
+// ones titles use: the common punctuation set, HTML's Latin-1 names and the legacy uppercase forms.
+// Limit: any other name (and a named reference without its semicolon) stays as written; full HTML decoding comes with the parse5 scanner on the backend branch.
 const NAMED: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014",
   hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", laquo: "\u00AB",
@@ -236,7 +236,7 @@ const LATIN1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laqu
 LATIN1.forEach((name, i) => { if (!Object.hasOwn(NAMED, name)) NAMED[name] = String.fromCodePoint(0xa0 + i); });
 Object.assign(NAMED, { AMP: "&", LT: "<", GT: ">", QUOT: '"', COPY: "\u00A9", REG: "\u00AE" }); // legacy uppercase forms
 const decode = (t: string) =>
-  t.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]{1,7}));/g, (m, dec?: string, hex?: string, name?: string) => {
+  t.replace(/&(?:#(\d+);?|#[xX]([0-9a-fA-F]+);?|([A-Za-z][A-Za-z0-9]{1,7});)/g, (m, dec?: string, hex?: string, name?: string) => {
     if (name !== undefined) return Object.hasOwn(NAMED, name) ? NAMED[name]! : m;
     const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
     // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
@@ -278,7 +278,9 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
     if (to === from) continue;
     if (!inBody && is(from, to, "body")) inBody = true;
     if (is(from, to, "title")) {
-      const end = lower.indexOf("</title", i);
+      // Ends only at a real end tag: "</title" then ">", "/" or whitespace, not "</titlex" (adversary rk16).
+      let end = lower.indexOf("</title", i);
+      while (end >= 0 && !/[\s/>]/.test(lower[end + 7] ?? "")) end = lower.indexOf("</title", end + 7);
       if (end < 0) break;
       // The first <title> decides; one too short to name anything means no title, not the next one (rk14).
       if (!titleSeen && !inBody) {
@@ -395,10 +397,11 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
   if (c.kind === "hackathon" ? !text.includes("hackathon") : !/bount(y|ies)/.test(text)) return undefined;
-  // Stored only as the page wrote it: the same characters, in the same case, anywhere in the raw page
-  // (spacing between words may differ). Otherwise it is dropped (adversary rk13).
+  // Stored only as the page shows it: the same characters, in the same case, in the visible text
+  // (spacing between words may differ), never matched in markup such as a meta tag (adversary rk13,
+  // rk16). Otherwise it is dropped.
   const words = c.prize?.trim().split(/\s+/).filter(Boolean) ?? [];
-  const verbatim = words.length > 0 && new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).test(html);
+  const verbatim = words.length > 0 && new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")).test(shown);
   const prize = c.prize && verbatim && statesExactly(text, norm(c.prize)) ? words.join(" ") : undefined;
 
   return {

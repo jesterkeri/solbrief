@@ -42,8 +42,9 @@ function skillsOf(skills: unknown): string[] {
   const set = new Set<string>();
   if (Array.isArray(skills)) for (const s of skills) {
     // A blank name is not a skill (adversary rk15 suspicion: it read "matches your skills: .").
-    if (typeof s?.skills === "string" && s.skills.trim()) set.add(s.skills);
-    if (Array.isArray(s?.subskills)) for (const sub of s.subskills) if (typeof sub === "string" && sub.trim()) set.add(sub);
+    // Outer whitespace is not part of a name (rk16: "Rust " printed with its space).
+    if (typeof s?.skills === "string" && s.skills.trim()) set.add(s.skills.trim());
+    if (Array.isArray(s?.subskills)) for (const sub of s.subskills) if (typeof sub === "string" && sub.trim()) set.add(sub.trim());
   }
   return [...set];
 }
