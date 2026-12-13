@@ -33,7 +33,7 @@ export function isoOrUndefined(value: unknown, kind: "observed" | "deadline" = "
 // and hex, binary or octal strings ("0x1F4", which Number() reads as 500) -> undefined (adversary rk38).
 export function numberOrUndefined(value: unknown): number | undefined {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== "string" || !/^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(value)) return undefined;
+  if (typeof value !== "string" || !/^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(value)) return undefined;
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
 }
