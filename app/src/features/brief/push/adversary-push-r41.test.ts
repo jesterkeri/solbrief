@@ -68,6 +68,25 @@ test('R41-2: a failing createMMKV does not stop the app from loading, and a tap 
   try {
     const url: string = `./use-notification-deep-link.ts?p=${++processes}`
     await assert.doesNotReject(import(url))
+    // Changed after adversary r43 (the body only imported the module): a tap is delivered too. Storage
+    // that cannot be created counts as an unreadable record, so the tap is held back with that reason.
+    const mod = await import(url)
+    stub.state.listeners.length = 0
+    stub.state.navigations.length = 0
+    stub.state.alerts.length = 0
+    mod.useNotificationDeepLink()
+    const tap = {
+      actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+      notification: {
+        date: 1,
+        request: { identifier: 'r41-2', content: { data: { eventId: 'evt-1', pushId: 'p1' } } },
+      },
+    }
+    stub.state.listeners[0](tap)
+    assert.deepEqual(stub.state.navigations, [])
+    assert.equal(stub.state.alerts.length, 1)
+    assert.equal(stub.state.alerts[0][0], 'Could not open the event')
+    assert.match(stub.state.alerts[0][1], /could not check whether this notification was already opened/)
   } finally {
     stub.state.mmkvThrows = false
   }
