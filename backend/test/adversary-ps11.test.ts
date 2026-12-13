@@ -25,5 +25,11 @@ describe("adversary ps11: a backwards claim reading is a backwards step (spec 3)
     expect(await sendPushes(env, clock, fetchOk)).toBe(1);
     const row = raw.prepare("SELECT sent_at FROM pushes").get() as { sent_at: string };
     expect(row.sent_at).toBe(new Date(T0.getTime() + 15 * 60_000).toISOString());
+    // The consequence the name claims (Codex push r5 F1): a second eligible event is held back until
+    // claim + 45 min and sent just after.
+    raw.prepare(`INSERT INTO events (id, type, observed_at, subject, evidence, deadline, requirements, created_at) VALUES (?,?,?,?,?,?,?,?)`)
+      .run("pm_jup2", "price_move", T0.toISOString(), JSON.stringify({ token: "JUP" }), JSON.stringify({ source: "coingecko", pctMove: 30 }), null, null, T0.toISOString());
+    expect(await sendPushes(env, new Date(T0.getTime() + 45 * 60_000 - 1_000), fetchOk)).toBe(0);
+    expect(await sendPushes(env, new Date(T0.getTime() + 45 * 60_000 + 1_000), fetchOk)).toBe(1);
   });
 });
