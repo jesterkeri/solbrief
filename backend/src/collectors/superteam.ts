@@ -16,6 +16,11 @@ const LIVE_TAKE = 50;
 // type "hackathon" whose deadline is in the future or unset. Same item shape as /live. No paging.
 const HACKATHONS = "https://superteam.fun/api/hackathon?status=open&name=All";
 const MAX_LIST_PAGES = 3;
+// What one answer can bring in is bounded, so a huge list (any length fits the 512 KB cap) never pushes
+// the run past the subrequest budget or a page's excludeIds[] past a sane URL (adversary rk45): at most
+// LIVE_TAKE items from each /live page (what was asked for) and MAX_HACKATHONS hackathons, so at most
+// 200 listings and 6 lookups per run. Stated limit: items past those bounds wait for a later run.
+const MAX_HACKATHONS = 50;
 // Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
 // two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
 // keeping a margin of 4, capped at 35.
@@ -135,7 +140,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
     pages++;
     if (!Array.isArray(page)) throw new Error("unexpected superteam list");
     // Items are deduped by slug in parseList; ids are only used to exclude already-seen rows.
-    const fresh = page.filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
+    const fresh = page.slice(0, LIVE_TAKE).filter((x) => !(typeof x?.id === "string" && seenIds.includes(x.id)));
     raw.push(...fresh);
     for (const x of fresh) if (typeof x?.id === "string") seenIds.push(x.id);
     if (page.length < LIVE_TAKE || fresh.length === 0) break;
@@ -143,7 +148,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const hackathons = await boundedJson(HACKATHONS, OPTS);
   pages++;
   if (!Array.isArray(hackathons)) throw new Error("unexpected superteam hackathon list");
-  raw.push(...hackathons);
+  raw.push(...hackathons.slice(0, MAX_HACKATHONS));
   const list = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
