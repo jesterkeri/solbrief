@@ -271,12 +271,18 @@ export function pushCheckTimes(user: UserProfile, events: Event[], from: number,
     return !!s && !blockedAt(s, pushed, now) && meetsBar(s);
   };
   const times = new Set<number>();
-  for (const e of events) {
+  const each = events.map((e) => {
     const own = new Set<number>();
     for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > from && t < to) own.add(t);
     const ends = [from, ...[...own].sort((a, b) => a - b), to];
-    const q = ends.map((t) => qualifies(e, t));
-    if (!q.some(Boolean)) continue;
+    return { e, own, ends, q: ends.map((t) => qualifies(e, t)) };
+  });
+  // rank() keeps one copy per id (the later one once it is known), so when any copy of an id qualifies
+  // somewhere, the points of every copy of that id are returned: the moment a copy that never qualifies
+  // replaces one that does is one of its points (adversary rk59c).
+  const live = new Set(each.filter((x) => x.q.some(Boolean)).map((x) => x.e.id));
+  for (const { e, own, ends, q } of each) {
+    if (!live.has(e.id)) continue;
     for (const t of own) times.add(t);
     for (let i = 0; i + 1 < ends.length; i++) {
       if (q[i] === q[i + 1]) continue;
