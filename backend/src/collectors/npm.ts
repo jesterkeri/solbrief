@@ -49,12 +49,14 @@ export async function collectNpm(env: Env): Promise<number> {
     try {
       const json = await boundedJson(`https://registry.npmjs.org/${pkg}/latest`, { maxBytes: 64 * 1024, timeoutMs: 8000 });
       let publishedAt: string | undefined;
+      let dateLookupFailed = false;
       const v = (json as { version?: unknown })?.version;
       if (typeof v === "string") {
         try {
           const search = await boundedJson(`https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(pkg)}&size=5`, { maxBytes: 128 * 1024, timeoutMs: 8000 });
           publishedAt = parsePublishDate(pkg, v, search);
         } catch (e) {
+          dateLookupFailed = true;
           console.error(`[collector:npm] ${pkg} publish date unavailable: ${(e as Error).message}`);
         }
       }
@@ -65,6 +67,10 @@ export async function collectNpm(env: Env): Promise<number> {
       // a silent baseline: an old major is never presented as new.
       const isNew = prev ? p.major > prev.major : p.version === `${p.major}.0.0` && p.event.evidence.publishedAt !== undefined;
       if (isNew) events.push({ id: await eventId("sdk", pkg, p.major), ...p.event });
+      // First sight of an X.0.0 whose date lookup failed: whether it is news is unknown, so the package
+      // is not recorded and the next run decides again (adversary rk34). A search that answers without
+      // a date for it is a silent baseline, as above.
+      if (!prev && !isNew && dateLookupFailed && p.version === `${p.major}.0.0`) continue;
       // Queued only once this package's event, when it has one, was built: a failure above leaves the
       // package as last seen, so the next run finds the new major again (Codex ranker r6).
       seen.push(env.DB.prepare(
