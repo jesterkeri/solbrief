@@ -63,7 +63,9 @@ describe("adversary: superteam collector survives one bad listing", () => {
     const calls: { sql: string; args: unknown[] }[] = [];
     const db = {
       prepare: (sql: string) => ({ bind: (...args: unknown[]) => { calls.push({ sql, args }); return {
-        all: async () => ({ results: known ? args.map((id) => ({ id })) : [] }), sql, args }; } }),
+        // Changed (disclosed, adversary rk47c): a lookup now binds every id as one JSON list; the stub
+        // unpacks it, so "known" still means every looked-up id is stored. Assertions unchanged.
+        all: async () => ({ results: known ? (typeof args[0] === "string" && args[0].startsWith("[") ? (JSON.parse(args[0]) as unknown[]) : args).map((id) => ({ id })) : [] }), sql, args }; } }),
       batch: async (s: unknown[]) => s.map(() => ({ meta: { changes: 1 } })),
     };
     return { e: { DB: db as unknown as D1Database } as Env, calls };

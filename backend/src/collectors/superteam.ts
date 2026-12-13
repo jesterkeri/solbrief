@@ -18,17 +18,18 @@ const HACKATHONS = "https://superteam.fun/api/hackathon?status=open&name=All";
 const MAX_LIST_PAGES = 3;
 // What one answer can bring in is bounded, so a huge list (any length fits the 512 KB cap) never pushes
 // the run past the subrequest budget or a page's excludeIds[] past a sane URL (adversary rk45): at most
-// LIVE_TAKE items from each /live page (what was asked for) and MAX_HACKATHONS hackathons, so at most
-// 200 listings and 6 lookups per run. Stated limit: items past those bounds wait for a later run.
-const MAX_HACKATHONS = 50;
+// LIVE_TAKE items from each /live page (what was asked for), and the first MAX_HACKATHONS hackathons that
+// are valid, open and not repeated (counted after that filter, so junk entries take no place; adversary
+// rk47c). The two lookups take every id as one JSON value, so their cost does not grow with the list.
+// Details go to listings not yet stored, so every listing within these bounds is stored over later runs.
+// Stated limit: a hackathon past the first MAX_HACKATHONS valid ones is not seen.
+const MAX_HACKATHONS = 500;
 const SANE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Workers Free: 50 subrequests per invocation, D1 calls included. Fixed cost per run: the list pages,
-// two lookups per IN chunk, 3 batches and the collector_runs write. Detail fetches get the rest,
+// two lookups, 3 batches and the collector_runs write. Detail fetches get the rest,
 // keeping a margin of 4, capped at 35.
 const SUBREQUEST_BUDGET = 50;
 const MAX_DETAILS_PER_RUN = 35;
-// D1 allows 100 bound parameters per query; chunk IN lists well under that.
-const IN_CHUNK = 90;
 const SKIP_HOURS = { private: 24, failed: 3 } as const;
 const OPTS = { maxBytes: 512 * 1024, timeoutMs: 8000 };
 
@@ -123,12 +124,6 @@ export async function toEvent(detail: Record<string, unknown>, listSlug?: string
   return e;
 }
 
-function chunks<T>(xs: T[], n: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
-  return out;
-}
-
 export async function collectSuperteam(env: Env): Promise<number> {
   // Page with excludeIds[] until a page is short or adds nothing new (max 3 pages).
   const raw: unknown[] = [];
@@ -172,7 +167,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
   }
   pages++;
   if (hackathons !== undefined && !Array.isArray(hackathons)) listFailures.push("hackathons: unexpected superteam hackathon list");
-  if (Array.isArray(hackathons)) raw.push(...hackathons.slice(0, MAX_HACKATHONS));
+  if (Array.isArray(hackathons)) for (const h of parseList(hackathons).slice(0, MAX_HACKATHONS)) raw.push(h);
   const list = parseList(raw);
   // Upstream answered with listings but none were usable (e.g. a renamed field): a failure, not "0 new".
   if (raw.length > 0 && list.length === 0) throw new Error("no usable superteam listings");
@@ -180,15 +175,13 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const nowIso = new Date().toISOString();
 
   const known = new Set<string>();
-  for (const part of chunks(ids, IN_CHUNK)) {
-    const rows = await env.DB.prepare(`SELECT id FROM events WHERE id IN (${part.map(() => "?").join(",")})`).bind(...part).all<{ id: string }>();
-    for (const r of rows.results) known.add(r.id);
-  }
   const skipped = new Set<string>();
-  for (const part of chunks(list.map((l) => l.slug), IN_CHUNK)) {
-    const rows = await env.DB.prepare(`SELECT slug FROM listing_skips WHERE slug IN (${part.map(() => "?").join(",")}) AND retry_after > ?`)
-      .bind(...part, nowIso).all<{ slug: string }>();
-    for (const r of rows.results) if (typeof r.slug === "string") skipped.add(r.slug);
+  if (list.length) {
+    const rows = await env.DB.prepare(`SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).all<{ id: string }>();
+    for (const r of rows.results) known.add(r.id);
+    const sk = await env.DB.prepare(`SELECT slug FROM listing_skips WHERE slug IN (SELECT value FROM json_each(?1)) AND retry_after > ?2`)
+      .bind(JSON.stringify(list.map((l) => l.slug)), nowIso).all<{ slug: string }>();
+    for (const r of sk.results) if (typeof r.slug === "string") skipped.add(r.slug);
   }
 
   // Keep deadlines current for rows we already hold (the list carries the deadline). A listing
@@ -202,7 +195,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
 
   const events: Event[] = [];
   const skips: { slug: string; reason: keyof typeof SKIP_HOURS }[] = [];
-  const lookups = 2 * Math.ceil(list.length / IN_CHUNK);
+  const lookups = list.length ? 2 : 0;
   const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (pages + lookups + 3 + 1)));
   const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
   for (const l of fresh) {
