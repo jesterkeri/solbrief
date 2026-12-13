@@ -157,7 +157,8 @@ describe("push candidates", () => {
 });
 
 describe("push rotation", () => {
-  it("a run ranks at most PHONES_PER_RUN phones, least recently checked first", async () => {
+  // Renamed after adversary ps6: ordering is tested by adversary-ps4.
+  it("a run ranks at most PHONES_PER_RUN phones, and the next run reaches the rest", async () => {
     const { PHONES_PER_RUN } = await import("../src/devices");
     const { env, addEvent } = setup();
     const n = PHONES_PER_RUN + 5;
