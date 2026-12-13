@@ -366,19 +366,8 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
   });
 }
 
-// `needle` appears in `text` as a whole figure: not glued to a letter or digit on either side, and not
-// followed by a separator and more digits ("$5" is not stated by "$50,000" or "$5.5k"). It must hold a digit.
-export function statesExactly(text: string, needle: string): boolean {
-  if (needle.length < 2 || !/[0-9]/.test(needle)) return false;
-  const alnum = (c: string | undefined) => !!c && /[a-z0-9]/.test(c);
-  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
-    const before = text[at - 1], after = text[at + needle.length], after2 = text[at + needle.length + 1];
-    if (alnum(before) || alnum(after)) continue;
-    if ((after === "," || after === ".") && after2 !== undefined && /[0-9]/.test(after2)) continue;
-    return true;
-  }
-  return false;
-}
+// Words that may follow a figure and cannot make it larger.
+const NOT_MAGNITUDE = new Set(["in", "of", "for", "to", "and", "or", "per", "each", "as", "at", "with", "worth", "plus", "total", "prize", "prizes", "pool", "bounty", "reward", "rewards", "usd", "usdc", "usdt", "sol", "eur", "gbp", "inr"]);
 
 export async function verify(c: Candidate, now: Date, robotsCache: Map<string, string | null>): Promise<Event | undefined> {
   const u = normalizeUrl(c.url);
@@ -430,7 +419,11 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // The page around the quote must agree too: a year written just before the date, or after a range
   // or list ("December 20-22, 2025"), belongs to it even when the quote leaves it out (adversary rk22).
   // Any other year nearby means the deadline is not trusted.
-  if (!quoteNamesDate(shown.slice(Math.max(0, at - 40), Math.min(shown.length, end + 40)), deadline, now)) return undefined;
+  // The window widens to whole digit runs at its edges, so a year it cuts is still read (adversary rk28).
+  let from = Math.max(0, at - 40), to = Math.min(shown.length, end + 40);
+  while (from > 0 && /[0-9]/.test(shown[from - 1]!)) from--;
+  while (to < shown.length && /[0-9]/.test(shown[to]!)) to++;
+  if (!quoteNamesDate(shown.slice(from, to), deadline, now)) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
@@ -449,13 +442,18 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
       const i = m.index, j = i + m[0].length;
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
       // Not part of a larger figure, whatever separates its digit groups (",", ".", a space, an
-      // apostrophe as in Swiss "1'500", ...): refused when a digit sits right before it or one non-letter
-      // character before it, or, if it ends in a digit, when one non-letter character and a digit or a
-      // magnitude word follow it (adversary rk18, rk25, rk26, rk27 each closed one spelling; this closes
-      // the class). "3 500 USDC" meaning three prizes of 500 is also refused; a dropped prize is safe.
-      if (/[0-9][^\p{L}\p{N}]?$/u.test(shown.slice(Math.max(0, i - 2), i))) continue;
-      if (/[0-9]$/.test(m[0]) && (/^[^\p{L}\p{N}][0-9]/u.test(shown.slice(j, j + 2))
-        || /^[ \u00a0]?(?:k|m|mm|b|bn|t|tn|thousand|million|billion|trillion|mil|mio|mln|mn|lakh|crore)(?![a-z])/i.test(shown.slice(j, j + 12)))) continue;
+      // apostrophe as in Swiss "1'500", "1,&nbsp;500", ...): refused when a digit sits right before it or
+      // up to two non-letter characters before it, or, if it ends in a digit, when one non-letter
+      // character and a digit follow it. A figure ending in a digit is also refused when a word follows it
+      // that is not on a short list of words that cannot be a magnitude ("in", "of", "USDC", ...): any
+      // other word may be one ("lakhs", "Cr", "bln", "Mrd"). Lists of magnitudes kept missing spellings
+      // (adversary rk18, rk25 to rk28), so refusing is the default. A dropped prize is safe.
+      if (/[0-9][^\p{L}\p{N}]{0,2}$/u.test(shown.slice(Math.max(0, i - 3), i))) continue;
+      if (/[0-9]$/.test(m[0])) {
+        if (/^[^\p{L}\p{N}][0-9]/u.test(shown.slice(j, j + 2))) continue;
+        const next = /^[ \u00a0]?(\p{L}+)/u.exec(shown.slice(j, j + 40));
+        if (next && !NOT_MAGNITUDE.has(next[1]!.toLowerCase())) continue;
+      }
       prize = words.join(" ");
       break;
     }
