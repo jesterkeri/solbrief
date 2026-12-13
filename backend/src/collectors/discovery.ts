@@ -362,6 +362,23 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
   });
 }
 
+// The nearest letter or number to `s` at `at`, walking back (step -1, from at - 1) or forward (step 1,
+// from at) by whole code points across anything else, or "" if there is none.
+function nearestAlnum(s: string, at: number, step: -1 | 1): string {
+  for (let k = at; step < 0 ? k > 0 : k < s.length;) {
+    let ch: string;
+    if (step < 0) {
+      const lo = s.charCodeAt(k - 1), hi = k >= 2 ? s.charCodeAt(k - 2) : 0;
+      const pair = lo >= 0xdc00 && lo <= 0xdfff && hi >= 0xd800 && hi <= 0xdbff;
+      ch = s.slice(k - (pair ? 2 : 1), k); k -= ch.length;
+    } else {
+      ch = String.fromCodePoint(s.codePointAt(k)!); k += ch.length;
+    }
+    if (/[\p{L}\p{N}]/u.test(ch)) return ch;
+  }
+  return "";
+}
+
 // Words that may follow a figure and cannot make it larger.
 const NOT_MAGNITUDE = new Set(["in", "of", "for", "to", "and", "or", "per", "each", "as", "at", "with", "worth", "plus", "total", "prize", "prizes", "pool", "bounty", "reward", "rewards", "usd", "usdc", "usdt", "sol", "eur", "gbp", "inr"]);
 
@@ -447,16 +464,17 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
       const i = m.index, j = i + m[0].length;
       if (glued(shown[i - 1]) || glued(shown[j])) continue;
       // Not part of a larger figure, whatever separates its digit groups (",", ".", a space, an
-      // apostrophe as in Swiss "1'500", "1,&nbsp;500", a tag boundary or an invisible character as in
-      // "<span>1</span>,<span>500</span>", ...): refused when a digit (any script) sits up to four
-      // non-letter characters before it, or, if it ends in a digit, up to four after it (adversary rk29). A figure ending in a digit is also refused when a word follows it
-      // that is not on a short list of words that cannot be a magnitude ("in", "of", "USDC", ...): any
-      // other word may be one ("lakhs", "Cr", "bln", "Mrd"). Lists of magnitudes kept missing spellings
-      // (adversary rk18, rk25 to rk28), so refusing is the default. A dropped prize is safe.
-      if (/\p{Nd}[^\p{L}\p{N}]{0,4}$/u.test(shown.slice(Math.max(0, i - 5), i))) continue;
+      // apostrophe as in Swiss "1'500", "1,&nbsp;500", a tag boundary, any number of invisible
+      // characters, ...): refused when the nearest letter or number before it, or, if it ends in a digit,
+      // after it, across any run of other characters, is a digit (any script) (adversary rk18, rk25 to
+      // rk30). A figure ending in a digit is also refused when a word follows it, across only spaces and
+      // invisible characters, that is not on a short list of words that cannot be a magnitude ("in",
+      // "of", "USDC", ...): any other word may be one ("lakhs", "Cr", "bln", "Mrd"). Lists of magnitudes
+      // kept missing spellings, so refusing is the default. A dropped prize is safe.
+      if (/\p{Nd}/u.test(nearestAlnum(shown, i, -1))) continue;
       if (/[0-9]$/.test(m[0])) {
-        if (/^[^\p{L}\p{N}]{1,4}\p{Nd}/u.test(shown.slice(j, j + 5))) continue;
-        const next = /^[ \u00a0]?(\p{L}+)/u.exec(shown.slice(j, j + 40));
+        if (/\p{Nd}/u.test(nearestAlnum(shown, j, 1))) continue;
+        const next = /^[\s\p{Cf}\p{M}]*(\p{L}+)/u.exec(shown.slice(j, j + 400));
         if (next && !NOT_MAGNITUDE.has(next[1]!.toLowerCase())) continue;
       }
       prize = words.join(" ");
