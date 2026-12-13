@@ -85,3 +85,26 @@ it("ps22c counted: never-pushable events add no ranking; many pushable ones hit 
   expect(many.left).toBe(0);
   expect(many.calls).toBeLessThanOrEqual(2 + MAX_CHANGE_POINT_RANKS);
 });
+
+// Added with the ps26 fix: the cap is charged per ranking made. Phone 1 (registered first, so checked
+// first) has 7 moves that become known inside the gap (21 times to check) and its push changes at the
+// second; phone 2 has 2 qualifying moves whose freshness ends inside the gap (6 times). Charging all 21
+// for phone 1 left 4 and released phone 2; charging the 2 made leaves 23 and phone 2 is sent.
+it("a check that stops early charges only the rankings it made", async () => {
+  const H = 3_600_000, T = Date.parse("2026-12-13T12:05:00.000Z");
+  const { db, raw } = makeD1(); const env = { DB: db } as unknown as Env;
+  await register(env, { token: "ExponentPushToken[abcdefghij1231]", profile: { followedTokens: ["AAA"], followedPools: [], holdings: {}, skills: [], declaredPackages: {} } } as never, new Date(T - 2 * H));
+  await register(env, { token: "ExponentPushToken[abcdefghij1232]", profile: { followedTokens: ["BBB"], followedPools: [], holdings: {}, skills: [], declaredPackages: {} } } as never, new Date(T - H));
+  const ins = raw.prepare("INSERT INTO events (id,type,observed_at,subject,evidence,deadline,requirements,created_at) VALUES (?,?,?,?,?,?,?,?)");
+  const put = (id: string, tok: string, at: number, pct: number) => ins.run(id, "price_move", new Date(at).toISOString(), JSON.stringify({ token: tok }), JSON.stringify({ source: "coingecko", pctMove: pct }), null, null, new Date(at).toISOString());
+  put("a_old", "AAA", T - 20 * H, 9);
+  for (let i = 0; i < 7; i++) put(`a_new${i}`, "AAA", T + 5 * 60_000 + 1000 + i * 100, 20);
+  put("b", "BBB", T - H, 20);
+  put("b_far1", "BBB", T - 24 * H + 1000, 9);
+  put("b_far2", "BBB", T - 24 * H + 2000, 9);
+  let reads = 0;
+  const sent: string[] = [];
+  const f = (async (_u: string, init: RequestInit) => { const m = JSON.parse(init.body as string); sent.push(...m.map((x: { data: { eventId: string } }) => x.data.eventId)); return new Response(JSON.stringify({ data: m.map(() => ({ status: "ok", id: "t" })) })); }) as unknown as typeof fetch;
+  await sendPushes(env, () => new Date(reads++ < 2 ? T : T + 10_000), f);
+  expect(sent).toEqual(["b"]);
+});

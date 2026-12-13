@@ -345,9 +345,13 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
         // is seen from both sides, so no segment's end is skipped. Only points of events that could be the
         // push somewhere between the readings (ranker pushCheckTimes).
         const inside = latest - claimAt > 1 ? pushCheckTimes(p.user, p.cands, claimAt, latest, pointsOf) : [];
+        // The budget is charged for each ranking made, so a check that stops at its first mismatch leaves the
+        // rest for the phones after it (adversary ps26).
         if (inside.length > pointRanks) same = false;
-        else pointRanks -= inside.length;
-        if (same) for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
+        if (same) for (const t of inside) {
+          pointRanks--;
+          if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
+        }
       }
       r = same ? rank(p.user, p.cands, checkAt, { reasonsFor: "push" }) : undefined;
     } catch { r = undefined; }
