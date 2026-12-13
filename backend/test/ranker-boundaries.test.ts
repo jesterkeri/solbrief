@@ -7,7 +7,7 @@ import type { Event } from "../src/types";
 const now = new Date("2026-12-11T12:00:00Z");
 const at = (ms: number) => new Date(now.getTime() + ms).toISOString();
 const H = 3_600_000;
-const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: ["video"], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: ["video"], declaredPackages: {}, pushedEventIds: [] };
 const move = (observedAt: string): Event => ({ id: "pm", type: "price_move", observedAt, subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 60 } });
 const quote = (eligibility: string) => {
   const e: Event = { id: "op", type: "opportunity", observedAt: at(-H), subject: {}, evidence: { source: "superteam", title: "T", listingType: "bounty" }, requirements: { skills: ["Video"], region: ["Global"], eligibility } };

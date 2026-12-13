@@ -18,7 +18,7 @@ const opp = (over: Partial<Event> = {}): Event => ({
 const sdk = (major = 3): Event => ({ id: "sdk-kit", type: "sdk_major", observedAt: ago(3), subject: { pkg: "@solana/kit" }, evidence: { source: "npm", version: `${major}.0.0`, major } });
 const batch = () => [bonk(), jup(), opp(), sdk()];
 
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 const creator: UserProfile = { ...base, skills: ["video"], region: "Nigeria" };
 const farmer: UserProfile = { ...base, followedTokens: ["JUP"], followedPools: ["jup-pool"], holdings: { BONK: 1000 } };
 const developer: UserProfile = { ...base, declaredPackages: { "@solana/kit": 2 } };
@@ -105,11 +105,8 @@ describe("threshold edges", () => {
     expect(rank({ ...creator, skills: ["rust"] }, [opp()], now).feed).toEqual([]);
     expect(rank(creator, [opp({ requirements: { region: ["Nigeria"] } })], now).feed).toEqual([]);
   });
-  it("opportunity needs the region or a remote match", () => {
+  it("opportunity needs the user's region or Global", () => {
     expect(rank({ ...creator, region: "Kenya" }, [opp()], now).feed).toEqual([]);
-    const remote = opp({ requirements: { skills: ["Video"], region: ["Nigeria"], remote: true } });
-    expect(rank({ ...creator, region: "Kenya", remoteOk: true }, [remote], now).push?.id).toBe("op-video");
-    expect(rank({ ...creator, region: "Kenya", remoteOk: false }, [remote], now).feed).toEqual([]);
     expect(rank({ ...creator, region: "Kenya" }, [opp({ requirements: { skills: ["Video"], region: ["Global"] } })], now).push?.id).toBe("op-video");
   });
   it("an opportunity past its deadline is dropped, and a closer deadline scores higher", () => {

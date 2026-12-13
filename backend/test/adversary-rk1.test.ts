@@ -14,7 +14,7 @@ const opp = (over: Partial<Event> = {}): Event => ({
   requirements: { skills: ["Video"], region: ["Nigeria"] }, ...over,
 });
 const sdk = (pkg = "@solana/kit", major = 3): Event => ({ id: "sdk-" + pkg, type: "sdk_major", observedAt: ago(3), subject: { pkg }, evidence: { source: "npm", version: `${major}.0.0`, major } });
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 const creator: UserProfile = { ...base, skills: ["video"], region: "Nigeria" };
 
 describe("adversary rk1", () => {

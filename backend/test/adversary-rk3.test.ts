@@ -5,7 +5,7 @@ import type { Event } from "../src/types";
 // Adversary pass rk3. CONSTRUCTED inputs shaped like collector output (src/collectors/*.ts).
 const now = new Date("2026-12-10T12:00:00Z");
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 const bonk = (id: string, pct: number, h: number): Event => ({ id, type: "price_move", observedAt: ago(h), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: pct } });
 
 describe("adversary rk3", () => {

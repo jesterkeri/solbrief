@@ -6,7 +6,7 @@ import type { Event } from "../src/types";
 const now = new Date("2026-12-10T12:00:00Z");
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
 const bonk = (pct = 14, over: Partial<Event> = {}): Event => ({ id: "pm-bonk", type: "price_move", observedAt: ago(1), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: pct }, ...over });
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 const farmer: UserProfile = { ...base, followedTokens: ["BONK"] };
 
 describe("adversary rk2", () => {

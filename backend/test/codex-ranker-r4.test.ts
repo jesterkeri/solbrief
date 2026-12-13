@@ -5,7 +5,7 @@ import type { Event } from "../src/types";
 // Constructed inputs reproducing Codex ranker r4's finding: a quote must never silently lose a character.
 const now = new Date("2026-12-11T12:00:00Z");
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: ["video"], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: ["video"], declaredPackages: {}, pushedEventIds: [] };
 const opp = (over: Partial<Event> & { title?: string; eligibility?: string }): Event => ({
   id: "op", type: "opportunity", observedAt: ago(30), subject: {},
   evidence: { source: "superteam", title: over.title ?? "T", listingType: "bounty" },

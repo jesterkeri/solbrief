@@ -26,7 +26,7 @@ describe("adversary rk10 metamorphic", () => {
     for (let n = 0; n < 4000; n++) {
       const evs = Array.from({ length: 2 + Math.floor(rnd() * 7) }, (_, i) => gen(i));
       const u: UserProfile = { followedTokens: rnd() < 0.5 ? [pick(toks)] : [], followedPools: rnd() < 0.3 ? ["p" + pick(toks)] : [], holdings: rnd() < 0.5 ? { [pick(toks)]: rnd() * 5000 } : {},
-        skills: rnd() < 0.7 ? [pick(["video", "design", "rust"])] : [], region: pick(["Nigeria", undefined, "Kenya"]), remoteOk: false, declaredPackages: rnd() < 0.5 ? { a: 2 } : {}, pushedEventIds: rnd() < 0.2 ? ["e0"] : [] };
+        skills: rnd() < 0.7 ? [pick(["video", "design", "rust"])] : [], region: pick(["Nigeria", undefined, "Kenya"]), declaredPackages: rnd() < 0.5 ? { a: 2 } : {}, pushedEventIds: rnd() < 0.2 ? ["e0"] : [] };
       const r = rank(u, evs, now);
       for (const x of r.feed) {
         if (x === r.push) continue;
@@ -52,7 +52,7 @@ import { toEvent } from "../src/collectors/superteam";
 
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
 const ahead = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString();
-const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: ["video"], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: ["video"], declaredPackages: {}, pushedEventIds: [] };
 
 describe("adversary rk10 quotes and fields", () => {
   it("DEFECT 1: a title the collector cut between the two halves of a flag is not quoted as a stray regional indicator", async () => {

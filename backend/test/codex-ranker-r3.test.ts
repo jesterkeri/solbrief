@@ -4,7 +4,7 @@ import type { Event } from "../src/types";
 
 // Constructed inputs reproducing Codex ranker r3's finding: a same-id copy with an unreadable or future
 // time must not displace a valid copy, and the result must not depend on input order.
-const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: ["BONK"], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 const move = (observedAt: string, pctMove = 10): Event => ({ id: "same", type: "price_move", observedAt, subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove } });
 const orders = <T>(xs: T[]): T[][] => xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
 

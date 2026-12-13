@@ -6,7 +6,7 @@ import type { Event } from "../src/types";
 const now = new Date("2026-12-11T12:00:00Z");
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
 const ahead = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString();
-const user: UserProfile = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: ["Video"], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const user: UserProfile = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: ["Video"], declaredPackages: {}, pushedEventIds: [] };
 
 describe("adversary rk4", () => {
   it("a real collector event with no stated eligibility is not described as the listing asking something", async () => {

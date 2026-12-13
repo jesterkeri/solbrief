@@ -25,7 +25,7 @@ describe("adversary rk5 fuzz", () => {
     for (let n = 0; n < 3000; n++) {
       const evs = Array.from({ length: 1 + Math.floor(rnd() * 8) }, (_, i) => gen(i));
       const u: UserProfile = { followedTokens: rnd() < 0.5 ? [pick(toks)] : [], followedPools: rnd() < 0.3 ? ["p" + pick(toks)] : [], holdings: rnd() < 0.5 ? { [pick(toks)]: rnd() * 5000 } : {},
-        skills: rnd() < 0.7 ? [pick(["video", "design", "rust"])] : [], region: pick(["Nigeria", undefined, "Kenya"]), remoteOk: false, declaredPackages: rnd() < 0.5 ? { a: 2 } : {}, pushedEventIds: rnd() < 0.2 ? ["e0"] : [] };
+        skills: rnd() < 0.7 ? [pick(["video", "design", "rust"])] : [], region: pick(["Nigeria", undefined, "Kenya"]), declaredPackages: rnd() < 0.5 ? { a: 2 } : {}, pushedEventIds: rnd() < 0.2 ? ["e0"] : [] };
       const r = rank(u, evs, now);
       const txt = JSON.stringify([r.reasons, r.runnerUp]);
       expect(txt, JSON.stringify({ u, evs })).not.toMatch(/NaN|Infinity|\de[+-]\d/);

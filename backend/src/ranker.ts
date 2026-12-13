@@ -8,7 +8,6 @@ export type UserProfile = {
   holdings: Record<string, number>;    // token symbol -> USD value held
   skills: string[];
   region?: string;
-  remoteOk: boolean;                   // user is open to remote work
   declaredPackages: Record<string, number>; // npm package -> major version the repo declares
   pushedEventIds: string[];            // events already pushed to this user
 };
@@ -152,8 +151,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     const unstated = !regions.length;
     const openToAll = regions.includes("global");
     const regionOk = unstated || openToAll || (!!user.region && regions.includes(norm(user.region)));
-    const remoteOk = e.requirements?.remote === true && user.remoteOk;
-    if (!regionOk && !remoteOk) return undefined;
+    // On Superteam "Global" is the term for a listing open everywhere, remote work included (Joshua,
+    // 2026-12-13), so there is no separate remote rule: a listing matches in its regions or when Global.
+    if (!regionOk) return undefined;
     const fit = Math.min(FIT_MAX_POINTS, FIT_BASE_POINTS + FIT_EXTRA_POINTS * (matched.length - 1));
     // Closing within a day is as urgent as it gets (full points); from a day to a week, points fall away.
     const dlPts = left === undefined ? NO_DEADLINE_POINTS
@@ -168,7 +168,7 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     const asks = elig ? `; the listing asks: "${cut(elig, 120)}"` : "";
     const where = openToAll ? `Its region is listed as Global${asks}.`
       : unstated ? `Its region is not stated${asks}.`
-      : regionOk ? `It is listed for your region${asks}.` : `It can be done remotely${asks}.`;
+      : `It is listed for your region${asks}.`;
     const why = [`This opportunity matches your skills: ${matched.join(", ")}.`, where];
     why.push(...closes);
     return { e, score: OPP_MATCH_POINTS + fit + fresh + dlPts, bar: OPP_PUSH_BAR, pushable: true, why, label: title, held: false };

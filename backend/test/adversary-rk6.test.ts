@@ -7,7 +7,7 @@ import type { Event } from "../src/types";
 const now = new Date("2026-12-11T12:00:00Z");
 const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
 const ahead = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString();
-const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], remoteOk: false, declaredPackages: {}, pushedEventIds: [] };
+const base: UserProfile = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] };
 
 describe("adversary rk6", () => {
   it("probe: eligibility cut never leaves a lone surrogate (emoji at the cut)", async () => {
