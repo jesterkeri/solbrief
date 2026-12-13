@@ -26,7 +26,9 @@ describe("rk45c npm first sight", () => {
       }
       return new Response(JSON.stringify({ version: "3.0.0" }));
     });
-    await collectNpm(env);
+// Changed with the rk55c fix (disclosed): an undecided first sight now counts as a failed package, so this
+    // all-lookups-failed run rejects instead of resolving; what is asserted below is unchanged.
+    await expect(collectNpm(env)).rejects.toThrow("all packages failed");
     searchOk = true;
     await collectNpm(env);
     const n = (raw.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'sdk_major'").get() as { n: number }).n;
@@ -48,7 +50,9 @@ describe("rk45c fix: which search answers count as failed", () => {
       }
       return new Response(JSON.stringify({ version: "3.0.0" }));
     });
-    await collectNpm(env);
+    // Changed with the rk55c fix (disclosed): a failed lookup on first sight now fails the run, while the
+    // control's answered lookup does not; the first run's outcome is not what these tests assert.
+    await collectNpm(env).catch(() => undefined);
     second = true;
     await collectNpm(env);
     return (raw.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'sdk_major'").get() as { n: number }).n;

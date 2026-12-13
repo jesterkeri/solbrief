@@ -88,7 +88,13 @@ export async function collectNpm(env: Env): Promise<number> {
       // First sight of an X.0.0 whose date lookup failed: whether it is news is unknown, so the package
       // is not recorded and the next run decides again (adversary rk34, rk45c). A search that answers
       // without a date for it is a silent baseline, as above.
-      if (!prev && !isNew && dateLookupFailed && p.version === `${p.major}.0.0`) continue;
+      // It counts as a failed package, so a lasting search outage shows as a partial or failed run, never
+      // as a clean one (adversary rk55c).
+      if (!prev && !isNew && dateLookupFailed && p.version === `${p.major}.0.0`) {
+        failures++;
+        failed.push(`${pkg}: publish date unavailable`);
+        continue;
+      }
       // Queued only once this package's event, when it has one, was built: a failure above leaves the
       // package as last seen, so the next run finds the new major again (Codex ranker r6).
       seen.push(env.DB.prepare(

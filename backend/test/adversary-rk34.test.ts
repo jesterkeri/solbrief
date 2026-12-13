@@ -23,7 +23,9 @@ describe("adversary rk34 npm", () => {
       }
       return new Response(JSON.stringify({ version: "3.0.0" }));
     });
-    await collectNpm(env); // run 1: the search endpoint is down
+// Changed with the rk55c fix (disclosed): an undecided first sight now counts as a failed package, so this
+    // all-lookups-failed run rejects instead of resolving; what is asserted below is unchanged.
+    await expect(collectNpm(env)).rejects.toThrow("all packages failed"); // run 1: the search endpoint is down
     searchUp = true;
     await collectNpm(env); // run 2: the registry still says 3.0.0, published 5 hours ago
     const n = (raw.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'sdk_major'").get() as { n: number }).n;
