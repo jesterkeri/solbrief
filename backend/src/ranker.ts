@@ -133,9 +133,9 @@ function score(user: UserProfile, e: Event, now: Date): Scored | undefined {
     const title = e.evidence.title ? `"${e.evidence.title}"` : "The opportunity";
     const left = dl === undefined ? undefined : (dl - now.getTime()) / HOUR;
     const closes = left === undefined ? [] : [`It closes in ${hours(left)}.`];
-    // Found on the open web, with no skills to match (Joshua, 2026-12-11): shown in the feed, labelled,
-    // never pushed. No skills are invented for it.
-    if (e.evidence.source === "web" && !(e.requirements?.skills ?? []).length) {
+    // Found on the open web (Joshua, 2026-12-11): shown in the feed, labelled, never pushed, and not
+    // matched to skills, whatever skills it carries (adversary rk11: a web find with skills was pushed).
+    if (e.evidence.source === "web") {
       const dlPts = left === undefined ? 0 : DEADLINE_MAX_POINTS * clamp01((DEADLINE_WINDOW_HOURS - Math.max(left, DEADLINE_FULL_HOURS)) / (DEADLINE_WINDOW_HOURS - DEADLINE_FULL_HOURS));
       return { e, score: dlPts + fresh, bar: OPP_PUSH_BAR, pushable: false, web: true, held: false, label: title,
         why: ["Found on the web; not matched to your skills.", ...closes] };

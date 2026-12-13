@@ -31,3 +31,18 @@ export function numberOrUndefined(value: unknown): number | undefined {
 
 // Solana transaction signatures are base58, 64 bytes (87 or 88 chars). Anything else is rejected.
 export const SOLANA_SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+
+// Cuts text to at most `max` UTF-16 units (a storage bound) between characters as people see them, never
+// inside a flag or emoji, and ends a cut with an ellipsis, so whoever quotes it can see it was cut
+// (Codex ranker r5: the ranker cannot tell a cut title from a complete one). Used by every collector
+// that cuts text a reason may quote.
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export function cutText(t: string, max: number): string {
+  if (t.length <= max) return t;
+  let out = "";
+  for (const { segment } of graphemes.segment(t)) {
+    if (out.length + segment.length > max - 1) break;
+    out += segment;
+  }
+  return out + "\u2026";
+}

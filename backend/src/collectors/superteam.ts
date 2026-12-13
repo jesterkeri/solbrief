@@ -2,7 +2,7 @@ import { boundedJson } from "../http";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
-import { isoOrUndefined, numberOrUndefined } from "../values";
+import { cutText, isoOrUndefined, numberOrUndefined } from "../values";
 
 // earn.superteam.fun/api/listings answers 308 -> superteam.fun/api/listings (checked 2026-12-10), so use the canonical host.
 const BASE = "https://superteam.fun/api/listings";
@@ -48,20 +48,6 @@ function skillsOf(skills: unknown): string[] {
 }
 
 const SLUG_RE = /^[a-z0-9-]{1,200}$/;
-
-// Cuts text to at most `max` UTF-16 units (a storage bound) between characters as people see them, never
-// inside a flag or emoji, and ends a cut with an ellipsis, so whoever quotes it can see it was cut
-// (Codex ranker r5: the ranker cannot tell a cut title from a complete one).
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-export function cutText(t: string, max: number): string {
-  if (t.length <= max) return t;
-  let out = "";
-  for (const { segment } of graphemes.segment(t)) {
-    if (out.length + segment.length > max - 1) break;
-    out += segment;
-  }
-  return out + "\u2026";
-}
 
 // What the listing states about who may apply or what applicants must provide. Superteam's
 // `requirements` is free text; its `eligibility` array holds the questions applicants must answer.

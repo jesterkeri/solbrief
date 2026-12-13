@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cutText, toEvent } from "../src/collectors/superteam";
+import { toEvent } from "../src/collectors/superteam";
+import { cutText } from "../src/values";
 import { rank, type UserProfile } from "../src/ranker";
 import type { Event } from "../src/types";
 

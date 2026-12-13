@@ -3,7 +3,7 @@ import { eventId } from "../id";
 import { MissingSecretError } from "../runner";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
-import { isoOrUndefined } from "../values";
+import { cutText, isoOrUndefined } from "../values";
 
 // Discovery agent: once a day, one OpenRouter call (Claude Haiku 5.5 + Exa web search) proposes open
 // Solana hackathons and bounties found anywhere on the web. Nothing it says is trusted: an item is
@@ -70,7 +70,7 @@ export function parseCandidates(content: unknown): Candidate[] {
     if (typeof c.title !== "string" || typeof c.url !== "string" || typeof c.deadline !== "string" || typeof c.deadlineQuote !== "string") continue;
     if (c.kind !== "hackathon" && c.kind !== "bounty") continue;
     out.push({ title: c.title, url: c.url, kind: c.kind, deadline: c.deadline, deadlineQuote: c.deadlineQuote,
-      ...(typeof c.prize === "string" && c.prize.trim() ? { prize: c.prize.trim().slice(0, 120) } : {}) });
+      ...(typeof c.prize === "string" && c.prize.trim() ? { prize: cutText(c.prize.trim(), 120) } : {}) });
   }
   return out;
 }
@@ -240,7 +240,7 @@ export function scanPage(html: string): { text: string; title?: string } {
       if (end < 0) break;
       if (!title && !inBody) {
         const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-        if (t.length >= 3) title = t.slice(0, 200);
+        if (t.length >= 3) title = cutText(t, 200); // marked cut, whole characters (adversary rk11)
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
