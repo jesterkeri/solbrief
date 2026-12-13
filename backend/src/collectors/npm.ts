@@ -1,6 +1,7 @@
 import { WATCHED_PACKAGES } from "../config";
-import { boundedJson } from "../http";
+import { boundedJson, UpstreamError } from "../http";
 import { eventId } from "../id";
+import { PartialRunError } from "../runner";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
 import { isoOrUndefined } from "../values";
@@ -48,6 +49,7 @@ export async function collectNpm(env: Env): Promise<number> {
   // deterministic, so a retry after a failed packages write inserts nothing twice.
   const seen: D1PreparedStatement[] = [];
   let failures = 0;
+  const failed: string[] = [];
   const now = new Date();
   for (const pkg of WATCHED_PACKAGES) {
     try {
@@ -95,11 +97,15 @@ export async function collectNpm(env: Env): Promise<number> {
       ).bind(pkg, p.version, p.major, p.releaseUrl, now.toISOString()));
     } catch (e) {
       failures++;
+      failed.push(`${pkg}: ${e instanceof UpstreamError ? e.message : "internal error"}`);
       console.error(`[collector:npm] ${pkg} failed: ${(e as Error).message}`);
     }
   }
   if (failures === WATCHED_PACKAGES.length) throw new Error("all packages failed");
   const inserted = await insertEvents(env, events);
   if (seen.length) await env.DB.batch(seen);
+  // Some packages failed: recorded as a partial run with what was stored, as for liquidity and Superteam
+  // (adversary rk50c suspicion).
+  if (failures) throw new PartialRunError(inserted, `npm partly failed (${inserted} stored): ${failed.join("; ")}`);
   return inserted;
 }

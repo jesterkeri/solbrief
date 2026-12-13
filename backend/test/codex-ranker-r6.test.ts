@@ -10,7 +10,8 @@ it('one failed event id must not advance that package past its unrecorded major'
   const original=crypto.subtle.digest.bind(crypto.subtle);let calls=0;
   const spy=vi.spyOn(crypto.subtle,'digest').mockImplementation((...args)=>{if(++calls===1)return Promise.reject(new Error('transient digest failure'));return original(...args)});
   try {
-    await collectNpm(env);
+    // Changed by the caller (disclosed): since adversary rk50c a run with a failing package is a partial run.
+    await expect(collectNpm(env)).rejects.toThrow(/^npm partly failed \(4 stored\): .+: internal error$/);
     await collectNpm(env);
     const rows=raw.prepare("SELECT subject FROM events WHERE type='sdk_major'").all() as {subject:string}[];
     expect(rows.map(r=>JSON.parse(r.subject).pkg)).toContain(WATCHED_PACKAGES[0]);
@@ -28,7 +29,8 @@ it('one failed package keeps its old major; the others advance with their events
   const state=()=>Object.fromEntries((raw.prepare('SELECT name, major FROM packages').all() as {name:string;major:number}[]).map(r=>[r.name,r.major]));
   const withEvent=()=>(raw.prepare("SELECT subject FROM events WHERE type='sdk_major'").all() as {subject:string}[]).map(r=>JSON.parse(r.subject).pkg).sort();
   try {
-    await collectNpm(env);
+    // Changed by the caller (disclosed): since adversary rk50c a run with a failing package is a partial run.
+    await expect(collectNpm(env)).rejects.toThrow(/^npm partly failed \(4 stored\): .+: internal error$/);
     const [failed,...ok]=WATCHED_PACKAGES;
     expect(state()[failed!]).toBe(8);
     for(const p of ok) expect(state()[p]).toBe(9);

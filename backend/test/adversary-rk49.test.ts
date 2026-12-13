@@ -52,9 +52,15 @@ describe("rk49 fixes: the withdrawal names its pool, and a liquidity run with a 
     const { collectLiquidity } = await import("../src/collectors/liquidity");
     const { STARTER_TOKENS } = await import("../src/config");
     const { db } = makeD1();
-    vi.stubGlobal("fetch", async (u: string) => (u.includes(STARTER_TOKENS[0]!.pool) ? new Response("busy", { status: 503 }) : new Response(JSON.stringify({ data: [] }))));
+    // The other pools answer real-shaped rows (the docs example), so the stored count is not trivially 0
+    // (adversary rk50c).
+    const { readFileSync } = await import("node:fs");
+    const fx = readFileSync(new URL("./fixtures/cg_liquidity_events.docs_example.json", import.meta.url), "utf8");
+    vi.stubGlobal("fetch", async (u: string) => (u.includes(STARTER_TOKENS[0]!.pool) ? new Response("busy", { status: 503 }) : new Response(fx)));
     await runCollector({ DB: db, COINGECKO_API_KEY: "k" } as unknown as Env, "liquidity", () => collectLiquidity({ DB: db, COINGECKO_API_KEY: "k" } as unknown as Env));
     const row = await db.prepare("SELECT ok, inserted, error FROM collector_runs WHERE collector = 'liquidity'").first<{ ok: number; inserted: number; error: string }>();
-    expect(row).toEqual({ ok: 0, inserted: 0, error: expect.stringMatching(new RegExp(`^liquidity partly failed \\(0 stored\\): ${STARTER_TOKENS[0]!.symbol}: upstream status 503$`)) });
+    const stored = (await db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'liquidity_withdrawal'").first<{ n: number }>())!.n;
+    expect(stored).toBeGreaterThan(0);
+    expect(row).toEqual({ ok: 0, inserted: stored, error: expect.stringMatching(new RegExp(`^liquidity partly failed \\(${stored} stored\\): ${STARTER_TOKENS[0]!.symbol}: upstream status 503$`)) });
   });
 });
