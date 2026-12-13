@@ -16,11 +16,12 @@ export function moveBucket(pct: number): number {
   return Math.sign(pct) * Math.floor(Math.abs(pct) / BUCKET_PCT);
 }
 
-// Event id key: coingeckoId + start of the 6h UTC window + move bucket. One row per token per window
-// per size bucket; the first observation in each is kept (insert-or-ignore). Thresholds belong to the ranker.
+// Event id key: coingeckoId + start of the 6h UTC window the reading was taken in (its last_updated_at,
+// not when we fetched it) + move bucket. One row per token per window per size bucket; the first
+// observation in each is kept (insert-or-ignore). The same reading fetched again in a later window keeps
+// its id, so it is never pushed twice (adversary rk41). Thresholds belong to the ranker.
 export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]> {
   const out: Event[] = [];
-  const windowStart = new Date(Math.floor(now.getTime() / WINDOW_MS) * WINDOW_MS).toISOString();
   const obj = (json && typeof json === "object" ? json : {}) as Record<string, { usd?: unknown; usd_24h_change?: unknown; last_updated_at?: unknown }>;
   for (const t of STARTER_TOKENS) {
     const r = obj[t.coingeckoId];
@@ -37,6 +38,7 @@ export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]
     const upd = r.last_updated_at === undefined ? now.toISOString()
       : typeof r.last_updated_at === "number" ? isoOrUndefined(r.last_updated_at * 1000, "observed", now.getTime()) : undefined;
     if (upd === undefined) continue;
+    const windowStart = new Date(Math.floor(Date.parse(upd) / WINDOW_MS) * WINDOW_MS).toISOString();
     out.push({
       // A move that grows into a bigger 4-point bucket within the window is a new event, so a 9%
       // move after a 1% first sample is not lost to insert-or-ignore.

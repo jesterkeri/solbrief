@@ -39,18 +39,20 @@ describe("liquidity parser (CoinGecko docs example, not live)", () => {
 });
 
 describe("price parser (shape from CoinGecko docs example, not live; key remapped to a starter token)", () => {
-  it("emits one event per token per 6h window", async () => {
+  // Changed (disclosed, adversary rk41): the window is now the one the reading was taken in, not the
+  // fetch time's, so the readings' last_updated_at move instead of the fetch time. Same checks otherwise.
+  it("emits one event per token per 6h window of the reading", async () => {
     const doc = fx("cg_simple_price.docs_example.json");
-    const input = { [STARTER_TOKENS[0]!.coingeckoId]: doc.bitcoin };
-    const now = new Date("2026-12-10T13:30:00Z");
-    const ev = await parsePriceMoves(input, now);
+    const at = (iso: string) => ({ [STARTER_TOKENS[0]!.coingeckoId]: { ...doc.bitcoin, last_updated_at: Date.parse(iso) / 1000 } });
+    const now = new Date("2026-12-10T18:30:00Z");
+    const ev = await parsePriceMoves(at("2026-12-10T13:30:00Z"), now);
     expect(ev).toHaveLength(1);
     expect(ev[0]!.evidence.pctMove).toBeCloseTo(-1.4093297098441402);
     expect(ev[0]!.evidence.windowStart).toBe("2026-12-10T12:00:00.000Z");
     expect(ev[0]!.id).toMatch(EVENT_ID_RE);
-    const later = await parsePriceMoves(input, new Date("2026-12-10T17:59:00Z"));
+    const later = await parsePriceMoves(at("2026-12-10T17:59:00Z"), now);
     expect(later[0]!.id).toBe(ev[0]!.id);
-    const next = await parsePriceMoves(input, new Date("2026-12-10T18:00:00Z"));
+    const next = await parsePriceMoves(at("2026-12-10T18:00:00Z"), now);
     expect(next[0]!.id).not.toBe(ev[0]!.id);
   });
   it("skips null change (stale price)", async () => {
