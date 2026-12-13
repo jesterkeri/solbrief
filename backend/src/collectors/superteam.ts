@@ -1,4 +1,5 @@
-import { boundedJson } from "../http";
+import { boundedJson, UpstreamError } from "../http";
+import { PartialRunError } from "../runner";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
@@ -146,7 +147,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
     } catch (e) {
       if (pages === 0) throw e;
       pages++;
-      listFailures.push(`page ${pages}: ${(e as Error).message}`);
+      listFailures.push(`page ${pages}: ${e instanceof UpstreamError ? e.message : "internal error"}`);
       break;
     }
     pages++;
@@ -168,7 +169,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
   try {
     hackathons = await boundedJson(HACKATHONS, OPTS);
   } catch (e) {
-    listFailures.push(`hackathons: ${(e as Error).message}`);
+    listFailures.push(`hackathons: ${e instanceof UpstreamError ? e.message : "internal error"}`);
   }
   pages++;
   if (hackathons !== undefined && !Array.isArray(hackathons)) listFailures.push("hackathons: unexpected superteam hackathon list");
@@ -181,12 +182,18 @@ export async function collectSuperteam(env: Env): Promise<number> {
 
   const known = new Set<string>();
   const skipped = new Set<string>();
+  // Listings tried before whose retry time has come, with that time: they go after listings never tried.
+  const tried = new Map<string, string>();
   if (list.length) {
     const rows = await env.DB.prepare(`SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).all<{ id: string }>();
     for (const r of rows.results) known.add(r.id);
-    const sk = await env.DB.prepare(`SELECT slug FROM listing_skips WHERE slug IN (SELECT value FROM json_each(?1)) AND retry_after > ?2`)
-      .bind(JSON.stringify(list.map((l) => l.slug)), nowIso).all<{ slug: string }>();
-    for (const r of sk.results) if (typeof r.slug === "string") skipped.add(r.slug);
+    const sk = await env.DB.prepare(`SELECT slug, retry_after FROM listing_skips WHERE slug IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(list.map((l) => l.slug))).all<{ slug: string; retry_after: string }>();
+    for (const r of sk.results) {
+      if (typeof r.slug !== "string") continue;
+      if (typeof r.retry_after === "string" && r.retry_after > nowIso) skipped.add(r.slug);
+      else tried.set(r.slug, typeof r.retry_after === "string" ? r.retry_after : "");
+    }
   }
 
   // Keep deadlines current for rows we already hold (the list carries the deadline). A listing
@@ -202,7 +209,13 @@ export async function collectSuperteam(env: Env): Promise<number> {
   const skips: { slug: string; reason: keyof typeof SKIP_HOURS }[] = [];
   const lookups = list.length ? 2 : 0;
   const detailBudget = Math.max(0, Math.min(MAX_DETAILS_PER_RUN, SUBREQUEST_BUDGET - 4 - (pages + lookups + 3 + 1)));
-  const fresh = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug)).slice(0, detailBudget);
+  // Listings never tried come first (in list order), then ones tried before, oldest retry time first, so
+  // listings whose details keep failing can never hold every slot ahead of healthy ones (adversary rk48c).
+  const due = list.filter((l, i) => !known.has(ids[i]!) && !skipped.has(l.slug));
+  const never = due.filter((l) => !tried.has(l.slug));
+  const retry = due.filter((l) => tried.has(l.slug))
+    .sort((a, b) => (tried.get(a.slug)! < tried.get(b.slug)! ? -1 : tried.get(a.slug)! > tried.get(b.slug)! ? 1 : a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  const fresh = [...never, ...retry].slice(0, detailBudget);
   for (const l of fresh) {
     try {
       const d = await boundedJson(`${BASE}/details/${l.slug}`, OPTS);
@@ -230,6 +243,7 @@ export async function collectSuperteam(env: Env): Promise<number> {
     throw new Error(`all ${fresh.length} superteam detail fetches failed`);
   }
   const stored = await insertEvents(env, events);
-  if (listFailures.length) throw new Error(`superteam list partly failed (${stored} stored): ${listFailures.join("; ")}`);
+  // Recorded with what was stored and the reason (only upstream messages are named) (adversary rk48c).
+  if (listFailures.length) throw new PartialRunError(stored, `superteam list partly failed (${stored} stored): ${listFailures.join("; ")}`);
   return stored;
 }

@@ -12,6 +12,8 @@ import { isoOrUndefined, isSolanaSignature, numberOrUndefined } from "../values"
 // Docs: https://docs.coingecko.com/reference/pool-liquidity-events-contract-address.md
 // Response fields used: attributes.tx_hash, block_timestamp, kind, volume_in_usd.
 
+const PER_PAGE = 50;
+
 // JSON with object keys sorted at every level: the same value gives the same text whatever its key order.
 // Nesting deeper than MAX_DEPTH gives undefined (the row cannot be identified), never a stack overflow that
 // would lose the whole response (adversary rk44c).
@@ -41,8 +43,11 @@ function canonical(v: unknown, depth = 0): string | undefined {
 }
 
 export async function parseLiquidity(json: unknown, token: StarterToken): Promise<Event[]> {
-  const data = (json as { data?: unknown })?.data;
-  if (!Array.isArray(data)) throw new Error("unexpected liquidity response");
+  const all = (json as { data?: unknown })?.data;
+  if (!Array.isArray(all)) throw new Error("unexpected liquidity response");
+  // At most the PER_PAGE rows asked for are read, so an answer with thousands of rows costs no more CPU
+  // than a full page (adversary rk48c).
+  const data = all.slice(0, PER_PAGE);
   // One transaction can hold several remove events (the row id carries the event's index in it). They
   // are one withdrawal: one event per transaction, its amount the sum of its rows, so no amount is lost
   // and the result never depends on row order (adversary rk36). A row repeated under the same row id
@@ -105,7 +110,7 @@ export async function collectLiquidity(env: Env): Promise<number> {
   let inserted = 0, failures = 0;
   for (const t of STARTER_TOKENS) {
     try {
-      const json = await cgGet(env, `/onchain/networks/${NETWORK}/pools/${t.pool}/liquidity_events`, { kind: "remove", per_page: "50" });
+      const json = await cgGet(env, `/onchain/networks/${NETWORK}/pools/${t.pool}/liquidity_events`, { kind: "remove", per_page: String(PER_PAGE) });
       const events = await parseLiquidity(json, t);
       const rows = (json as { data?: unknown[] })?.data?.length ?? 0;
       // We ask for kind=remove, so rows that all fail parsing mean the response shape changed.
