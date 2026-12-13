@@ -40,7 +40,7 @@ it('normal jitter: a phone pushed at 12:05:03 is skipped at 12:35:01 and pushed 
   } finally {vi.unstubAllGlobals();vi.useRealTimers();raw.close();}
 });
 
-it('the claim re-reads the clock: a run whose clock passes a push 30 minutes old by the claim still sends, one whose claim is inside the window does not',async()=>{
+it('a run whose clock starts inside the window of a finished push skips the phone; one starting at its boundary sends, and the stored time is read after Expo answered',async()=>{
   const { sendPushes } = await import('../src/push');
   const t=new Date('2026-12-13T12:05:00Z');const {db,raw}=makeD1();const env={DB:db} as Env;
   const token='ExponentPushToken[abcdefghij1234]';const profile={followedTokens:['JUP'],followedPools:[],holdings:{},skills:[],declaredPackages:{}};
@@ -51,9 +51,10 @@ it('the claim re-reads the clock: a run whose clock passes a push 30 minutes old
   expect(raw.prepare('SELECT sent_at FROM pushes').get()).toEqual({sent_at:t.toISOString()});
   // A clock that reads 12:34:59 at the start and the claim: inside the window, nothing is sent.
   expect(await sendPushes(env,()=>new Date(t.getTime()+30*60_000-1_000),ok)).toBe(0);
-  // A clock read at 12:35:00 at the start and later at the claim: the stored time is the claim's.
+  // A clock read at 12:35:00 at the start, 12:35:05 at the claim, 12:35:10 after Expo answered: the stored
+  // time is the last (Codex push r3 F1; was the claim's time before).
   let reads=0;const clock=()=>new Date(t.getTime()+30*60_000+(reads++)*5_000);
   expect(await sendPushes(env,clock,ok)).toBe(1);
-  expect(raw.prepare("SELECT sent_at FROM pushes WHERE event_id='second'").get()).toEqual({sent_at:new Date(t.getTime()+30*60_000+5_000).toISOString()});
+  expect(raw.prepare("SELECT sent_at FROM pushes WHERE event_id='second'").get()).toEqual({sent_at:new Date(t.getTime()+30*60_000+10_000).toISOString()});
   raw.close();
 });

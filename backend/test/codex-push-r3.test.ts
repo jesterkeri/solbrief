@@ -1,0 +1,88 @@
+// Codex push r3 F1: the 30-minute rule is between real sends, not claims. A finished push counts from the
+// time read after its Expo request returned; one still claimed (run crashed or still sending) blocks its
+// phone for the window plus the longest a run can last.
+import {it,expect} from 'vitest';
+import {makeD1} from './support/d1';
+import {register} from '../src/devices';
+import {sendPushes, WINDOW_MS, MAX_RUN_MS} from '../src/push';
+import type {Env} from '../src/types';
+
+const token='ExponentPushToken[abcdefghij1234]';
+const profile={followedTokens:['JUP'],followedPools:[],holdings:{},skills:[],declaredPackages:{}};
+const base=Date.parse('2026-12-13T12:05:00Z');
+async function setup(events:[string,number][]){
+  const {db,raw}=makeD1();const env={DB:db} as Env;
+  await register(env,{token,profile},new Date(base));
+  for(const [id,pct] of events) raw.prepare('INSERT INTO events (id,type,observed_at,subject,evidence,deadline,requirements,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id,'price_move',new Date(base).toISOString(),JSON.stringify({token:'JUP'}),JSON.stringify({source:'coingecko',pctMove:pct}),null,null,new Date(base).toISOString());
+  return {db,raw,env};
+}
+
+// Codex's reproduction. Changed (disclosed): Codex expected the 12:35:00 run to send; it now sends
+// nothing (the first request left at 12:05:02), and a run just after 12:35:02 sends. Codex's gap
+// assertion is unchanged.
+it('a delay after a claim cannot allow two sends under 30 minutes apart',async()=>{
+  const {db,raw}=makeD1();let current=base;
+  const env={DB:db} as Env;
+  await register(env,{token,profile},new Date(base));
+  for(const [id,pct] of [['first',16],['second',8]] as const) raw.prepare('INSERT INTO events (id,type,observed_at,subject,evidence,deadline,requirements,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id,'price_move',new Date(base).toISOString(),JSON.stringify({token:'JUP'}),JSON.stringify({source:'coingecko',pctMove:pct}),null,null,new Date(base).toISOString());
+  const oldBatch=db.batch.bind(db);let delayed=false;
+  (db as any).batch=async (stmts:any[])=>{const result=await oldBatch(stmts as any);if(!delayed && stmts.some(s=>String(s.__b.sql).includes('INSERT OR IGNORE INTO pushes'))){delayed=true;current+=2000;}return result};
+  const sends:number[]=[];const fetcher=(async (_url:string,init:RequestInit)=>{sends.push(current);const msgs=JSON.parse(init.body as string);return new Response(JSON.stringify({data:msgs.map(()=>({status:'ok',id:'ticket'}))}));}) as typeof fetch;
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(1);current=base+30*60_000;
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(0);
+  current=base+2000+30*60_000+1;
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(1);
+  expect(sends).toHaveLength(2);expect(sends[1]!-sends[0]!).toBeGreaterThanOrEqual(30*60_000);
+  raw.close();
+});
+
+it('a slow Expo request: the next send is at least 30 minutes after the request returned', async()=>{
+  const {raw,env}=await setup([['first',16],['second',8]]);let current=base;
+  const sends:number[]=[];
+  const fetcher=(async (_u:string,init:RequestInit)=>{sends.push(current);current+=60_000;return new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}));}) as typeof fetch;
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(1);
+  current=base+WINDOW_MS+30_000; // 30 minutes after the claim, inside 30 minutes of the reply
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(0);
+  current=base+60_000+WINDOW_MS+1_000;
+  expect(await sendPushes(env,()=>new Date(current),fetcher)).toBe(1);
+  expect(sends[1]!-sends[0]!).toBeGreaterThanOrEqual(WINDOW_MS);
+  raw.close();
+});
+
+it('a claim left in flight by a crashed run blocks its phone for the window plus the longest run, then not', async()=>{
+  const {raw,env}=await setup([['second',16]]);
+  raw.prepare('INSERT INTO pushes (token,event_id,push_id,sent_at,status) VALUES (?,?,?,?,?)').run(token,'first','p',new Date(base).toISOString(),'claimed');
+  const ok=(async (_u:string,init:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}))) as typeof fetch;
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+1_000),ok)).toBe(0);
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+MAX_RUN_MS-1_000),ok)).toBe(0);
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+MAX_RUN_MS+1_000),ok)).toBe(1);
+  raw.close();
+});
+
+it('a failed or unanswered Expo request counts from when it returned, like a sent one', async()=>{
+  const {raw,env}=await setup([['first',16],['second',8]]);let current=base;
+  const down=(async ()=>{current+=120_000;throw new Error('network');}) as unknown as typeof fetch;
+  await expect(sendPushes(env,()=>new Date(current),down)).rejects.toThrow();
+  const ok=(async (_u:string,init:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}))) as typeof fetch;
+  expect(await sendPushes(env,new Date(base+WINDOW_MS+60_000),ok)).toBe(0);
+  expect(await sendPushes(env,new Date(base+120_000+WINDOW_MS+1_000),ok)).toBe(1);
+  raw.close();
+});
+
+// Codex push r3 F2 asked for a reachable claim-time race between runs: a second run that selected the
+// phone before the first run's claim landed must not send.
+it('two overlapping runs that both select the phone send once', async()=>{
+  const {db,raw,env}=await setup([['first',16]]);
+  const oldBatch=db.batch.bind(db);let raced=false;
+  (db as any).batch=async (stmts:any[])=>{
+    if(!raced && stmts.some(s=>String(s.__b.sql).includes('INSERT OR IGNORE INTO pushes'))){
+      raced=true;raw.prepare('INSERT INTO pushes (token,event_id,push_id,sent_at,status) VALUES (?,?,?,?,?)').run(token,'other','p2',new Date(base).toISOString(),'claimed');
+    }
+    return oldBatch(stmts as any);
+  };
+  const sends:number[]=[];
+  const ok=(async (_u:string,init:RequestInit)=>{sends.push(1);return new Response(JSON.stringify({data:JSON.parse(init.body as string).map(()=>({status:'ok',id:'t'}))}));}) as typeof fetch;
+  expect(await sendPushes(env,new Date(base),ok)).toBe(0);
+  expect(sends).toHaveLength(0);
+  raw.close();
+});

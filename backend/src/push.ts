@@ -12,7 +12,18 @@ import { cutText } from "./values";
 // failed or unknown send is never retried and never repeats. A phone gets at most one push a window.
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
-export const WINDOW_MS = 30 * 60_000;            // matches the cron; a phone is never pushed twice inside it
+export const WINDOW_MS = 30 * 60_000;
+// The longest a push run can last: Cloudflare stops a Cron Trigger invocation after 15 minutes of wall
+// time (stated assumption, from Cloudflare's Workers limits). A claim still in flight (its run crashed
+// or is still sending) blocks its phone until claim + WINDOW_MS + MAX_RUN_MS, since any send it made
+// happened before its run ended (Codex push r3 F1).
+export const MAX_RUN_MS = 15 * 60_000;
+// A phone is blocked when it has a push recorded inside the window: a finished one (sent or failed) by
+// the time recorded after its Expo request returned, never earlier than the real send; one still claimed
+// by its claim time plus the longest a run can last. ?A is the window start, ?B the in-flight start.
+const blockedBy = (token: string, a: string, b: string) =>
+  `EXISTS (SELECT 1 FROM pushes p WHERE p.token = ${token}
+     AND ((p.status = 'claimed' AND p.sent_at > ${b}) OR (p.status <> 'claimed' AND p.sent_at > ${a})))`;            // matches the cron; a phone is never pushed twice inside it
 const EXPO_BATCH = 100;                          // Expo accepts up to 100 messages per request
 const MAX_EVENTS = 1000;                         // per kind (market, SDK, opportunity), matching this run's phones
 export const BRIEF_CHANNEL_ID = "brief";         // the Android channel the app creates
@@ -178,15 +189,15 @@ export async function sendPushes(env: Env, now: Date | (() => Date), fetchImpl?:
 async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: typeof fetch): Promise<number> {
   const now = clock();
   const windowStart = new Date(now.getTime() - WINDOW_MS).toISOString();
+  const inflightStart = new Date(now.getTime() - WINDOW_MS - MAX_RUN_MS).toISOString();
   const devices = await env.DB.prepare(
     // The window comes from `pushes`, which outlives DELETE /devices: removing and registering a phone
     // again does not reset it (adversary ps1). A phone never checked waits from when it registered, so
     // registering new phones never jumps the queue ahead of phones already waiting (adversary ps4).
-    // Phones already pushed in this window take no slot.
-    `SELECT d.token, d.profile, (SELECT MAX(p.sent_at) FROM pushes p WHERE p.token = d.token) AS last_push_at
-     FROM devices d WHERE NOT EXISTS (SELECT 1 FROM pushes p WHERE p.token = d.token AND p.sent_at > ?2)
+    // Phones already pushed in this window, or with a push still in flight, take no slot.
+    `SELECT d.token, d.profile FROM devices d WHERE NOT ${blockedBy("d.token", "?2", "?3")}
      ORDER BY COALESCE(d.checked_at, d.registered_at), d.checked_at IS NOT NULL, d.token LIMIT ?1`,
-  ).bind(PHONES_PER_RUN, windowStart).all();
+  ).bind(PHONES_PER_RUN, windowStart, inflightStart).all();
   if (devices.results.length === 0) return 0;
   const tokens = JSON.stringify(devices.results.map((d) => d.token));
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
@@ -195,8 +206,6 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   for (const d of devices.results) {
     const token = parseToken(d.token);
     if (!token) continue;
-    const last = typeof d.last_push_at === "string" ? Date.parse(d.last_push_at) : NaN;
-    if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS) continue; // one push per window (re-checked at the claim)
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
     if (profile) phones.push({ token, profile });
@@ -235,17 +244,19 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // Claim before sending: only rows this run inserted are sent. The claim itself re-checks, in one
   // statement, that the phone is still registered and has no push inside this window, so a phone removed
   // meanwhile or an overlapping run never leads to a send (adversary ps1).
-  // The claim reads the clock again: its time is what is stored and what the window is checked against
-  // (never earlier than the run's start).
+  // The claim reads the clock again and checks the window against it (never earlier than the run's
+  // start). Its time is stored while the push is in flight; once the Expo request returns, the time
+  // read then replaces it (Codex push r3 F1).
   const claimAt = Math.max(now.getTime(), clock().getTime());
-  const at = new Date(claimAt).toISOString(), claimWindowStart = new Date(claimAt - WINDOW_MS).toISOString();
+  const at = new Date(claimAt).toISOString();
   const claim = env.DB.prepare(
     `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
      SELECT ?1, ?2, ?3, ?4, 'claimed'
      WHERE EXISTS (SELECT 1 FROM devices WHERE token = ?1)
-       AND NOT EXISTS (SELECT 1 FROM pushes WHERE token = ?1 AND sent_at > ?5)`,
+       AND NOT ${blockedBy("?1", "?5", "?6")}`,
   );
-  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at, claimWindowStart)));
+  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at,
+    new Date(claimAt - WINDOW_MS).toISOString(), new Date(claimAt - WINDOW_MS - MAX_RUN_MS).toISOString())));
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
   if (toSend.length === 0) return 0;
 
@@ -253,12 +264,14 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
     const batch = toSend.slice(i, i + EXPO_BATCH);
     const out = await sendBatch(batch, fetchImpl);
+    // Read after the request returned: never earlier than the real send (Codex push r3 F1).
+    const doneAt = new Date(Math.max(claimAt, clock().getTime())).toISOString();
     if (out?.some((o) => o.ok || o.usable)) answered++;
-    const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4 WHERE token = ?1 AND event_id = ?2");
+    const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4, sent_at = ?5 WHERE token = ?1 AND event_id = ?2");
     const stmts = batch.map((p, j) => {
       const o = out?.[j];
       if (o?.ok) accepted++;
-      return update.bind(p.token, p.eventId, o?.ok ? "sent" : "failed", o ? (o.ok ? o.id : o.error) : "request failed");
+      return update.bind(p.token, p.eventId, o?.ok ? "sent" : "failed", o ? (o.ok ? o.id : o.error) : "request failed", doneAt);
     });
     // A phone Expo says is gone is unregistered (its history stays, see unregister).
     for (const [j, o] of (out ?? []).entries()) {
