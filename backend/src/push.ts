@@ -161,17 +161,22 @@ export function couldPush(p: Profile, e: Event): boolean {
   return !!e.subject.pkg && Object.hasOwn(p.declaredPackages, e.subject.pkg);
 }
 
-// Returns the number of pushes Expo accepted. One push per phone per rolling 30 minutes: a push sent at
-// t blocks that phone until t + 30 min exactly (Codex push r1 F1). When a kind had more candidates than
-// MAX_EVENTS the run still sends, then reports a partial run (ok=0) naming the kinds (Codex push r1 F2).
-export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch): Promise<number> {
+// Returns the number of pushes Expo accepted. One push per phone per rolling 30 minutes of real time: a
+// push claimed at t blocks that phone until t + 30 min exactly (Codex push r1 F1). `now` is the clock: a
+// function is read at the start of the run and again at the claim, so a run that starts late still
+// records and checks the time it really sends (Codex push r2 F1); a Date is a fixed clock (tests). When a
+// kind had more candidates than MAX_EVENTS the run still sends, then reports a partial run (ok=0) naming
+// the kinds (Codex push r1 F2).
+export async function sendPushes(env: Env, now: Date | (() => Date), fetchImpl?: typeof fetch): Promise<number> {
   const capped: string[] = [];
-  const n = await send(env, now, capped, fetchImpl);
+  const clock = typeof now === "function" ? now : () => now;
+  const n = await send(env, clock, capped, fetchImpl);
   if (capped.length) throw new PartialRunError(n, `candidates capped at ${MAX_EVENTS}: ${capped.join(", ")}`);
   return n;
 }
 
-async function send(env: Env, now: Date, capped: string[], fetchImpl?: typeof fetch): Promise<number> {
+async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: typeof fetch): Promise<number> {
+  const now = clock();
   const windowStart = new Date(now.getTime() - WINDOW_MS).toISOString();
   const devices = await env.DB.prepare(
     // The window comes from `pushes`, which outlives DELETE /devices: removing and registering a phone
@@ -230,14 +235,17 @@ async function send(env: Env, now: Date, capped: string[], fetchImpl?: typeof fe
   // Claim before sending: only rows this run inserted are sent. The claim itself re-checks, in one
   // statement, that the phone is still registered and has no push inside this window, so a phone removed
   // meanwhile or an overlapping run never leads to a send (adversary ps1).
-  const at = now.toISOString();
+  // The claim reads the clock again: its time is what is stored and what the window is checked against
+  // (never earlier than the run's start).
+  const claimAt = Math.max(now.getTime(), clock().getTime());
+  const at = new Date(claimAt).toISOString(), claimWindowStart = new Date(claimAt - WINDOW_MS).toISOString();
   const claim = env.DB.prepare(
     `INSERT OR IGNORE INTO pushes (token, event_id, push_id, sent_at, status)
      SELECT ?1, ?2, ?3, ?4, 'claimed'
      WHERE EXISTS (SELECT 1 FROM devices WHERE token = ?1)
        AND NOT EXISTS (SELECT 1 FROM pushes WHERE token = ?1 AND sent_at > ?5)`,
   );
-  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at, windowStart)));
+  const claimed = await env.DB.batch(planned.map((p) => claim.bind(p.token, p.eventId, p.pushId, at, claimWindowStart)));
   const toSend = planned.filter((_, i) => (claimed[i]?.meta.changes ?? 0) > 0);
   if (toSend.length === 0) return 0;
 

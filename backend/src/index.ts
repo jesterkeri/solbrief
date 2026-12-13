@@ -115,9 +115,10 @@ export default {
         ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
         break;
       case "5,35 * * * *":
-        // The scheduled time, not the clock: consecutive runs are exactly 30 minutes apart, so a phone pushed
-        // by one run is not held out of the next by the seconds a run takes to start (Codex push r1 F1).
-        ctx.waitUntil(runCollector(env, "push", () => sendPushes(env, new Date(controller.scheduledTime))));
+        // The real clock, read at the start and again at the claim: the 30-minute window is between real
+        // sends, so a run that starts late cannot send close to the next one (Codex push r2 F1). A phone
+        // pushed at 12:05:03 may be skipped by a run starting at 12:35:01; its next alert waits for 13:05.
+        ctx.waitUntil(runCollector(env, "push", () => sendPushes(env, () => new Date())));
         break;
       default:
         console.error("[scheduled] unknown cron");
