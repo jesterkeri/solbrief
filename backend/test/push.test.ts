@@ -169,3 +169,39 @@ describe("push rotation", () => {
     expect(new Set(all).size).toBe(n);
   });
 });
+
+describe("push through SQL", () => {
+  it("over random stored events, the push sent is the one rank() picks over all of them", async () => {
+    const { rank } = await import("../src/ranker");
+    const tokens = ["JUP", "jup ", "BONK", "WIF"], skills = ["Video", " design", "Rust"];
+    let seed = 11;
+    const rnd = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    let pushes = 0;
+    for (let round = 0; round < 120; round++) {
+      const { env, raw, addEvent } = setup();
+      const ev: Event[] = [];
+      for (let i = 0; i < 15; i++) {
+        const k = rnd(4), at = new Date(NOW.getTime() - (rnd(220) - 2) * 3_600_000).toISOString();
+        const e: Event = k === 0 ? { id: `pm${i}`, type: "price_move", observedAt: at, subject: { token: tokens[rnd(4)]! }, evidence: { source: "coingecko", pctMove: rnd(100) - 50 } }
+          : k === 1 ? { id: `lq${i}`, type: "liquidity_withdrawal", observedAt: at, subject: { token: tokens[rnd(4)]!, pool: `Pool${rnd(3)}AAAAAAAAAAAAAAAAAAAA` }, evidence: { source: "coingecko", amountUsd: rnd(2_000_000) } }
+          : k === 2 ? { id: `op${i}`, type: "opportunity", observedAt: at, subject: { listingSlug: `s${i}` }, evidence: { source: rnd(4) === 0 ? "web" : "superteam", title: `T${i}` }, ...(rnd(5) ? { deadline: new Date(NOW.getTime() + (rnd(60) - 6) * 3_600_000).toISOString() } : {}), requirements: { skills: [skills[rnd(3)]!], region: rnd(2) ? ["Global"] : [] } }
+          : { id: `sdk${i}`, type: "sdk_major", observedAt: at, subject: { pkg: rnd(2) ? "@solana/kit" : "@coral-xyz/anchor" }, evidence: { source: "npm", major: 2 + rnd(3) } };
+        ev.push(e);
+        addEvent(e);
+      }
+      const p: Profile = { followedTokens: rnd(4) ? ["JUP"] : [], followedPools: rnd(2) ? ["Pool1AAAAAAAAAAAAAAAAAAAA"] : [], holdings: rnd(2) ? { BONK: 5000 } : {}, skills: rnd(4) ? ["video", "Design"] : [], declaredPackages: rnd(2) ? { "@solana/kit": 2 } : {} };
+      // Through the real parser, as POST /devices would store it.
+      const reg = parseRegistration({ token: TOKEN, profile: p });
+      expect(reg).not.toBeNull();
+      await register(env, reg!, NOW);
+      const want = rank({ ...p, pushedEventIds: [] }, ev, NOW).push?.id;
+      const x = expo(ok);
+      await sendPushes(env, NOW, x.f);
+      const got = x.calls[0]?.msgs[0]?.data.eventId;
+      expect(got).toBe(want);
+      if (want) pushes++;
+      raw.close();
+    }
+    expect(pushes).toBeGreaterThan(40); // not vacuous
+  });
+});

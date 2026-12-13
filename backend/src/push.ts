@@ -1,6 +1,6 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
-import { rank } from "./ranker";
+import { CLOCK_SKEW_MS, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
 import { cutText } from "./values";
@@ -13,21 +13,48 @@ import { cutText } from "./values";
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 export const WINDOW_MS = 30 * 60_000;            // matches the cron; a phone is never pushed twice inside it
 const EXPO_BATCH = 100;                          // Expo accepts up to 100 messages per request
-const MAX_EVENTS = 1000;
-const MARKET_LOOKBACK_MS = 8 * 24 * 3_600_000;  // the ranker's longest age limit is 7 days (SDK majors)
+const MAX_EVENTS = 1000;                         // per kind (market, SDK, opportunity), matching this run's phones
 export const BRIEF_CHANNEL_ID = "brief";         // the Android channel the app creates
 
 type Sent = { token: string; eventId: string; pushId: string; title: string; body: string };
 
-// Recent events the ranker could still act on: anything observed in the last 8 days, plus
-// opportunities whose deadline has not passed (or that have none).
-async function loadEvents(env: Env, now: Date): Promise<Event[]> {
-  const rows = await env.DB.prepare(
-    `SELECT * FROM events WHERE observed_at >= ?1 OR (type = 'opportunity' AND (deadline IS NULL OR deadline >= ?2))
-     ORDER BY observed_at DESC, id LIMIT ?3`,
-  ).bind(new Date(now.getTime() - MARKET_LOOKBACK_MS).toISOString(), now.toISOString(), MAX_EVENTS).all();
+// The events that could push for at least one of this run's phones (couldPush, in SQL), per kind and
+// each bounded on its own, so no kind crowds out another and old but open opportunities are never cut
+// by newer market events (adversary ps2). Ages are the ranker's push limits plus a margin, so this is
+// a superset; the ranker still decides. JSON is only read from rows that hold valid JSON, so a corrupt
+// row cannot fail the query.
+const J = (col: string, path: string) => `(CASE WHEN json_valid(${col}) THEN json_extract(${col}, '${path}') END)`;
+const SKILLS = `COALESCE(CASE WHEN json_valid(requirements) THEN CASE WHEN json_type(requirements, '$.skills') = 'array' THEN json_extract(requirements, '$.skills') END END, '[]')`;
+
+async function loadEvents(env: Env, now: Date, profiles: Profile[]): Promise<Event[]> {
+  const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const soon = new Date(now.getTime() + CLOCK_SKEW_MS + 60_000).toISOString();
+  const low = (xs: string[]) => JSON.stringify([...new Set(xs.map((x) => x.trim().toLowerCase()))]);
+  const tokens = low(profiles.flatMap((p) => p.followedTokens));
+  const pools = JSON.stringify([...new Set(profiles.flatMap((p) => p.followedPools))]);
+  const pkgs = JSON.stringify([...new Set(profiles.flatMap((p) => Object.keys(p.declaredPackages)))]);
+  const skills = low(profiles.flatMap((p) => p.skills));
+  const [market, sdk, opps] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT * FROM events WHERE type IN ('price_move', 'liquidity_withdrawal') AND observed_at >= ?1 AND observed_at <= ?2
+         AND (lower(trim(${J("subject", "$.token")})) IN (SELECT value FROM json_each(?3))
+              OR (type = 'liquidity_withdrawal' AND ${J("subject", "$.pool")} IN (SELECT value FROM json_each(?4))))
+       ORDER BY observed_at DESC, id LIMIT ?5`,
+    ).bind(ago(MAX_PUSH_AGE_HOURS + 1), soon, tokens, pools, MAX_EVENTS),
+    env.DB.prepare(
+      `SELECT * FROM events WHERE type = 'sdk_major' AND observed_at >= ?1 AND observed_at <= ?2
+         AND ${J("subject", "$.pkg")} IN (SELECT value FROM json_each(?3))
+       ORDER BY observed_at DESC, id LIMIT ?4`,
+    ).bind(ago(SDK_MAX_PUSH_AGE_HOURS + 1), soon, pkgs, MAX_EVENTS),
+    env.DB.prepare(
+      `SELECT * FROM events WHERE type = 'opportunity' AND (deadline IS NULL OR deadline > ?1) AND observed_at <= ?2
+         AND COALESCE(${J("evidence", "$.source")}, '') <> 'web'
+         AND EXISTS (SELECT 1 FROM json_each(${SKILLS}) s WHERE lower(trim(s.value)) IN (SELECT value FROM json_each(?3)))
+       ORDER BY deadline IS NULL, deadline, observed_at DESC, id LIMIT ?4`,
+    ).bind(now.toISOString(), soon, skills, MAX_EVENTS),
+  ]);
   const out: Event[] = [];
-  for (const r of rows.results) {
+  for (const r of [...market!.results, ...sdk!.results, ...opps!.results] as Record<string, unknown>[]) {
     try {
       const e = rowToEvent(r);
       if (wellFormed(e)) out.push(e); // a corrupt row is skipped, never fatal (adversary ps1)
@@ -125,23 +152,8 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
   if (devices.results.length === 0) return 0;
   const tokens = JSON.stringify(devices.results.map((d) => d.token));
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
-  const events = await loadEvents(env, now);
-  if (events.length === 0) return 0;
-  const ids = new Set(events.map((e) => e.id));
-  // Earlier pushes of these events, per phone (only these events can matter to the ranker).
-  const history = await env.DB.prepare(
-    `SELECT token, event_id FROM pushes WHERE token IN (SELECT value FROM json_each(?3))
-       AND event_id IN (SELECT id FROM events WHERE observed_at >= ?1 OR (type = 'opportunity' AND (deadline IS NULL OR deadline >= ?2)))`,
-  ).bind(new Date(now.getTime() - MARKET_LOOKBACK_MS).toISOString(), now.toISOString(), tokens).all();
-  const pushed = new Map<string, string[]>();
-  for (const r of history.results) {
-    const t = r.token as string, id = r.event_id as string;
-    if (!ids.has(id)) continue;
-    const list = pushed.get(t);
-    if (list) list.push(id); else pushed.set(t, [id]);
-  }
-
-  const planned: Sent[] = [];
+  // Phones that may get a push this window, with their profiles.
+  const phones: { token: string; profile: Profile }[] = [];
   for (const d of devices.results) {
     const token = parseToken(d.token);
     if (!token) continue;
@@ -149,7 +161,24 @@ export async function sendPushes(env: Env, now: Date, fetchImpl?: typeof fetch):
     if (Number.isFinite(last) && now.getTime() - last < WINDOW_MS - 60_000) continue; // one push per window (re-checked at the claim)
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
-    if (!profile) continue;
+    if (profile) phones.push({ token, profile });
+  }
+  if (phones.length === 0) return 0;
+  const events = await loadEvents(env, now, phones.map((p) => p.profile));
+  if (events.length === 0) return 0;
+  // Earlier pushes of these events to these phones.
+  const history = await env.DB.prepare(
+    `SELECT token, event_id FROM pushes WHERE token IN (SELECT value FROM json_each(?1)) AND event_id IN (SELECT value FROM json_each(?2))`,
+  ).bind(JSON.stringify(phones.map((p) => p.token)), JSON.stringify(events.map((e) => e.id))).all();
+  const pushed = new Map<string, string[]>();
+  for (const r of history.results) {
+    const t = r.token as string, id = r.event_id as string;
+    const list = pushed.get(t);
+    if (list) list.push(id); else pushed.set(t, [id]);
+  }
+
+  const planned: Sent[] = [];
+  for (const { token, profile } of phones) {
     let r;
     try {
       // Only events that could push for this phone are ranked: the ranker scores each event on its own,
