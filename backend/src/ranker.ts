@@ -212,6 +212,37 @@ const tier = (s: Scored) => (s.pushable ? 0 : s.web ? 2 : 1);
 
 // `reasonsFor: "push"` (the push sender) explains only the push: `reasons` then holds at most the push's id
 // and `runnerUp` is left out. The feed, the order and the push are the same either way.
+// Why an event could not be the push at `now`, whatever its score.
+function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
+  const age = (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
+  const recent = s.e.type === "opportunity" || age <= (s.e.type === "sdk_major" ? SDK_MAX_PUSH_AGE_HOURS : MAX_PUSH_AGE_HOURS);
+  return s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent ? "old" : undefined;
+}
+
+// The times strictly between `from` and `to` (ms) at which rank()'s push can change: the change points of
+// every event that could be the push somewhere in that interval, and the millisecond on either side of
+// each. The push is the first event that qualifies (not blocked, score at or over its bar), so an event
+// that never qualifies in the interval cannot change it. An event's own score and eligibility change only
+// at its own points, so whether it qualifies anywhere in the interval is decided at the interval's ends
+// and at its own points inside. Events with no point inside add nothing (adversary ps22c).
+export function pushChangeTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
+  const folded = fold(user);
+  const pushed = new Set(user.pushedEventIds);
+  const qualifies = (e: Event, t: number) => {
+    const now = new Date(t);
+    if (!known(e, now)) return false;
+    const s = score(user, folded, e, now);
+    return !!s && !blockedAt(s, pushed, now) && s.score >= s.bar;
+  };
+  const times = new Set<number>();
+  for (const e of events) {
+    const own: number[] = [];
+    for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > from && t < to) own.push(t);
+    if (own.length && [from, to, ...own].some((t) => qualifies(e, t))) for (const t of own) times.add(t);
+  }
+  return [...times];
+}
+
 export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" } = {}): RankResult {
   // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
   // unique ids (D1 keys events by id); if two differ anyway, the later observedAt wins, then the
@@ -247,10 +278,7 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
     .sort((a, b) => tier(a) - tier(b) || b.score - a.score || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0)); // code units: no two ids tie
   const pushed = new Set(user.pushedEventIds);
   const ageHours = (s: Scored) => (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
-  const recent = (s: Scored) =>
-    s.e.type === "opportunity" || ageHours(s) <= (s.e.type === "sdk_major" ? SDK_MAX_PUSH_AGE_HOURS : MAX_PUSH_AGE_HOURS);
-  // Why an event could not be the push, whatever its score.
-  const blocked = (s: Scored): Blocked => (s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent(s) ? "old" : undefined);
+  const blocked = (s: Scored) => blockedAt(s, pushed, now);
   const top = scored.find((s) => !blocked(s) && s.score >= s.bar);
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
