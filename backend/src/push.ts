@@ -21,7 +21,9 @@ type Sent = { token: string; eventId: string; pushId: string; title: string; bod
 // The events that could push for at least one of this run's phones (couldPush, in SQL), per kind and
 // each bounded on its own, so no kind crowds out another and old but open opportunities are never cut
 // by newer market events (adversary ps2). Ages are the ranker's push limits plus a margin, so this is
-// a superset; the ranker still decides. JSON is only read from rows that hold valid JSON, so a corrupt
+// a superset; the ranker still decides. SQLite's lower() and trim() fold only ASCII, so a token or skill
+// holding anything else (accents, no-break spaces, tabs) is always loaded and left to couldPush and the
+// ranker, which fold as JavaScript does (adversary ps3). JSON is only read from rows that hold valid JSON, so a corrupt
 // row cannot fail the query.
 const J = (col: string, path: string) => `(CASE WHEN json_valid(${col}) THEN json_extract(${col}, '${path}') END)`;
 const SKILLS = `COALESCE(CASE WHEN json_valid(requirements) THEN CASE WHEN json_type(requirements, '$.skills') = 'array' THEN json_extract(requirements, '$.skills') END END, '[]')`;
@@ -37,7 +39,7 @@ async function loadEvents(env: Env, now: Date, profiles: Profile[]): Promise<Eve
   const [market, sdk, opps] = await env.DB.batch([
     env.DB.prepare(
       `SELECT * FROM events WHERE type IN ('price_move', 'liquidity_withdrawal') AND observed_at >= ?1 AND observed_at <= ?2
-         AND (lower(trim(${J("subject", "$.token")})) IN (SELECT value FROM json_each(?3))
+         AND (lower(trim(${J("subject", "$.token")})) IN (SELECT value FROM json_each(?3)) OR ${J("subject", "$.token")} GLOB '*[^ -~]*'
               OR (type = 'liquidity_withdrawal' AND ${J("subject", "$.pool")} IN (SELECT value FROM json_each(?4))))
        ORDER BY observed_at DESC, id LIMIT ?5`,
     ).bind(ago(MAX_PUSH_AGE_HOURS + 1), soon, tokens, pools, MAX_EVENTS),
@@ -49,7 +51,7 @@ async function loadEvents(env: Env, now: Date, profiles: Profile[]): Promise<Eve
     env.DB.prepare(
       `SELECT * FROM events WHERE type = 'opportunity' AND (deadline IS NULL OR deadline > ?1) AND observed_at <= ?2
          AND COALESCE(${J("evidence", "$.source")}, '') <> 'web'
-         AND EXISTS (SELECT 1 FROM json_each(${SKILLS}) s WHERE lower(trim(s.value)) IN (SELECT value FROM json_each(?3)))
+         AND EXISTS (SELECT 1 FROM json_each(${SKILLS}) s WHERE lower(trim(s.value)) IN (SELECT value FROM json_each(?3)) OR s.value GLOB '*[^ -~]*')
        ORDER BY deadline IS NULL, deadline, observed_at DESC, id LIMIT ?4`,
     ).bind(now.toISOString(), soon, skills, MAX_EVENTS),
   ]);
