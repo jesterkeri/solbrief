@@ -45,7 +45,9 @@ const SKILLS = `COALESCE(CASE WHEN json_valid(requirements) THEN CASE WHEN json_
 // `rows` receives each returned event's stored row as read, for the claim to compare against (Codex push r6).
 async function loadEvents(env: Env, now: Date, profiles: Profile[], capped: string[], rows: Map<string, Record<string, unknown>>): Promise<Event[]> {
   const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
-  const soon = new Date(now.getTime() + CLOCK_SKEW_MS + 60_000).toISOString();
+  // Phones are ranked at the claim's clock reading, which may be up to MAX_RUN_MS after the start (a later
+  // reading sends nothing, see send), so every event known at any such time is loaded (adversary ps16c).
+  const soon = new Date(now.getTime() + MAX_RUN_MS + CLOCK_SKEW_MS).toISOString();
   const low = (xs: string[]) => JSON.stringify([...new Set(xs.map((x) => x.trim().toLowerCase()))]);
   const tokens = low(profiles.flatMap((p) => p.followedTokens));
   const pools = JSON.stringify([...new Set(profiles.flatMap((p) => p.followedPools))]);
@@ -238,6 +240,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   let wentBack = claimRead < now.getTime();
   const at = new Date(claimAt).toISOString();
   const rankAt = new Date(claimAt);
+  // Events were loaded only up to what is known by start + MAX_RUN_MS: a claim reading past that could
+  // miss an event the ranker would pick, so this run sends nothing (adversary ps16c). The phones wait
+  // their next turn in the queue.
+  if (claimAt > now.getTime() + MAX_RUN_MS) return 0;
   const planned: (Sent & { stored: string; row: Record<string, unknown> })[] = [];
   for (const { token, profile, stored } of phones) {
     let r;
@@ -263,8 +269,9 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // phone's stored profile is still the exact text ranked, and the chosen event's stored row still holds
   // exactly the values ranked, with an opportunity's deadline (if any) still after the claim time (the
   // ranker reads deadlines only on opportunities). A profile or event changed meanwhile sends nothing; the
-  // phone is ranked again on the changed data at its next turn in the queue (a failed claim never moves it
-  // forward, so no phone whose claims keep failing can hold the front of the queue, adversary ps14). Limit: other events are taken as loaded; one that arrives or changes after
+  // phone is ranked again on the changed data at its next turn in the queue (a phone goes to the back of the
+  // queue when it is selected, whether or not its claim succeeds, so no phone whose claims keep failing
+  // can hold the front of the queue, adversary ps14). Limit: other events are taken as loaded; one that arrives or changes after
   // the load (which could have ranked above the chosen one) is ranked at the phone's next run, and the
   // push sent is still one the ranker picks for the stored profile and event. A change after the claim
   // does not stop the send (like DELETE after the claim).
