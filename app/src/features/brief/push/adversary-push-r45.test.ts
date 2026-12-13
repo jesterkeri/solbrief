@@ -9,7 +9,7 @@ const stubs = `
 export const disk = new Map()
 export const createMMKV = () => ({
   getString: (k) => { if (state.failReads) throw new Error('read failed'); return disk.get(k) },
-  set: (k, v) => { if (state.failWrites) throw new Error('disk full'); disk.set(k, v) },
+  set: (k, v) => { state.writes?.push(k); if (state.failWrites) throw new Error('disk full'); disk.set(k, v) },
 })
 export const state = { listeners: [], navigations: [], alerts: [], last: null }
 export const useSyncExternalStore = (sub, get) => get()
@@ -142,8 +142,19 @@ test('the older build record is never written: new opened and bad taps go to the
   stub.disk.set('handled', JSON.stringify(['k-old']))
   const hook = await newProcess()
   quiet(hook)
+  // Every attempted write is recorded, failed ones too (Codex day1 r12 F1: an unchanged final value
+  // does not prove the record was never written).
+  stub.state.writes = []
   quiet(() => stub.state.listeners[0](launchTap('n1', { eventId: 'evt-n1', pushId: 'p-n1' })))
   quiet(() => stub.state.listeners[0](launchTap('n2', { eventId: '../bad', pushId: 'p-n2' })))
+  stub.state.failWrites = true
+  quiet(() => stub.state.listeners[0](launchTap('n3', { eventId: 'evt-n3', pushId: 'p-n3' })))
+  quiet(() => stub.state.listeners[0](launchTap('n4', { eventId: '../bad2', pushId: 'p-n4' })))
+  stub.state.failWrites = false
+  const writes = stub.state.writes as string[]
+  stub.state.writes = undefined
+  assert.ok(writes.includes('opened') && writes.includes('errors'), `writes: ${JSON.stringify(writes)}`)
+  assert.ok(!writes.includes('handled'), `the frozen record was written: ${JSON.stringify(writes)}`)
   assert.equal(stub.disk.get('handled'), JSON.stringify(['k-old']))
   assert.equal(JSON.parse(stub.disk.get('opened')).length, 1)
   assert.ok(JSON.parse(stub.disk.get('errors')).length >= 1)
