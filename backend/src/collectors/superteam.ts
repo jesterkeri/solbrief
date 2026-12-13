@@ -205,12 +205,17 @@ export async function collectSuperteam(env: Env): Promise<number> {
     }
   }
 
-  // Keep deadlines current for rows we already hold (the list carries the deadline). A listing
-  // whose deadline is not a real date is left as it is, and never aborts the run.
+  // Keep deadlines current for rows we already hold (the list carries the deadline). A deadline the list
+  // removed (null) or moved more than 2 years ahead is stored as none, as a new listing's would be
+  // (adversary rk55c). A missing field or one that is not a date at all leaves the row as it is, so one
+  // garbled read never erases a real deadline; neither aborts the run.
   const upd = env.DB.prepare(`UPDATE events SET deadline = ?1 WHERE id = ?2 AND type = 'opportunity'`);
   const updates = list.flatMap((l, i) => {
-    const d = known.has(ids[i]!) ? isoOrUndefined(l.deadline, "deadline") : undefined;
-    return d ? [upd.bind(d, ids[i])] : [];
+    if (!known.has(ids[i]!)) return [];
+    if (l.deadline === null) return [upd.bind(null, ids[i])];
+    const d = isoOrUndefined(l.deadline, "deadline", nowMs);
+    if (d) return [upd.bind(d, ids[i])];
+    return isoOrUndefined(l.deadline, "deadline", Infinity) ? [upd.bind(null, ids[i])] : [];
   });
   if (updates.length) await env.DB.batch(updates);
 
