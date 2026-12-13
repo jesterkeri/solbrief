@@ -1,7 +1,7 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
-import { CLOCK_SKEW_MS, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+import { changePoints, CLOCK_SKEW_MS, MAX_PUSH_AGE_HOURS, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 import { rowToEvent } from "./store";
 import type { Env, Event } from "./types";
 import { cutText } from "./values";
@@ -308,9 +308,12 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // The clock is read again once it has returned, so the claim ran between the two readings, and each
   // claimed phone is ranked again at the later one over the same loaded events (its profile and chosen
   // event are as stored when the claim ran, which the claim checked). Only a phone whose push is still the
-  // same event is sent, with the reasons of that later ranking. Age limits and deadlines only tighten
-  // with time and a market or SDK event's score only falls, so an event pushable at both readings was
-  // pushable when the claim ran. A reading past start + MAX_RUN_MS sends nothing (as above).
+  // same event is sent, with the reasons of that later ranking. Scores are not monotone in time (an
+  // opportunity's freshness falls while its deadline points rise), so the phone is also ranked at every
+  // time between the two readings where any candidate's score changes slope or its eligibility changes
+  // (ranker changePoints): between those points scores are linear, so the same push at all of them is the
+  // same push at every instant between the readings, the claim's included (adversary ps20). A reading past
+  // start + MAX_RUN_MS sends nothing (as above).
   const check = clock().getTime();
   wentBack ||= check < latest;
   latest = Math.max(latest, check);
@@ -319,8 +322,18 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   const released: Planned[] = [];
   for (const p of won) {
     let r;
-    try { r = latest > now.getTime() + MAX_RUN_MS ? undefined : rank(p.user, p.cands, checkAt, { reasonsFor: "push" }); } catch { r = undefined; }
-    if (r?.push?.id !== p.eventId) { released.push(p); continue; }
+    let same = latest <= now.getTime() + MAX_RUN_MS;
+    try {
+      if (same) {
+        const inside = new Set<number>();
+        // Each point and the millisecond on either side: a step (becoming known, an age limit, a deadline)
+        // is seen from both sides, so no segment's end is skipped.
+        for (const e of p.cands) for (const c of changePoints(e)) for (const t of [c - 1, c, c + 1]) if (t > claimAt && t < latest) inside.add(t);
+        for (const t of inside) if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
+      }
+      r = same ? rank(p.user, p.cands, checkAt, { reasonsFor: "push" }) : undefined;
+    } catch { r = undefined; }
+    if (!r || r.push?.id !== p.eventId) { released.push(p); continue; }
     const reason = r.reasons[p.eventId]?.[0] ?? "";
     toSend.push({ ...p, title: title(r.push), body: cutText(reason, 180) || title(r.push) });
   }
