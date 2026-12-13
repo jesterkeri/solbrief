@@ -286,9 +286,10 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
       // The first <title> decides; one too short to name anything means no title, not the next one (rk14).
       if (!titleSeen && !inBody) {
         titleSeen = true;
-        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/ {2,}/g, " ").replace(/^ | $/g, "");
+        const t = decode(html.slice(i, end)).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/ {2,}/g, " ").replace(/^ | $/g, "");
         // At least 3 characters as people see them (adversary rk15); a marked cut, whole characters (rk11).
-        if (hasChars(t, 3)) title = cutText(t, 200) || undefined;
+        // Spaces are not characters people see: a title of only no-break spaces is no title (adversary rk24).
+        if (hasChars(t.replace(/\s/g, ""), 3)) title = cutText(t, 200) || undefined;
       }
       const e2 = lower.indexOf(">", end);
       if (e2 < 0) break;
@@ -313,7 +314,8 @@ export function scanPage(html: string): { text: string; shown: string; title?: s
 export const pageText = (html: string) => scanPage(html).text;
 export const pageTitle = (html: string) => scanPage(html).title;
 
-const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+const keep = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+const norm = (s: string) => keep(s).toLowerCase();
 
 // The quote must state the claimed deadline as one date: day and month together ("December 20",
 // "Dec. 20th", "20 December", "20th of Dec") or an ISO date, ±1 day for time zones. The year that
@@ -325,6 +327,10 @@ const norm = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"'
 // some honest quotes that mention a second year; a missing deadline is the safe mistake.
 export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): boolean {
   const q = norm(quote);
+  // The same text in its own case: "May" is a month only when written as one ("20 may submit" is a
+  // verb; adversary rk24). Unusable when lowercasing changed the length; then "may" never counts.
+  const kept = keep(quote);
+  const cased = kept.length === q.length ? kept : undefined;
   const base = new Date(deadlineIso).getTime();
   return [-1, 0, 1].some((off) => {
     const d = new Date(base + off * 86_400_000);
@@ -339,12 +345,20 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
     const dd = `0?${day}(?:st|nd|rd|th)?`;
     // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
-    const yr = `(?:(?:\\s*,\\s*|\\s+)([12][0-9]{3})(?![0-9]))?`;
-    const pre = `(?:(?<![0-9])([12][0-9]{3}),?\\s+)?`;
+    const yr = `(?:(?:\\s*,\\s*|\\s+)(?<ay>[12][0-9]{3})(?![0-9]))?`;
+    const pre = `(?:(?<![0-9])(?<py>[12][0-9]{3}),?\\s+)?`;
     const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
     // Day first: not the tail of a figure ("1,020 December" is not December 20).
-    for (const re of [new RegExp(`${pre}(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`${pre}(?<![0-9][.,]?)${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
-      for (const m of q.matchAll(re)) if (m[1] || m[2] ? (m[1] ?? m[2]) === String(d.getUTCFullYear()) : next) return true;
+    for (const re of [new RegExp(`${pre}(?<![a-z])(?<mo>${mon})\\s+${dd}(?![0-9])${yr}`, "gd"), new RegExp(`${pre}(?<![0-9][.,]?)${dd}\\s+(?:of\\s+)?(?<mo>${mon})(?![a-z])${yr}`, "gd")]) {
+      for (const m of q.matchAll(re)) {
+        if (month === "may") {
+          const at = m.indices?.groups?.mo?.[0];
+          const word = cased !== undefined && at !== undefined ? cased.slice(at, at + 3) : "";
+          if (word !== "May" && word !== "MAY") continue;
+        }
+        const y = m.groups?.py ?? m.groups?.ay;
+        if (y ? y === String(d.getUTCFullYear()) : next) return true;
+      }
     }
     return false;
   });
@@ -414,7 +428,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // The page around the quote must agree too: a year written just before the date, or after a range
   // or list ("December 20-22, 2025"), belongs to it even when the quote leaves it out (adversary rk22).
   // Any other year nearby means the deadline is not trusted.
-  if (!quoteNamesDate(text.slice(Math.max(0, at - 40), Math.min(text.length, end + 40)), deadline, now)) return undefined;
+  if (!quoteNamesDate(shown.slice(Math.max(0, at - 40), Math.min(shown.length, end + 40)), deadline, now)) return undefined;
   // The title shown is the page's own <title>, never the model's wording.
   if (!title) return undefined;
   // The label must be the page's own word; a prize is kept only if the page states it verbatim.
