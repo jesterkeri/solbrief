@@ -210,7 +210,7 @@ function skipElement(lower: string, name: string, gt: number): number {
 // Limit: any other name (and a named reference without its semicolon) stays as written; full HTML
 // decoding comes with the parse5 scanner on the backend branch.
 const NAMED: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014",
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", ndash: "\u2013", mdash: "\u2014",
   hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", laquo: "\u00AB",
   raquo: "\u00BB", middot: "\u00B7", bull: "\u2022", copy: "\u00A9", reg: "\u00AE", trade: "\u2122",
   times: "\u00D7", euro: "\u20AC", pound: "\u00A3", yen: "\u00A5", cent: "\u00A2", deg: "\u00B0", rarr: "\u2192",
@@ -240,8 +240,8 @@ const decode = (t: string) =>
   t.replace(/&(?:#(\d+);?|#[xX]([0-9a-fA-F]+);?|([A-Za-z][A-Za-z0-9]{1,7});)/g, (m, dec?: string, hex?: string, name?: string) => {
     if (name !== undefined) return Object.hasOwn(NAMED, name) ? NAMED[name]! : m;
     const cp = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
-    // Like a browser: 0, surrogates and out-of-range code points become U+FFFD; nbsp counts as a space.
-    if (cp === 160) return " ";
+    // Like a browser: 0, surrogates and out-of-range code points become U+FFFD. A no-break space stays
+    // U+00A0 (adversary rk23); the visible text's own space folding still treats it as a space.
     // Like a browser, 128-159 are read as windows-1252 (&#150; is an en dash), not control characters (rk14).
     if (cp >= 0x80 && cp <= 0x9f) return WIN1252[cp - 0x80] ?? String.fromCodePoint(cp);
     return cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? "\uFFFD" : String.fromCodePoint(cp);
@@ -330,6 +330,8 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
     const d = new Date(base + off * 86_400_000);
     const day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()]!;
     // Any other year written anywhere: not trusted, ISO dates included (adversary rk21).
+    // Years anywhere: 19xx and 20xx only, so an amount such as "1500 USDC" is not a year. A year written
+    // right next to the date may be any of 1000-2999 ("December 20, 2100"; adversary rk23).
     const years = q.match(/(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])/g) ?? [];
     if (years.some((y) => y !== String(d.getUTCFullYear()))) return false;
     // A whole ISO date: not part of a longer digit run ("2026-12-2031", "12026-12-20"; adversary rk19).
@@ -337,8 +339,8 @@ export function quoteNamesDate(quote: string, deadlineIso: string, now: Date): b
     const mon = `(?:${month}|${month.slice(0, 3)}${month === "september" ? "|sept" : ""})\\.?`;
     const dd = `0?${day}(?:st|nd|rd|th)?`;
     // The year written with the date, also across a tag boundary ("december 20 , 2025"; adversary rk19).
-    const yr = `(?:(?:\\s*,\\s*|\\s+)((?:19|20)[0-9]{2})(?![0-9]))?`;
-    const pre = `(?:(?<![0-9])((?:19|20)[0-9]{2}),?\\s+)?`;
+    const yr = `(?:(?:\\s*,\\s*|\\s+)([12][0-9]{3})(?![0-9]))?`;
+    const pre = `(?:(?<![0-9])([12][0-9]{3}),?\\s+)?`;
     const next = d.getTime() >= now.getTime() - 2 * 86_400_000 && d.getTime() < now.getTime() + 365 * 86_400_000;
     // Day first: not the tail of a figure ("1,020 December" is not December 20).
     for (const re of [new RegExp(`${pre}(?<![a-z])${mon}\\s+${dd}(?![0-9])${yr}`, "g"), new RegExp(`${pre}(?<![0-9][.,]?)${dd}\\s+(?:of\\s+)?${mon}(?![a-z])${yr}`, "g")]) {
@@ -405,7 +407,7 @@ export async function verify(c: Candidate, now: Date, robotsCache: Map<string, s
   // and checked against the deadline, so "December 20" on a page saying "December 20, 2025" cannot
   // support a 2026 deadline (adversary rk15).
   let end = at + needle.length;
-  const year = /^(?: ?, ?| )(?:19|20)[0-9]{2}(?![0-9])/.exec(text.slice(end, end + 9));
+  const year = /^(?: ?, ?| )[12][0-9]{3}(?![0-9])/.exec(text.slice(end, end + 9));
   if (year) end += year[0].length;
   const pageQuote = shown.slice(at, end);
   if (!quoteNamesDate(pageQuote, deadline, now)) return undefined;

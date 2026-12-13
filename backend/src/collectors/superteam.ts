@@ -57,7 +57,9 @@ const SLUG_RE = /^[a-z0-9-]{1,200}$/;
 // (adversary rk12). Undefined when the listing states neither: no stand-in text a reader could take for
 // the listing's own (adversary rk14).
 function eligibilityOf(detail: Record<string, unknown>): string | undefined {
-  if (typeof detail.requirements === "string" && detail.requirements.trim()) return cutText(detail.requirements.trim(), 1000) || undefined;
+  // Requirements that cannot be stored (not one whole character fits) fall through to the questions (adversary rk23).
+  const req = typeof detail.requirements === "string" ? cutText(detail.requirements.trim(), 1000) : "";
+  if (req) return req;
   const qs = Array.isArray(detail.eligibility)
     ? detail.eligibility.flatMap((q) => (typeof q?.question === "string" && q.question.trim()
       // The "(optional)" mark counts toward the 200 (adversary rk17 suspicion).
