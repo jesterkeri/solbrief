@@ -24,7 +24,7 @@ Sol Brief tells you the one thing in Solana today that matters to you. In setup 
 | **Size** | About 6,800 lines of TypeScript, plus about 12,900 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
-**Reviewing with an AI assistant?** Give it this README. Every claim links to the line that does it. [Everything Sol Brief does](#everything-sol-brief-does) and [Under the hood](#under-the-hood) are the full reference, and the [code map](#code-map) says where each piece lives.
+**Reviewing with an AI assistant?** Give it this README. Claims link to the code that does them. [Everything Sol Brief does](#everything-sol-brief-does) and [Under the hood](#under-the-hood) are the full reference, and the [code map](#code-map) says where each piece lives.
 
 ## The problem
 
@@ -53,7 +53,7 @@ The liquidity withdrawal is the deepest card. CoinGecko's onchain `liquidity_eve
 2. Open **Settings → Demo replay**, pick **Tokens and assets**, and tap **Start replay**. The JUP withdrawal is Today's one, and BONK waits with its reason.
 3. Tap **See the evidence**. Read *Why this is your one*, *What waited* and *What we don't know*.
 4. In **Team response**, tap **Connect wallet**, approve in your wallet, then tap **Planned migration**. Your wallet signs and sends a devnet SPL Memo; the card shows **Update signed** and the transaction opens in the explorer. No tokens move; the wallet pays the devnet fee, so the account needs a little devnet SOL.
-5. Back in Demo replay, try the other three people. Then **Exit replay** and run setup to see your own live brief.
+5. Back in Demo replay, try the other three people. Then **Exit replay** and run setup to see your own live brief. A live CoinGecko event reaches it only when a token you follow moves 8% or more in 24 hours or a tracked pool loses $25,000 or more in one transaction, so on a calm day the live brief holds opportunities and SDK releases, or nothing.
 
 ## How it works
 
@@ -213,16 +213,16 @@ The memo is `solbrief:v1:<eventId>:<status>`, with status `investigating`, `not_
 | Deployed, devnet or mainnet | Backend live on Cloudflare; signing on devnet | [/health](https://solbrief-backend.jesterkeri.workers.dev/health) |
 | Usefulness: would someone use it next week? | One pick a day across tokens, work and code, with reasons | [The idea](#the-idea) |
 | Coingecko data at work | Liquidity withdrawals with their transaction outrank bigger price headlines when you follow the pool's token | [Demo replay](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
-| Execution: judges install the APK and run connect and sign | The five-minute path above | [Try it](#try-it-in-five-minutes) |
+| Execution: judges install the APK and run connect and sign | The five-minute path above; connect and sign run on the Demo replay's market event, since a live market event appears only when a threshold is crossed | [Try it](#try-it-in-five-minutes) |
 | Solana integration | MWA connect and sign, SPL Memo, devnet genesis check, wallet balance and activity | [How Solana Mobile is used](#how-solana-mobile-is-used) |
 | Bonus: Seeker-specific features | `.skr` domain and Seeker Genesis Token chip | [wallet/data-access](app/src/features/wallet/data-access) |
 | Built during the hackathon | Everything here was built from 10 Dec 2026 on the official template | [commit history](https://github.com/jesterkeri/solbrief/commits) |
 
 ## Proof
 
-- **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns current Superteam opportunities.
+- **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) every 15 minutes, and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 99 Vitest files, 393 passed and 1 skipped. App: 206 Node tests, and 68 Jest tests through the real screens and router (1 skipped). All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 99 Vitest files, 393 passed and 1 skipped. App: 206 Node tests, and 68 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
@@ -245,11 +245,16 @@ backend/                    Cloudflare Worker
   src/ticker.ts             Durable Object alarm, the collector schedule
   migrations/               D1 schema
   test/                     Vitest suites
+docs/MEMO_FORMAT.md         The solbrief:v1 memo format, for anyone reading memos back
+.github/workflows/ci.yml    CI: typecheck, lint, format and every test, both packages
+.github/submission/         The hackathon form answers
 ```
 
 Read first: [ranker.ts](backend/src/ranker.ts), [brief.ts](backend/src/brief.ts), [liquidity.ts](backend/src/collectors/liquidity.ts), [brief-feature-feed.tsx](app/src/features/brief/brief-feature-feed.tsx), [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx), [execute-wallet-sign-and-send-transaction.tsx](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx).
 
 ## Run it locally
+
+Settings files with no real keys: [`app/.env.example`](app/.env.example) and [`backend/.dev.vars.example`](backend/.dev.vars.example) (`.dev.vars` is Wrangler's name for `.env`).
 
 What runs in a fresh clone with no account:
 
@@ -286,7 +291,7 @@ npm run android                   # local dev build on a device or emulator
 - **Alerts are not sent in this build.** The engine picks the event a push would carry and the app opens the event's page from a tapped notification, but the push sender was held back for review before the deadline. Settings can still get the phone's push token for testing.
 - **Team responses are not verified or read back.** Anyone's wallet can sign a note, and the app does not yet read notes back onto the card; it says so on the card.
 - **Three starter tokens and one tracked pool each.** The pools are smaller ones that CoinGecko's `liquidity_events` endpoint supports, so live withdrawals over $25,000 are rare; the Demo replay shows one.
-- **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet.
+- **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. As of 14 Dec no tracked token had moved 8% and no withdrawal had reached $25,000, so no live CoinGecko event had been ranked yet; the readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).
 
 ## License
 
