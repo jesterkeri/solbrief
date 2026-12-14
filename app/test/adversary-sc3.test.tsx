@@ -123,3 +123,11 @@ test('the signing card says the wallet pays the devnet fee, never that no funds 
   expect(all).toMatch(/your wallet pays the devnet network fee/)
   expect(all).not.toMatch(/no funds|free|costs nothing/i)
 })
+
+// Codex screens r4 F2: no team identity is checked, so the card never says a note shows the team's intent.
+test('before signing, the card does not claim a note shows whether the event was planned', async () => {
+  await render(<BriefTeamResponse eventId="sample_jup_withdrawal" team="JUP" />)
+  const all = texts(screen.toJSON()).join(' | ')
+  expect(all).toMatch(/does not check who signed a note/)
+  expect(all).not.toMatch(/whether it was planned/i)
+})

@@ -86,7 +86,7 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
           {signed
             ? // Codex screens r2 F1: any wallet can sign, so the note is the user's own demo note, never a team's word.
               `You signed: ${MAINTAINER_STATUSES[signed.status]}. Signed with your own wallet on Solana devnet as a demo, not as proof you are ${who}.`
-            : `A team can sign a short note about this event on Solana devnet, so you can tell whether it was planned. This build does not read posted notes back yet.`}
+            : `Sign a short note about this event from your wallet on Solana devnet. This build does not check who signed a note and does not read notes back yet.`}
         </Card.Description>
         <Text className="pt-2 text-sm font-bold text-muted">{`DEMO: try it as ${who}. Your wallet signs a short note on Solana devnet, linked to this event. No tokens are transferred; your wallet pays the devnet network fee.`}</Text>
       </View>

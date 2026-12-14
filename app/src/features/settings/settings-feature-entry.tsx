@@ -71,7 +71,7 @@ export function SettingsFeatureEntry() {
                 <Ionicons color={tintColor} name="chevron-forward" size={18} />
               </View>
               <Card.Description className="leading-relaxed">
-                For developers: checks this phone can receive a push. Alerts are off in this build.
+                For developers: gets this phone&apos;s push token. Alerts are off in this build.
               </Card.Description>
             </Card>
           </Pressable>
