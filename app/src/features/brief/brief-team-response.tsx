@@ -31,6 +31,8 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
   const wallet = useMobileWallet()
   const { client, cluster } = useAppCluster()
   const [sign, setSign] = useState<SignState>({ kind: 'idle' })
+  // The last note signed on this page: kept when a later attempt is pending or fails (adversary sc3).
+  const [signed, setSigned] = useState<{ signature: string; status: MaintainerStatus } | null>(null)
 
   if (!isValidEventId(eventId)) {
     return (
@@ -69,6 +71,7 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
         text: buildMaintainerMemo(eventId, status),
       })
       setSign({ kind: 'sent', signature, status })
+      setSigned({ signature, status })
     } catch (error) {
       setSign({ kind: 'failed', message: formatError(error) })
     }
@@ -80,8 +83,8 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
       <View className="gap-1">
         <Card.Title className="text-xl font-bold">Team response</Card.Title>
         <Card.Description className="leading-relaxed">
-          {sign.kind === 'sent'
-            ? `${who[0]!.toUpperCase()}${who.slice(1)} says: ${MAINTAINER_STATUSES[sign.status]}. Signed with your wallet on Solana devnet.`
+          {signed
+            ? `${who[0]!.toUpperCase()}${who.slice(1)} says: ${MAINTAINER_STATUSES[signed.status]}. Signed with your wallet on Solana devnet.`
             : `A team can sign a short note about this event on Solana devnet, so you can tell whether it was planned. This build does not read posted notes back yet.`}
         </Card.Description>
         <Text className="pt-2 text-sm font-bold text-muted">{`DEMO: try it as ${who}. Your wallet signs a short note on Solana devnet, linked to this event. No funds move.`}</Text>
@@ -110,14 +113,14 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
         ))
       )}
 
-      {sign.kind === 'sent' ? (
+      {signed ? (
         <Pressable
           accessibilityHint="Opens this transaction in Solana Explorer."
           accessibilityRole="link"
-          onPress={() => openExplorer(sign.signature)}
+          onPress={() => openExplorer(signed.signature)}
         >
           <ToolsUiStatusAlert
-            description={`${MAINTAINER_STATUSES[sign.status]}. Memo tx ${ellipsify(sign.signature)} (tap to open)`}
+            description={`${MAINTAINER_STATUSES[signed.status]}. Memo tx ${ellipsify(signed.signature)} (tap to open)`}
             status="success"
             title="Update signed"
           />

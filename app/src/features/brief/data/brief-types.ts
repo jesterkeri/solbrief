@@ -94,7 +94,8 @@ export function parseBrief(body: unknown): Brief {
   }
   const push = typeof body.push === 'string' && items.some((i) => i.event.id === body.push) ? body.push : null
   return {
-    items,
+    // The push flag follows the brief's own `push`, so one response can never show two "Today's one" cards.
+    items: items.map((i) => ({ ...i, push: i.event.id === push })),
     now: body.now,
     push,
     sample: body.sample === true,

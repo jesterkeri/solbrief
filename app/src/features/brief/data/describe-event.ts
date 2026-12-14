@@ -97,6 +97,24 @@ export function timeLeft(deadline: string, now: Date): string | undefined {
   return `${Math.floor(h / 24)} days left`
 }
 
+// The backend's runner-up line (backend/src/ranker.ts, rank()) names the push "an alert". This build sends
+// none (the push sender is paused), and the push is shown as "Today's one", so each phrase that names an
+// alert is said that way (adversary sc3). Any other text is returned unchanged.
+const FEED_ONLY: [string, string][] = [
+  ['so it was not sent as an alert and stayed in your feed.', "so it was not picked as today's one."],
+  ['too old to send as an alert, so it stayed in your feed.', "too old to be today's one."],
+  [
+    'close enough to your interests for an alert, so it stayed in your feed.',
+    "close enough to your interests to be today's one.",
+  ],
+  ['but only one alert is sent at a time, so it stayed in your feed.', "but only one is picked as today's one."],
+]
+export function feedOnly(text: string): string {
+  let out = text
+  for (const [from, to] of FEED_ONLY) out = out.split(from).join(to)
+  return out
+}
+
 export type EventView = {
   kind: string
   title: string
@@ -136,7 +154,12 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
 
   if (e.type === 'price_move') {
     const up = num(ev.pctMove) && ev.pctMove >= 0
-    const title = num(ev.pctMove) ? `${token} is ${up ? 'up' : 'down'} ${pct(ev.pctMove).slice(1)}` : `${token} moved`
+    const p = num(ev.pctMove) ? pct(ev.pctMove) : undefined
+    const title = !p
+      ? `${token} moved`
+      : p === '0%'
+        ? `${token} barely moved`
+        : `${token} is ${up ? 'up' : 'down'} ${p.slice(1)}`
     if (num(ev.pctMove)) chips.push(pct(ev.pctMove))
     if (num(ev.priceUsd)) {
       chips.push(price(ev.priceUsd))

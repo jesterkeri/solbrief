@@ -8,7 +8,7 @@ import { Body, Box, Heading, MainButton, Section, Toggle, usePalette } from '@/f
 
 const BATCH = [
   ['08:30', 'Solana Kit 3.0 is out'],
-  ['09:15', 'Video bounty, 1,500 USDC, open to Nigeria'],
+  ['09:15', 'Video bounty, 1,500 USDC, region Nigeria'],
   ['11:40', 'BONK is up 18%'],
   ['14:02', '$1.2M pulled from a JUP pool'],
 ]

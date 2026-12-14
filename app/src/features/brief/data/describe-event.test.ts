@@ -158,3 +158,21 @@ test('Codex screens r1 F2: a Global region is shown as a region, never as "open 
   assert.ok(!JSON.stringify(v).includes('Open to'))
   assert.ok(v.details.some((d) => d.label === 'Who can apply' && d.value === 'Applicants must be students'))
 })
+
+test('sc3 fix: every runner-up variant that names an alert is said as "today\'s one"', async () => {
+  const { feedOnly } = await import('./describe-event.ts')
+  for (const line of [
+    "BONK's 18% rise is something you only hold and do not follow, so it was not sent as an alert and stayed in your feed.",
+    'SOL fell 9% is from 3 days ago, too old to send as an alert, so it stayed in your feed.',
+    'X is not urgent or close enough to your interests for an alert, so it stayed in your feed.',
+    'X mattered just as much, but only one alert is sent at a time, so it stayed in your feed.',
+  ]) {
+    const out = feedOnly(line)
+    assert.ok(!/alert|notif/i.test(out), out)
+    assert.ok(out.includes("today's one"), out)
+  }
+  assert.equal(
+    feedOnly('X also qualified, but Y mattered more to you, so it stayed in your feed.'),
+    'X also qualified, but Y mattered more to you, so it stayed in your feed.',
+  )
+})

@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { BriefTeamResponse } from '@/features/brief/brief-team-response'
-import { describeEvent, observedLabel } from '@/features/brief/data/describe-event'
+import { describeEvent, feedOnly, observedLabel } from '@/features/brief/data/describe-event'
 import { useBriefEvent } from '@/features/brief/data/use-brief-event'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { Body, Box, Chip, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
@@ -97,7 +97,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
       {item.push && brief.runnerUp ? (
         <Section title="What waited">
           <Box>
-            <Body>{brief.runnerUp}</Body>
+            <Body>{feedOnly(brief.runnerUp)}</Body>
           </Box>
         </Section>
       ) : null}
