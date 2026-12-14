@@ -107,7 +107,9 @@ export function BriefFeatureFeed() {
           <Body>
             {rest.length
               ? `${rest.length} ${rest.length === 1 ? 'thing' : 'things'} happened. None crossed your line.`
-              : 'Nothing that fits you happened yet. We keep watching.'}
+              : replay
+                ? 'No event in this sample fits this person.'
+                : 'Nothing that fits you has come in yet.'}
           </Body>
         </Box>
       ) : null}

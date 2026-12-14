@@ -104,3 +104,14 @@ test('after a successful signature a failed second attempt still shows the signe
   // The first memo is on chain; the card must still show that status, not only the pre-signing text.
   expect(texts(screen.toJSON()).join(' | ')).toMatch(/Update signed|Investigating\. Signed/)
 })
+
+// Codex screens r2 F1: a connected wallet proves control of that wallet, not that it speaks for the team.
+test('a signed note is shown as your own demo note, never as the team saying it', async () => {
+  mockSign.mockResolvedValueOnce('sig1111111111111111111111111111')
+  await render(<BriefTeamResponse eventId="sample_jup_withdrawal" team="JUP" />)
+  await fireEvent.press(screen.getByText('Investigating'))
+  await waitFor(() => expect(screen.getByText(/Update signed/)).toBeTruthy())
+  const all = texts(screen.toJSON()).join(' | ')
+  expect(all).toMatch(/You signed: Investigating/)
+  expect(all).not.toMatch(/team says/i)
+})

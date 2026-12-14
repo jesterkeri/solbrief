@@ -90,6 +90,8 @@ test('a quiet day says so and still lists what happened', async () => {
   expect(await screen.findByText('Nothing needed you today')).toBeTruthy()
   expect(screen.getByText('Quiet today.')).toBeTruthy()
   expect(screen.queryByText("Today's one")).toBeNull()
+  // Codex screens r2 F2: replay is a fixed sample; it promises no watching.
+  expect(screen.queryByText(/keep watching/i)).toBeNull()
 })
 
 test('a server error is shown, not an empty brief', async () => {
