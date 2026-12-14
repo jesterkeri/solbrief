@@ -1,0 +1,94 @@
+/// <reference types="jest" />
+// Adversary: the event page of a Superteam event prints the brief's runner-up line, which can name a live
+// CoinGecko event ("BONK's 18% rise ..."). CoinGecko data shown there needs the linked credit too.
+// Fixture: backend buildBrief() (backend/src/brief.ts) over REPLAY_EVENTS for the profile
+// skill=Video&region=Nigeria&hold=BONK:500, run on 2026-12-14 with sample=false (a live-shaped brief).
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react-native'
+import type { ReactNode } from 'react'
+
+const mockOpenURL = jest.fn(async (_url: string) => true)
+const mockProfile = JSON.stringify({
+  done: true,
+  name: 'Ada',
+  packages: {},
+  region: '',
+  skills: [],
+  tokens: ['JUP'],
+  watch: { dev: false, market: true, work: false },
+})
+jest.mock('react-native-mmkv', () => ({
+  createMMKV: () => ({
+    getString: (k: string) => (k === 'profile:v1' ? mockProfile : undefined),
+    set: () => undefined,
+  }),
+}))
+jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpenURL(url) }))
+jest.mock('expo-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => children,
+  router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() },
+  useLocalSearchParams: () => ({ id: 'sample_jup_withdrawal' }),
+}))
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { name: 'Sol Brief', version: '1.0.0' } },
+}))
+jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false, tintColor: '#00f' }) }))
+jest.mock('@/features/shell/ui/shell-ui-page', () => ({
+  ShellUiPage: ({ children }: { children: React.ReactNode }) => children,
+}))
+jest.mock('@/features/shell/ui/shell-ui-theme-switcher', () => ({ ShellUiThemeSwitcher: () => null }))
+jest.mock('heroui-native/card', () => {
+  const { Text, View } = jest.requireActual('react-native')
+  const Card = ({ children }: { children: React.ReactNode }) => <View>{children}</View>
+  Card.Title = ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>
+  Card.Description = ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>
+  return { Card }
+})
+jest.mock('@expo/vector-icons/Ionicons', () => () => null)
+jest.mock('@/features/brief/push/push-notifications', () => ({ registerForPushNotifications: jest.fn() }))
+jest.mock('@/features/brief/brief-team-response', () => ({ BriefTeamResponse: () => null }))
+
+process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid/'
+let live = require('./fixtures/brief-live-work-bonk.json')
+// The live backend's GET /brief?replay=1&skill=Video&region=Nigeria&pkg=@solana/kit:2&hold=BONK:500 on
+// 2026-12-14, with sample set to false: the runner-up is the SDK release, and a CoinGecko event ranks after it.
+const kitBonk = require('./fixtures/brief-live-work-kit-bonk.json')
+global.fetch = jest.fn(async () => ({ json: async () => live, ok: true, status: 200 })) as unknown as typeof fetch
+
+const { BriefFeatureEvent } = require('@/features/brief/brief-feature-event')
+const { $replay } = require('@/features/brief/data/profile-store')
+
+let qc: QueryClient
+beforeEach(() => {
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  mockOpenURL.mockClear()
+})
+afterEach(() => qc.clear())
+
+test('a live Superteam event page that prints a CoinGecko runner-up line carries the linked credit', async () => {
+  $replay.set(null)
+  await render(
+    <QueryClientProvider client={qc}>
+      <BriefFeatureEvent eventId="sample_bounty_video" />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(/BONK's 18% rise/)).toBeTruthy()
+  const credit = screen.getByText('Powered by CoinGecko API')
+  expect(credit.props.accessibilityRole).toBe('link')
+  await fireEvent.press(credit)
+  expect(mockOpenURL).toHaveBeenCalledWith('https://www.coingecko.com/en/api/')
+})
+
+test('a runner-up line about a non-CoinGecko event gets no CoinGecko credit, even with CoinGecko further down', async () => {
+  live = kitBonk
+  $replay.set(null)
+  await render(
+    <QueryClientProvider client={qc}>
+      <BriefFeatureEvent eventId="sample_bounty_video" />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(/The @solana\/kit release also qualified/)).toBeTruthy()
+  expect(screen.getByText('Source: Superteam Earn.')).toBeTruthy()
+  expect(screen.queryByText('Powered by CoinGecko API')).toBeNull()
+})

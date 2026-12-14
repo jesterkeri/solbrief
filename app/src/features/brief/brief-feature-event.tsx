@@ -69,6 +69,10 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
 
   const e = item.event
   const v = describeEvent(e, new Date(brief.now))
+  // "What waited" describes the event ranked right after the push (backend/src/ranker.ts rank(): the
+  // runner-up is the next in the feed), so CoinGecko data can appear on this page through it too.
+  const waited = item.push && brief.runnerUp ? brief.items[brief.items.indexOf(item) + 1] : undefined
+  const showsCoinGecko = !brief.sample && [e, waited?.event].some((x) => x?.evidence.source === 'coingecko')
   const token = e.subject.token
   return page(
     <>
@@ -131,7 +135,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
         {v.proof ? <MainButton kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} /> : null}
         {v.link ? <MainButton label={v.link.label} onPress={() => open(v.link!.url)} /> : null}
       </View>
-      {!brief.sample && e.evidence.source === 'coingecko' ? (
+      {showsCoinGecko ? (
         <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       ) : (
         <Text style={{ color: c.ink3, fontSize: 13 }}>
