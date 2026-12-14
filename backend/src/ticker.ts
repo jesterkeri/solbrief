@@ -10,12 +10,16 @@ import type { Env } from "./types";
 // The account's 5 Free-plan cron triggers are all used by other Workers, so the collectors are driven by
 // a Durable Object alarm instead, which uses no cron slot. One Ticker object sets an alarm for the next
 // 5-minute mark; each alarm first sets the next one (so the chain survives a failed run), then runs the
-// one collector group src/schedule.ts names for that tick. Every alarm is its own invocation.
+// one collector group src/schedule.ts names for that tick. Every alarm is its own invocation. A late alarm
+// catches up on the ticks it missed (at most an hour of them), one per invocation.
 // Any request to the Worker arms the alarm if none is set, so a broken chain restarts on the next request.
 export const TICK_MS = 5 * 60_000;
 export const TICKER_NAME = "collectors";
 const DUE_KEY = "due";
 const ENSURE_TIMEOUT_MS = 2_000;
+// A late alarm catches up on the ticks it missed, one per invocation, but never more than the last hour of
+// them; older ones are skipped and logged (Codex ticker r1 F1).
+export const MAX_CATCHUP_TICKS = 12;
 
 // The next 5-minute mark strictly after `now`.
 export const nextTick = (now: number) => Math.floor(now / TICK_MS) * TICK_MS + TICK_MS;
@@ -37,6 +41,17 @@ export async function runGroup(env: Env, group: Group | null): Promise<void> {
   }
 }
 
+// The tick to run after `due`: the very next one, even when it is already past, so a late alarm does not
+// skip the group of a tick it slept through. An alarm set in the past fires again straight away, so missed
+// ticks run back to back, each in its own invocation. Only the last MAX_CATCHUP_TICKS are kept.
+export function nextAfter(due: number, now: number): number {
+  const next = due + TICK_MS;
+  const oldest = Math.floor(now / TICK_MS) * TICK_MS - (MAX_CATCHUP_TICKS - 1) * TICK_MS;
+  if (next >= oldest) return next;
+  console.warn(`ticker: ${(oldest - next) / TICK_MS} missed ticks older than an hour were skipped`);
+  return oldest;
+}
+
 export class Ticker {
   constructor(private readonly state: DurableObjectState, private readonly env: Env) {}
 
@@ -51,13 +66,13 @@ export class Ticker {
   }
 
   // The tick each alarm was set for is stored beside it, so a late or early delivery still runs that tick's
-  // group, once, and the next alarm is always the tick after it (adversary ticker).
+  // group, once, and the next alarm is always the tick after it (adversary ticker), even if that is past.
   async alarm(): Promise<void> {
     const now = Date.now();
     const stored = await this.state.storage.get<number>(DUE_KEY);
     // No stored tick (none was ever armed by this code): take the nearest 5-minute mark.
     const due = typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS;
-    await this.arm(Math.max(due + TICK_MS, nextTick(now)));
+    await this.arm(nextAfter(due, now));
     await runGroup(this.env, groupAt(due)); // runCollector never throws
   }
 

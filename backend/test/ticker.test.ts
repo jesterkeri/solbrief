@@ -42,7 +42,7 @@ describe("Ticker alarm chain", () => {
     expect(calls).toEqual(["superteam"]);
   });
 
-  it("the next alarm is set before the collectors run, so a hung run cannot end the chain", async () => {
+  it("the next alarm is set before the collectors run (ordering only; a genuinely hung run is not simulated)", async () => {
     const f = fakeState();
     const order: string[] = [];
     const storage = (f.state as unknown as { storage: { setAlarm: (t: number) => Promise<void> } }).storage;
@@ -99,6 +99,58 @@ describe("Ticker alarm chain", () => {
     vi.setSystemTime(T + 15 * MIN);
     await t.alarm();
     expect(calls).toEqual(["prices", "liquidity"]);
+  });
+
+  // Codex ticker r1 F1: a late alarm must not skip the group of a tick it slept through.
+  it("an alarm 6 minutes late runs its own group, then the missed 00:05 tick straight away", async () => {
+    const f = fakeState();
+    const t = new Ticker(f.state, {} as never);
+    vi.useFakeTimers({ now: T - 1_000 });
+    await t.fetch(new Request("https://ticker/ensure")); // arms 00:00
+    vi.setSystemTime(T + 6 * MIN);
+    await t.alarm();
+    expect(calls).toEqual(["prices", "liquidity"]);
+    expect(f.alarm()).toBe(T + 5 * MIN); // already past, so the runtime fires it at once
+    calls.length = 0;
+    vi.setSystemTime(T + 6 * MIN + 1_000);
+    await t.alarm();
+    expect(calls).toEqual(["superteam"]);
+    expect(f.alarm()).toBe(T + 10 * MIN);
+  });
+
+  it("a 40-minute stall, then a restart on the same storage, still runs every missed tick once, in order", async () => {
+    const f = fakeState();
+    vi.useFakeTimers({ now: T - 1_000 });
+    await new Ticker(f.state, {} as never).fetch(new Request("https://ticker/ensure"));
+    const t = new Ticker(f.state, {} as never); // a fresh object instance: only storage survives
+    const ran: string[] = [];
+    vi.setSystemTime(T + 40 * MIN);
+    while (f.alarm()! <= Date.now()) {
+      calls.length = 0;
+      await t.alarm();
+      ran.push(calls.join("+") || "-");
+      vi.advanceTimersByTime(500);
+    }
+    // 00:00 .. 00:40, nine ticks, each group in its own invocation
+    expect(ran).toEqual(["prices+liquidity", "superteam", "-", "prices+liquidity", "discovery", "npm", "prices+liquidity", "-", "discovery"]);
+    expect(f.alarm()).toBe(T + 45 * MIN);
+  });
+
+  it("after more than an hour down it keeps only the last hour of ticks and logs the rest as skipped", async () => {
+    const f = fakeState();
+    const t = new Ticker(f.state, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers({ now: T - 1_000 });
+    await t.fetch(new Request("https://ticker/ensure")); // arms 00:00
+    vi.setSystemTime(T + 3 * 60 * MIN + 2 * MIN); // 03:02
+    await t.alarm(); // the 00:00 tick
+    expect(f.alarm()).toBe(T + 2 * 60 * MIN + 5 * MIN); // 02:05: the last 12 ticks are 02:05 .. 03:00
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("missed ticks older than an hour were skipped"));
+    let n = 0;
+    while (f.alarm()! <= Date.now()) { await t.alarm(); n++; }
+    expect(n).toBe(12); // 02:05 .. 03:00
+    expect(f.alarm()).toBe(T + 3 * 60 * MIN + 5 * MIN);
+    warn.mockRestore();
   });
 
   it("nextTick is the next 5-minute mark strictly after now", () => {
