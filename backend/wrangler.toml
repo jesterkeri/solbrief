@@ -2,8 +2,7 @@ name = "solbrief-backend"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# Four cron triggers (Workers Free allows 5 per account). Each fires its own
-# invocation with its own subrequest budget (50 on Free).
+# Each tick is its own invocation with its own subrequest budget (50 on Free).
 [triggers]
 # One trigger (the Free plan allows 5 per account): src/schedule.ts runs one collector group per tick:
 # CoinGecko prices + pool liquidity every 15 min, Superteam Earn hourly, npm every 6 h, discovery 3 times an hour.

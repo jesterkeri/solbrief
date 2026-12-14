@@ -10,8 +10,9 @@ export const CRON = "*/5 * * * *";
 export type Group = "market" | "superteam" | "npm" | "discovery";
 
 export function groupAt(scheduledTime: number): Group | null {
-  // Round to the minute: a trigger fired a little late still names its own tick.
-  const d = new Date(Math.round(scheduledTime / 60_000) * 60_000);
+  // Snap to the nearest 5-minute tick: a trigger delivered up to 2.5 minutes late (or early) still names its
+  // own tick, never the next minute, which matches no group (adversary onecron).
+  const d = new Date(Math.round(scheduledTime / 300_000) * 300_000);
   const m = d.getUTCMinutes(), h = d.getUTCHours();
   if (m % 15 === 0) return "market";
   if (m === 5) return "superteam";
