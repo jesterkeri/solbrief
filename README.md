@@ -16,7 +16,7 @@ Sol Brief tells you the one thing in Solana today that matters to you. In setup 
 | **What it is** | A native Android app (Expo, React Native) plus a Cloudflare Worker that collects and ranks events. Started from the official `expo-kit-wallet` template ([first commit](https://github.com/jesterkeri/solbrief/commit/d5bf8cc)). |
 | **Who it's for** | Anyone who does more than one thing on Solana: follows tokens, takes bounties, ships code. Different profiles get different briefs from the same events. |
 | **Data** | CoinGecko `/simple/price` and onchain `liquidity_events` ([prices.ts:57](backend/src/collectors/prices.ts#L57), [liquidity.ts:122](backend/src/collectors/liquidity.ts#L122)); Superteam Earn listings and hackathons ([superteam.ts](backend/src/collectors/superteam.ts)); npm registry for SDK majors ([npm.ts](backend/src/collectors/npm.ts)). |
-| **The decision** | One pure ranking function: thresholds per event type, follows beat holdings, exposure is capped, deadlines and freshness count, at most one pick ([ranker.ts:379](backend/src/ranker.ts#L379)). |
+| **The decision** | One ranking function that gives the same answer for the same profile, events and time: thresholds per event type, follows beat holdings, exposure is capped, deadlines and freshness count, at most one pick ([ranker.ts:379](backend/src/ranker.ts#L379)). |
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app only ever calls `GET /brief` on the backend ([brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12)). |
@@ -91,6 +91,22 @@ The profile never leaves the phone except as the query of one `GET /brief` reque
 | `@solana-mobile/skr-domain`, `@solana-mobile/skr-genesis-token` | `.skr` name and Seeker verified chip on the wallet screen | [wallet/data-access](app/src/features/wallet/data-access) |
 | Expo Notifications | Push token and tap-to-open-event deep link | [push](app/src/features/brief/push) |
 | Cloudflare Workers, D1, Durable Objects | Backend, storage, the 5-minute collector schedule | [index.ts](backend/src/index.ts), [ticker.ts](backend/src/ticker.ts), [migrations](backend/migrations) |
+
+## Why it is built this way
+
+**One pick, not a list.** A feed of every price move is what people already have, and it is the reason the important alert gets missed. Sol Brief commits to one event a day, called Today's one, and says why it beat the others. Everything else is still there, in order, under *Also in your brief*, so nothing is hidden; it simply does not compete for the top.
+
+**Following counts for more than holding.** People hold tokens they never chose: airdrops, leftovers, dust. Following a token is a deliberate signal that you care about it, so a followed token earns 40 points and a held one adds at most 15, reached at $1,000. That cap means a large position cannot push an event to the top on its own, and an event about a token you only hold is shown in your feed but never picked as Today's one.
+
+**Liquidity leaving a pool can matter more than a bigger price headline.** A price move tells you something already happened. Liquidity pulled from a pool you follow is a signal about the market you trade in, and CoinGecko's onchain `liquidity_events` endpoint gives the amount and the transaction, so the claim is checkable. In the Demo replay, $1.2M leaving a JUP pool beats BONK's 18% rise for someone who follows JUP and only holds BONK.
+
+**Every item explains itself in words.** Scores stay inside the engine. The app shows sentences built at the moment each event was scored ("You follow JUP.", "It closes in 20 hours."), plus a short *What we don't know* on market events, because a withdrawal does not tell you who made it or why.
+
+**The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app makes one kind of request, `GET /brief`, and sends your profile as its query; the Worker stores no user data.
+
+**A response is a signed statement, not a payment.** When a team answers a market event, Sol Brief has their wallet sign a one-line SPL Memo on devnet, such as `solbrief:v1:<eventId>:planned_migration`. No tokens move, the statement is tied to the exact event, and a judge can try it for free with devnet SOL.
+
+**A fixed replay so judges see the same thing.** Live data depends on the day. The Demo replay runs the real engine on a fixed batch of four sample events at a fixed time, so anyone gets the same four results on any day, and every sample is labelled as one.
 
 ## How the CoinGecko API is used
 
@@ -203,20 +219,58 @@ The memo is `solbrief:v1:<eventId>:<status>`, with status `investigating`, `not_
 
 > Build a native Android app for Seeker that only makes sense on a phone, with Coingecko market data at its core and Solana as the backbone.
 
-| Requirement or criterion | How Sol Brief meets it | Check it |
-|---|---|---|
-| Start from an official template | Scaffolded from `expo-kit-wallet` with `npx solana-mobile@latest create` | [d5bf8cc](https://github.com/jesterkeri/solbrief/commit/d5bf8cc) |
-| Native Android app | Expo / React Native, built as an APK by EAS | [app.json](app/app.json), [eas.json](app/eas.json) |
-| Working wallet flow: connect and sign through MWA | Connect, then sign and send a devnet memo from any market event card | [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx) |
-| Coingecko API at the core, attributed | Every live market event comes from CoinGecko prices or onchain liquidity events; "Data by CoinGecko API" on each live event's detail page, under the live feed and in Settings | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) |
-| Keep your API key out of the APK | Key is a Worker secret; the app calls only `GET /brief` | [coingecko.ts:19](backend/src/coingecko.ts#L19), [brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12) |
-| Deployed, devnet or mainnet | Backend live on Cloudflare; signing on devnet | [/health](https://solbrief-backend.jesterkeri.workers.dev/health) |
-| Usefulness: would someone use it next week? | One pick a day across tokens, work and code, with reasons | [The idea](#the-idea) |
-| Coingecko data at work | Liquidity withdrawals with their transaction outrank bigger price headlines when you follow the pool's token | [Demo replay](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
-| Execution: judges install the APK and run connect and sign | The five-minute path above; connect and sign run on the Demo replay's market event, since a live market event appears only when a threshold is crossed | [Try it](#try-it-in-five-minutes) |
-| Solana integration | MWA connect and sign, SPL Memo, devnet genesis check, wallet balance and activity | [How Solana Mobile is used](#how-solana-mobile-is-used) |
-| Bonus: Seeker-specific features | `.skr` domain and Seeker Genesis Token chip | [wallet/data-access](app/src/features/wallet/data-access) |
-| Built during the hackathon | Everything here was built from 10 Dec 2026 on the official template | [commit history](https://github.com/jesterkeri/solbrief/commits) |
+Every item the listing asks for, in its own words, with where to check it. ✅ done · 🟡 partly · ⬜ not yet.
+
+**Requirements**
+
+| | The listing asks | How Sol Brief meets it | Check it |
+|---|---|---|---|
+| ✅ | Start from an official template (`npx solana-mobile@latest create`) | Scaffolded from `expo-kit-wallet` | [first commit d5bf8cc](https://github.com/jesterkeri/solbrief/commit/d5bf8cc) |
+| ✅ | Native Android app (Expo, React Native or Kotlin); no wrapped web apps | Expo / React Native, built as an APK by EAS | [app.json](app/app.json), [eas.json](app/eas.json) |
+| ✅ | Working wallet flow: connect and sign through Mobile Wallet Adapter | Connect, then sign and send a devnet memo from a market event's Team response card | [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx) |
+| ✅ | Coingecko API at the core, attributed wherever it is shown | Every market event comes from CoinGecko prices or onchain liquidity events; see [Attribution](#how-the-coingecko-api-is-used) | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) |
+| ✅ | Keep your API key out of the APK; never commit a key | Key is a Worker secret; the app calls only `GET /brief`; the example settings files hold no keys | [coingecko.ts:19](backend/src/coingecko.ts#L19), [brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12) |
+| ✅ | Deployed: works against devnet or mainnet | Backend live on Cloudflare; signing on devnet | [/health](https://solbrief-backend.jesterkeri.workers.dev/health) |
+
+**Eligibility**
+
+| | The listing asks | How Sol Brief meets it | Check it |
+|---|---|---|---|
+| ✅ | Built during the hackathon | Everything here was built from 10 Dec 2026, starting from the official template | [commit history](https://github.com/jesterkeri/solbrief/commits) |
+| ✅ | One project, one track | Entered in this track only | [fields.md](.github/submission/fields.md) |
+
+**What to submit**
+
+| | The listing asks | Status | Where |
+|---|---|---|---|
+| ✅ | A public GitHub repo | This repo | |
+| ⬜ | An installable APK, linked from the README | Release build in progress | [Releases](https://github.com/jesterkeri/solbrief/releases) |
+| ⬜ | A demo video of up to 3 minutes showing the wallet flow | To be recorded on a phone | |
+| ✅ | README: setup steps | [Try it in five minutes](#try-it-in-five-minutes), [Run it locally](#run-it-locally) | |
+| ✅ | README: an `.env.example` with no real keys | [`app/.env.example`](app/.env.example), [`backend/.dev.vars.example`](backend/.dev.vars.example) | |
+| ✅ | README: a short "How Coingecko API is used" section | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) | |
+| ✅ | README: a "How Solana Mobile is used" section | [How Solana Mobile is used](#how-solana-mobile-is-used) | |
+| ⬜ | README: two to four screenshots or GIFs | To be taken on a phone | |
+| ✅ | Coingecko API data attributed wherever it's shown | See [Attribution](#how-the-coingecko-api-is-used) | |
+
+**What judges look for**
+
+| | Criterion | How Sol Brief answers it | Check it |
+|---|---|---|---|
+| ✅ | Usefulness: a real problem for a specific user. Would someone use it next week? | One pick a day across tokens, work and code, with its reasons, for someone who does more than one thing on Solana | [The problem](#the-problem), [The idea](#the-idea) |
+| ✅ | Coingecko data at work: the data drives the product, and it's used well | Liquidity withdrawals, with their transaction, outrank bigger price headlines when you follow the pool's token | [Demo replay result](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
+| ✅ | Execution: it works end to end. Judges install the APK and run the connect and sign flow themselves | The five-minute path; connect and sign run on the Demo replay's market event, since a live market event appears only when a threshold is crossed | [Try it](#try-it-in-five-minutes) |
+| ✅ | Solana integration: meaningful use of Solana through Mobile Wallet Adapter or Seeker Connect | MWA connect and sign, SPL Memo, devnet check by genesis hash, wallet balance and activity | [How Solana Mobile is used](#how-solana-mobile-is-used) |
+| 🟡 | Design and demo: clear mobile UX and a clear 3-minute story | Screens are built and tested; the video is still to be recorded | [Everything Sol Brief does](#everything-sol-brief-does) |
+| ✅ | Does it only make sense on a phone? | The wallet signs on the phone through MWA, the Seeker features read the device's wallet, and a tapped notification opens its event page | [How Solana Mobile is used](#how-solana-mobile-is-used) |
+
+**Bonus**
+
+| | The listing asks | Status | Check it |
+|---|---|---|---|
+| ✅ | The Seeker Genesis Token | A "Seeker verified" chip when the connected wallet holds it | [use-has-seeker-genesis-token.ts](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts) |
+| 🟡 | SKR | The wallet's `.skr` domain is shown; the SKR token itself is not used | [use-get-primary-skr-domain.ts](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts) |
+| ⬜ | Ready to submit to the dApp Store | Not submitted; the APK is an EAS release build | |
 
 ## Proof
 
