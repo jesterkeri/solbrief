@@ -221,9 +221,8 @@ describe("an interrupted alarm invocation", () => {
     vi.setSystemTime(T + 5 * MIN);
     const storage = (f.state as unknown as { storage: Record<string, unknown> }).storage;
     const realPut = storage.put as (k: string, v: unknown) => Promise<void>;
-    let puts = 0;
     // The collector has started (it is recorded) when the kill lands, before the tick is marked done.
-    storage.put = async (k: string, v: unknown) => { if (++puts === 2) throw new Error("killed"); await realPut(k, v); };
+    storage.put = async (k: string, v: unknown) => { if (k === "due" && v === T + 10 * MIN) throw new Error("killed"); await realPut(k, v); };
     await expect(killingTicker(f).alarm()).rejects.toThrow("killed");
     expect(calls).toEqual(["superteam"]);
     storage.put = realPut;

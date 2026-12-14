@@ -16,6 +16,10 @@ import type { Env } from "./types";
 export const TICK_MS = 5 * 60_000;
 export const TICKER_NAME = "collectors";
 const DUE_KEY = "due";
+const TRIES_KEY = "tries"; // { tick, n }: how many invocations have started that tick
+// A tick whose invocation is killed every time is given up after this many starts, so it cannot re-fire
+// at once for an hour (adversary ticker3).
+export const MAX_TRIES = 3;
 const ENSURE_TIMEOUT_MS = 2_000;
 // A late alarm catches up on the ticks it missed, one per invocation, but never more than the last hour of
 // them; older ones are skipped and logged (Codex ticker r1 F1).
@@ -77,12 +81,29 @@ export class Ticker {
     const due = catchUpFrom(typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS, now);
     // The next alarm is set first, so the chain survives a failed run, but "due" keeps naming this tick
     // until its group has finished (Codex ticker r2 F1). If the invocation is killed before then, the next
-    // alarm finds this tick still stored and runs it again, then the tick after it straight away. The cost
-    // of a kill mid-group is that the group runs twice; collectors write events with INSERT OR IGNORE on a
+    // alarm finds this tick still stored and runs it again, then the tick after it straight away; a tick
+    // started MAX_TRIES times without finishing is skipped. The cost of a kill mid-group is a rerun; collectors write events with INSERT OR IGNORE on a
     // deterministic id, so a repeat adds no duplicate event, only repeated outside requests.
-    await Promise.all([this.state.storage.put(DUE_KEY, due), this.state.storage.setAlarm(due + TICK_MS)]);
+    // The count is keyed to its tick, so a count left by another tick (a partly applied write) never applies.
+    const rec = await this.state.storage.get<{ tick: number; n: number }>(TRIES_KEY);
+    const tries = rec && rec.tick === due && typeof rec.n === "number" ? rec.n : 0;
+    if (tries >= MAX_TRIES) {
+      console.warn(`ticker: tick ${new Date(due).toISOString()} was started ${tries} times without finishing; skipped`);
+      await this.done(due);
+      return;
+    }
+    await Promise.all([
+      this.state.storage.put(DUE_KEY, due),
+      this.state.storage.put(TRIES_KEY, { tick: due, n: tries + 1 }),
+      this.state.storage.setAlarm(due + TICK_MS),
+    ]);
     await runGroup(this.env, groupAt(due)); // runCollector never throws
-    await this.state.storage.put(DUE_KEY, due + TICK_MS);
+    await this.done(due);
+  }
+
+  // Marks `due` finished (or given up): the stored tick moves on. Its start count is left behind, keyed to it.
+  private done(due: number): Promise<unknown> {
+    return Promise.all([this.state.storage.put(DUE_KEY, due + TICK_MS), this.state.storage.setAlarm(due + TICK_MS)]);
   }
 
   // Both writes are issued with no await between them, so the Durable Object commits them together.
