@@ -10,7 +10,7 @@ import { makeD1 } from "./support/d1";
 // its score is at most OPP_MATCH_POINTS + FIT_MAX_POINTS + NO_DEADLINE_POINTS = 62, below OPP_PUSH_BAR (63):
 // the ranker can never push it. The sender still loads every such listing matching a phone's skills (the
 // SQL has no age bound on a deadline-less opportunity) and ranks all of them for every phone, plus
-// pushCheckTimes over them. The Workers Free limit is 10 ms CPU per invocation.
+// pushHolds over them. The Workers Free limit is 10 ms CPU per invocation.
 const NOW = new Date("2026-12-13T12:05:00Z");
 const HOUR = 3_600_000;
 

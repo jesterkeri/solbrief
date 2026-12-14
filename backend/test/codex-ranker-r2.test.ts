@@ -30,8 +30,10 @@ describe("codex ranker r2", () => {
 
 describe("rk5 test-quality follow-ups", () => {
   it("two equal moves on one token: the runner-up never repeats the pushed event's own label", () => {
-    const mk = (id: string): Event => ({ id, type: "price_move", observedAt: ago(0), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 10 } });
-    const r = rank({ ...base, followedTokens: ["BONK"] }, [mk("a"), mk("b")], now);
+    // Changed (disclosed, adversary rk42c): two copies with the same token, time and move are now one
+    // reading, so "b" is a separate reading 6 seconds older. Assertions unchanged.
+    const mk = (id: string, h: number): Event => ({ id, type: "price_move", observedAt: ago(h), subject: { token: "BONK" }, evidence: { source: "coingecko", pctMove: 10 } });
+    const r = rank({ ...base, followedTokens: ["BONK"] }, [mk("a", 0), mk("b", 0.001)], now);
     expect(r.push?.id).toBe("a");
     expect(r.runnerUp).toMatch(/^Another event like it /);
     expect(r.runnerUp).not.toContain("BONK's 10% rise");

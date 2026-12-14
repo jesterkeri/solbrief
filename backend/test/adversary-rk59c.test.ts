@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pushCheckTimes, rank } from "../src/ranker";
+import { pushHolds, rank } from "../src/ranker";
 import type { Event } from "../src/types";
 
 const H = 3_600_000, T = Date.parse("2026-12-13T12:00:00.000Z");
@@ -15,7 +15,9 @@ const opp = (id: string, observed: number, deadline: number, skills: string[]): 
 // score rises past Y's mid-window (rank pushes it from about +2 h); a later copy of the same id, matching no skill,
 // takes its place from +2.5 h. The later copy never qualifies, so none of its change points is returned, and
 // X's own points all lie outside the window.
-describe("rk59c pushCheckTimes with two copies of one id", () => {
+// Ported to pushHolds (Codex push r9 F1, disclosed): pushCheckTimes and its ranking under a cap were
+// replaced by an exact check that `id` is the push at every millisecond; the scenario is unchanged.
+describe("rk59c pushHolds with two copies of one id", () => {
   it("same push at both ends and at every returned time means the same push throughout", () => {
     const Y: Event = { id: "Y", type: "price_move", observedAt: iso(T - 30 * H), subject: { token: "JUP" }, evidence: { source: "coingecko", pctMove: 14.17 } };
     const X1 = opp("X", T - 30 * H, T + 40.4 * H, ["Rust", "Design", "Go"]);
@@ -24,8 +26,8 @@ describe("rk59c pushCheckTimes with two copies of one id", () => {
     const events = [Y, X1, X2];
     const push = (t: number) => rank(u as never, events, new Date(t), { reasonsFor: "push" }).push?.id;
     const from = T, to = T + 4 * H;
-    const times = pushCheckTimes(u as never, events, from, to);
-    const first = push(from);
+    const first = push(from)!;
+    const holds = pushHolds(u as never, events, first, from, to);
     expect(push(to)).toBe(first);
     const wrong: number[] = [];
     for (let t = from; t <= to; t += 60_000) if (push(t) !== first) wrong.push((t - from) / 60_000);
@@ -33,8 +35,8 @@ describe("rk59c pushCheckTimes with two copies of one id", () => {
     // every minute gives Y, which no code can meet, since rank() really runs Y, X, Y here. The guarantee is
     // an implication: if every returned time gives Y, every minute does; and, since some minutes give X, a
     // returned time must show it.
-    if (times.every((t) => push(t) === first)) expect(wrong).toEqual([]);
+    if (holds) expect(wrong).toEqual([]);
     expect(wrong.length).toBeGreaterThan(0);
-    expect(times.some((t) => push(t) !== first)).toBe(true);
+    expect(holds).toBe(false);
   });
 });

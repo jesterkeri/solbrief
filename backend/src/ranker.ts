@@ -115,8 +115,7 @@ const meetsBar = (s: Scored) => s.k >= key(s.bar, 0);
 // The times at which anything time-dependent in this event's score or eligibility changes: it becomes
 // known, freshness starts and stops falling, deadline points start and stop rising, an age limit or the
 // deadline passes. Between two consecutive points every score is linear in time and every eligibility is
-// constant, so whether one event is the push over a whole interval is decided by rank() at the interval's
-// ends and at these points inside it (the push sender, adversary ps20).
+// constant (adversary ps20); pushHolds cuts an interval at them.
 export function changePoints(e: Event): number[] {
   const at = Date.parse(e.observedAt);
   if (!Number.isFinite(at)) return [];
@@ -242,60 +241,22 @@ function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
   return s.web ? "web" : !s.pushable ? "held" : pushed.has(s.e.id) ? "pushed" : !recent ? "old" : undefined;
 }
 
-// The times strictly between `from` and `to` (ms) that decide whether one event is the push throughout:
-// if rank()'s push is the same event at `from`, at `to` and at every returned time, it is that event at
-// every instant between. For every event that qualifies (not blocked, score at or over its bar) somewhere
-// in the interval, they are its change points with the millisecond on either side, and the last
-// millisecond before and the first after each time its score crosses its bar (adversary rk57c). Between
-// two of its own points an event's score is linear and its eligibility constant, so whether it qualifies
-// changes at most once there, and is found by bisection; an event that qualifies at neither end of any
-// such piece never qualifies in it (adversary ps22c). So between consecutive returned times more than
-// 1 ms apart the set of qualifying events is the same at every instant, ends included, and their scores
-// are linear: an event that beats each of them at both ends beats it all across, and an event that
-// never qualifies cannot be the push. They are NOT every time the push can change: two scores can cross
-// between them, so an event can be the push in between when the ends differ (adversary rk56); the
-// caller then treats the push as changed.
-export function pushCheckTimes(user: UserProfile, events: Event[], from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): number[] {
-  // Whole milliseconds only: the bisection below would not end between fractional or infinite times.
-  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) throw new RangeError("pushCheckTimes: times must be whole milliseconds");
-  const folded = fold(user);
-  const pushed = new Set(user.pushedEventIds);
-  const qualifies = (e: Event, t: number) => {
-    const now = new Date(t);
-    if (!known(e, now)) return false;
-    const s = score(user, folded, e, now);
-    return !!s && !blockedAt(s, pushed, now) && meetsBar(s);
-  };
-  const times = new Set<number>();
-  const each = events.map((e) => {
-    const own = new Set<number>();
-    for (const c of pointsOf(e)) for (const t of [c - 1, c, c + 1]) if (t > from && t < to) own.add(t);
-    const ends = [from, ...[...own].sort((a, b) => a - b), to];
-    return { e, own, ends, q: ends.map((t) => qualifies(e, t)) };
-  });
-  // rank() keeps one copy per id (the later one once it is known), so when any copy of an id qualifies
-  // somewhere, the points of every copy of that id are returned: the moment a copy that never qualifies
-  // replaces one that does is one of its points (adversary rk59c).
-  const live = new Set(each.filter((x) => x.q.some(Boolean)).map((x) => x.e.id));
-  for (const { e, own, ends, q } of each) {
-    if (!live.has(e.id)) continue;
-    for (const t of own) times.add(t);
-    for (let i = 0; i + 1 < ends.length; i++) {
-      if (q[i] === q[i + 1]) continue;
-      let lo = ends[i]!, hi = ends[i + 1]!; // qualifies(lo) is q[i], qualifies(hi) is q[i + 1]
-      while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (qualifies(e, mid) === q[i]) lo = mid; else hi = mid; }
-      if (lo > from) times.add(lo);
-      if (hi < to) times.add(hi);
-    }
-  }
-  return [...times];
+// The one price observation a price_move stands for: copies with the same token, reading time and move
+// are one observation, whatever ids they were stored under (an earlier build keyed the id by the fetch
+// window, adversary rk42c). Undefined for any other event.
+function readingOf(e: Event): string | undefined {
+  const v = e.evidence.pctMove;
+  if (e.type !== "price_move" || typeof e.subject.token !== "string" || typeof v !== "number") return undefined;
+  return JSON.stringify([e.subject.token.trim().toLowerCase(), Date.parse(e.observedAt), v]);
 }
 
-export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" } = {}): RankResult {
-  // One entry per event id, so a duplicate never lists twice or runs up against itself. Callers pass
-  // unique ids (D1 keys events by id); if two differ anyway, the later observedAt wins, then the
-  // larger JSON, so the result never depends on input order. Copies with an unreadable or future time
-  // are dropped first, so they never displace a copy that was known at `now` (Codex ranker r3).
+// The events rank() ranks at `now`. One entry per event id, so a duplicate never lists twice or runs up
+// against itself: callers pass unique ids (D1 keys events by id); if two differ anyway, the later
+// observedAt wins, then the larger JSON, so the result never depends on input order. Copies with an
+// unreadable or future time are dropped first, so they never displace a copy that was known at `now`
+// (Codex ranker r3). Then one price event per reading (readingOf): the copy already pushed is kept, else
+// the smallest id, so the result never depends on order.
+function present(events: Event[], pushedIds: Set<string>, now: Date): Event[] {
   const byId = new Map<string, Event>();
   for (const e of events) {
     if (!known(e, now)) continue;
@@ -304,7 +265,109 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
     const d = Date.parse(e.observedAt) - Date.parse(had.observedAt);
     if (d > 0 || (!(d < 0) && JSON.stringify(e) > JSON.stringify(had))) byId.set(e.id, e);
   }
-  const unique = [...byId.values()];
+  const byReading = new Map<string, Event>();
+  const unique: Event[] = [];
+  for (const e of byId.values()) {
+    const k = readingOf(e);
+    if (k === undefined) { unique.push(e); continue; }
+    const had = byReading.get(k);
+    const better = !had || (pushedIds.has(e.id) !== pushedIds.has(had.id) ? pushedIds.has(e.id) : e.id < had.id);
+    if (better) byReading.set(k, e);
+  }
+  for (const e of byReading.values()) unique.push(e); // a loop, not a spread: no argument-count limit (adversary rk46c)
+  return unique;
+}
+
+// Whether rank()'s push is the event `id` at every whole millisecond from `from` to `to`, both included
+// (the push sender: between two clock readings around its claim, Codex push r8 F1). Exact, and it ranks
+// nothing: the push at t is the qualifying event (not blocked, score at or over its bar) with the highest
+// key, the lower id on a tie, among the events present() keeps. So `id` is the push throughout iff it
+// qualifies throughout and no other id ever both qualifies and beats it. Whether an id is kept at t
+// depends only on its own copies and on the ids sharing a price reading with one of them (its group).
+// For each other id, the interval is cut at every change point (ranker changePoints) of the two groups:
+// each cut is checked on its own, and strictly between two cuts which copies are kept, every eligibility
+// and the blocked rule are constant and both keys are linear (exact integers); a step or a bend happens
+// only at a cut. There "qualifies" and "beats" are each one linear inequality, so each holds on one
+// contiguous run of milliseconds, found from the ends and by bisection, and the two runs must not meet.
+// Cost per phone: a few scorings per candidate, plus a bisection only where a candidate crosses its bar
+// or the chosen event's key inside a piece. It replaces ranking at check times under a run-wide cap,
+// which could leave one phone unsent run after run (Codex push r9 F1).
+export function pushHolds(user: UserProfile, events: Event[], id: string, from: number, to: number, pointsOf: (e: Event) => number[] = changePoints): boolean {
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from > to) throw new RangeError("pushHolds: times must be whole milliseconds, from <= to");
+  const folded = fold(user);
+  const pushed = new Set(user.pushedEventIds);
+  const copies = new Map<string, Event[]>();
+  const byReading = new Map<string, Set<string>>();
+  for (const e of events) {
+    const c = copies.get(e.id);
+    if (c) c.push(e); else copies.set(e.id, [e]);
+    const k = readingOf(e);
+    if (k !== undefined) { const r = byReading.get(k); if (r) r.add(e.id); else byReading.set(k, new Set([e.id])); }
+  }
+  if (!copies.has(id)) return false;
+  // An id's group: its copies and the copies of every id sharing a price reading with one of them.
+  const group = (of: string): Event[] => {
+    const ids = new Set([of]);
+    for (const e of copies.get(of)!) { const k = readingOf(e); if (k !== undefined) for (const o of byReading.get(k)!) ids.add(o); }
+    return [...ids].flatMap((o) => copies.get(o)!);
+  };
+  // An id's key and bar key at t, when present() keeps it from these events and it is scored and not
+  // blocked; undefined otherwise.
+  type State = { k: number; bar: number } | undefined;
+  const stateOf = (of: string, evs: Event[], t: number): State => {
+    const now = new Date(t);
+    const e = present(evs, pushed, now).find((x) => x.id === of);
+    const s = e && score(user, folded, e, now);
+    return s && !blockedAt(s, pushed, now) ? { k: s.k, bar: key(s.bar, 0) } : undefined;
+  };
+  const mine = group(id);
+  const xs = new Map<number, State>();
+  const x = (t: number) => { if (!xs.has(t)) xs.set(t, stateOf(id, mine, t)); return xs.get(t); };
+  const qual = (s: State) => !!s && s.k >= s.bar;
+  // Times strictly inside the interval where anything about these events can step or bend.
+  const cuts = (evs: Event[], into: Set<number>) => {
+    if (to - from > 1) for (const e of evs) for (const c of pointsOf(e)) if (c > from && c < to) into.add(c);
+  };
+  const mineCuts = new Set<number>([from, to]);
+  cuts(mine, mineCuts);
+  // The run of [p, q] where a predicate that is one linear inequality on [p, q] holds, or undefined.
+  const run = (holds: (t: number) => boolean, p: number, q: number): [number, number] | undefined => {
+    const a = holds(p), b = holds(q);
+    if (a && b) return [p, q];
+    if (!a && !b) return undefined;
+    let lo = p, hi = q; // holds(lo) === a, holds(hi) === b
+    while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (holds(mid) === a) lo = mid; else hi = mid; }
+    return a ? [p, lo] : [hi, q];
+  };
+  // 1. The chosen event qualifies throughout.
+  const mb = [...mineCuts].sort((m, n) => m - n);
+  for (const t of mb) if (!qual(x(t))) return false;
+  for (let i = 0; i + 1 < mb.length; i++) {
+    const p = mb[i]! + 1, q = mb[i + 1]! - 1;
+    if (p <= q && (!qual(x(p)) || !qual(x(q)))) return false; // one eligibility and linear on [p, q]
+  }
+  // 2. No other id qualifies and beats it at any millisecond.
+  for (const other of copies.keys()) {
+    if (other === id) continue;
+    const theirs = mine.concat(group(other).filter((e) => !mine.includes(e)));
+    const y = (t: number) => stateOf(other, theirs, t);
+    const tie = other < id ? 0 : 1; // beats: a higher key, or an equal key and the lower id
+    const bounds = new Set(mineCuts);
+    cuts(theirs, bounds);
+    const b = [...bounds].sort((m, n) => m - n);
+    for (const t of b) { const s = y(t); if (qual(s) && s!.k - x(t)!.k >= tie) return false; }
+    for (let i = 0; i + 1 < b.length; i++) {
+      const p = b[i]! + 1, q = b[i + 1]! - 1;
+      if (p > q || !y(p)) continue; // not kept, scored or unblocked anywhere in [p, q]
+      const over = run((t) => qual(y(t)), p, q);
+      if (over && run((t) => y(t)!.k - x(t)!.k >= tie, over[0], over[1])) return false;
+    }
+  }
+  return true;
+}
+
+export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" } = {}): RankResult {
+  const unique = present(events, new Set(user.pushedEventIds), now);
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
   const folded = fold(user);

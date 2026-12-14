@@ -1,7 +1,7 @@
 import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
-import { changePoints, CLOCK_SKEW_MS, FIT_MAX_POINTS, FRESH_WINDOW_HOURS, MAX_PUSH_AGE_HOURS, NO_DEADLINE_POINTS, OPP_MATCH_POINTS, OPP_PUSH_BAR, pushCheckTimes, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
+import { changePoints, CLOCK_SKEW_MS, FIT_MAX_POINTS, FRESH_WINDOW_HOURS, MAX_PUSH_AGE_HOURS, NO_DEADLINE_POINTS, OPP_MATCH_POINTS, OPP_PUSH_BAR, pushHolds, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
 
 // A listing with no deadline scores at most OPP_MATCH + FIT_MAX + NO_DEADLINE once its freshness is gone,
 // below the bar, so it can push only within FRESH_WINDOW_HOURS of being observed and older ones are not
@@ -24,10 +24,6 @@ export const WINDOW_MS = 30 * 60_000;
 // or is still sending) blocks its phone until claim + WINDOW_MS + MAX_RUN_MS, since any send it made
 // happened before its run ended (Codex push r3 F1).
 export const MAX_RUN_MS = 15 * 60_000;
-// Rankings at change points allowed in one run, over all claimed phones. A phone whose check would need
-// more is not sent to this run (its claim is deleted and a later run decides again), so a gap between the
-// readings that holds many change points costs bounded CPU (adversary ps22c).
-export const MAX_CHANGE_POINT_RANKS = 25;
 // A phone is blocked when it has a push recorded inside the window: a finished one (sent or failed) by
 // the time recorded after its Expo request returned, never earlier than the real send; one still claimed
 // by its claim time plus the longest a run can last. ?A is the window start, ?B the in-flight start.
@@ -320,11 +316,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // claimed phone is ranked again at the later one over the same loaded events (its profile and chosen
   // event are as stored when the claim ran, which the claim checked). Only a phone whose push is still the
   // same event is sent, with the reasons of that later ranking. Scores are not monotone in time (an
-  // opportunity's freshness falls while its deadline points rise), so the phone is also ranked at every
-  // time between the two readings where any candidate's score changes slope or its eligibility changes
-  // (ranker changePoints): between those points scores are linear, so the same push at all of them is the
-  // same push at every instant between the readings, the claim's included (adversary ps20). A reading past
-  // start + MAX_RUN_MS sends nothing (as above).
+  // opportunity's freshness falls while its deadline points rise; adversary ps20), so the push must be the
+  // chosen event at every millisecond between the two readings, the claim's included: ranker pushHolds
+  // decides that exactly, with no ranking and no cap, so a phone whose gap holds many change points is
+  // still sent (Codex push r9 F1). A reading past start + MAX_RUN_MS sends nothing (as above).
   const check = clock().getTime();
   wentBack ||= check < latest;
   latest = Math.max(latest, check);
@@ -335,24 +330,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // readings (adversary ps21c, CPU).
   const points = new Map<Event, number[]>();
   const pointsOf = (e: Event) => { let c = points.get(e); if (!c) points.set(e, (c = changePoints(e))); return c; };
-  let pointRanks = MAX_CHANGE_POINT_RANKS;
   for (const p of won) {
     let r;
-    let same = latest <= now.getTime() + MAX_RUN_MS;
     try {
-      if (same) {
-        // Each point and the millisecond on either side: a step (becoming known, an age limit, a deadline)
-        // is seen from both sides, so no segment's end is skipped. Only points of events that could be the
-        // push somewhere between the readings (ranker pushCheckTimes).
-        const inside = latest - claimAt > 1 ? pushCheckTimes(p.user, p.cands, claimAt, latest, pointsOf) : [];
-        // The budget is charged for each ranking made, so a check that stops at its first mismatch leaves the
-        // rest for the phones after it (adversary ps26).
-        if (inside.length > pointRanks) same = false;
-        if (same) for (const t of inside) {
-          pointRanks--;
-          if (rank(p.user, p.cands, new Date(t), { reasonsFor: "push" }).push?.id !== p.eventId) { same = false; break; }
-        }
-      }
+      const same = latest <= now.getTime() + MAX_RUN_MS && pushHolds(p.user, p.cands, p.eventId, claimAt, latest, pointsOf);
       r = same ? rank(p.user, p.cands, checkAt, { reasonsFor: "push" }) : undefined;
     } catch { r = undefined; }
     if (!r || r.push?.id !== p.eventId) { released.push(p); continue; }

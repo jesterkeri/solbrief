@@ -38,14 +38,14 @@ it("a realistic spread of observation times inside the claim's delay does not ma
   expect(ms).toBeLessThan(500);
 }, 120_000);
 
-// Added with the fix: the same case counted, not timed. Only events that could be the push somewhere in
-// the interval contribute change points (ranker pushCheckTimes), so the 999 never-pushable moves add no
-// ranking; and a run-wide cap (MAX_CHANGE_POINT_RANKS) bounds the rest: a phone whose check needs more
-// rankings than are left is not sent to this run, its claim deleted.
-it("ps22c counted: never-pushable events add no ranking; many pushable ones hit the cap and send nothing", async () => {
+// Added with the fix: the same case counted, not timed: the check between the readings ranks nothing.
+// Changed with Codex push r9 F1 (disclosed): the 12% case asserted that a phone whose check needed more
+// than the run-wide cap of 25 rankings was sent nothing, the very behaviour r9 found starves a phone run
+// after run. The cap is gone (ranker pushHolds checks exactly, with no ranking), so "big", the push at
+// every millisecond between the readings, is now sent in both cases.
+it("ps22c counted: the check between the readings ranks nothing, however many events change inside it", async () => {
   const { vi } = await import("vitest");
   const ranker = await import("../src/ranker");
-  const { MAX_CHANGE_POINT_RANKS } = await import("../src/push");
   const HOUR = 3_600_000;
   const T = Date.parse("2026-12-13T12:05:00.000Z");
   const profile = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: [], declaredPackages: {} };
@@ -74,19 +74,20 @@ it("ps22c counted: never-pushable events add no ranking; many pushable ones hit 
     const left = (raw.prepare("SELECT COUNT(*) AS n FROM pushes").get() as { n: number }).n;
     return { sent, calls, left };
   };
-  // 5% moves can never be pushed: no ranking at their points; "big" is sent.
+  // 5% moves can never be pushed; "big" is sent, ranked only at the two readings.
   const small = await runWith(5);
   expect(small.sent).toEqual(["big"]);
-  expect(small.calls).toBeLessThanOrEqual(3);
-  // 12% moves qualify until their freshness ends inside the gap: too many points, so nothing is sent, the
-  // claim is deleted, and the rankings stay within the cap.
+  expect(small.calls).toBeLessThanOrEqual(2);
+  // 12% moves qualify until their freshness ends inside the gap, but never beat "big": it is sent, its push
+  // recorded, and still only the two readings are ranked.
   const many = await runWith(12);
-  expect(many.sent).toEqual([]);
-  expect(many.left).toBe(0);
-  expect(many.calls).toBeLessThanOrEqual(2 + MAX_CHANGE_POINT_RANKS);
+  expect(many.sent).toEqual(["big"]);
+  expect(many.left).toBe(1);
+  expect(many.calls).toBeLessThanOrEqual(2);
 });
 
-// Added with the ps26 fix: the cap is charged per ranking made. Phone 1 (registered first, so checked
+// Added with the ps26 fix, when a run-wide cap of 25 rankings existed (removed with Codex push r9 F1; the
+// case still holds: phone 1's push changes inside the gap, phone 2's does not): the cap is charged per ranking made. Phone 1 (registered first, so checked
 // first) has 7 moves that become known inside the gap (21 times to check) and its push changes at the
 // second; phone 2 has 2 qualifying moves whose freshness ends inside the gap (6 times). Charging all 21
 // for phone 1 left 4 and released phone 2; charging the 2 made leaves 23 and phone 2 is sent.

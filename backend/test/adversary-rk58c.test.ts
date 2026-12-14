@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pushCheckTimes, rank } from "../src/ranker";
+import { pushHolds, rank } from "../src/ranker";
 import type { Event } from "../src/types";
 
 // pushCheckTimes promises: if rank()'s push is the same event at both ends and at every returned time, it
@@ -18,15 +18,16 @@ const opp = (id: string, observed: number, deadline: number): Event => ({
   evidence: { source: "superteam", title: id }, requirements: { skills: ["Rust", "Design"], region: [] },
 });
 
-describe("pushCheckTimes guarantee, equal scores (rk58c)", () => {
+// Ported to pushHolds (Codex push r9 F1, disclosed): pushCheckTimes and its ranking under a cap were
+// replaced by an exact check that `id` is the push at every millisecond; the scenario is unchanged.
+describe("pushHolds, equal scores (rk58c)", () => {
   it("a at both ends and at every returned time means a at every instant between", () => {
     const events = [opp("a", T - 15.6 * H, T + 30 * H), opp("b", T - 1.2 * H, T + 73.2 * H)];
     const push = (t: number) => rank(u as never, events, new Date(t), { reasonsFor: "push" }).push?.id;
     const to = T + 3 * H;
-    const times = pushCheckTimes(u as never, events, T, to);
     expect(push(T)).toBe("a");
     expect(push(to)).toBe("a");
-    expect(times.every((t) => push(t) === "a")).toBe(true);
+    expect(pushHolds(u as never, events, "a", T, to)).toBe(true);
     const wrong: number[] = [];
     for (let t = T; t < T + 2000; t++) if (push(t) !== "a") wrong.push(t - T);
     expect(wrong).toEqual([]);
@@ -34,9 +35,9 @@ describe("pushCheckTimes guarantee, equal scores (rk58c)", () => {
 });
 
 // Added with the fix (rk58c's unproven suspicion): fractional or infinite times are refused, not looped on.
-it("pushCheckTimes refuses times that are not whole milliseconds", async () => {
-  const { pushCheckTimes } = await import("../src/ranker");
+it("pushHolds refuses times that are not whole milliseconds, or from after to", async () => {
+  const { pushHolds } = await import("../src/ranker");
   const u = { followedTokens: [], followedPools: [], holdings: {}, skills: [], declaredPackages: {}, pushedEventIds: [] as string[] };
-  for (const [a, b] of [[0, Infinity], [0.5, 10], [0, 2.5], [NaN, 10]]) expect(() => pushCheckTimes(u as never, [], a!, b!)).toThrow(RangeError);
-  expect(pushCheckTimes(u as never, [], 0, 10)).toEqual([]);
+  for (const [a, b] of [[0, Infinity], [0.5, 10], [0, 2.5], [NaN, 10], [10, 0]]) expect(() => pushHolds(u as never, [], "x", a!, b!)).toThrow(RangeError);
+  expect(pushHolds(u as never, [], "x", 0, 10)).toBe(false);
 });
