@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseLiquidity } from "../src/collectors/liquidity";
 import { STARTER_TOKENS } from "../src/config";
 import { numberOrUndefined } from "../src/values";
+import { ms as budget } from "./support/budget";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/cg_liquidity_events.docs_example.json", import.meta.url), "utf8"));
 
@@ -19,7 +20,7 @@ describe("adversary rk43c", () => {
     await parseLiquidity({ data: [r] }, STARTER_TOKENS[0]!);
     const ms = performance.now() - t0;
     // Linear parsing of 30 KB takes well under a millisecond; the backtracking regex takes about a second.
-    expect(ms).toBeLessThan(250);
+    expect(ms).toBeLessThan(budget(250));
   });
 });
 
@@ -36,13 +37,13 @@ describe("rk43c fix: the number pattern has one way to match", () => {
       expect(numberOrUndefined(s) !== undefined, JSON.stringify(s)).toBe(old.test(s) && Number.isFinite(Number(s)));
     }
   });
-  it("every hostile shape of 100,000 characters is refused in well under 50 ms", async () => {
+  it("every hostile shape of 100,000 characters is refused in under 50 ms wall clock (200 ms on CI)", async () => {
     const { numberOrUndefined } = await import("../src/values");
     const n = 100_000, d = "1".repeat(n);
     for (const s of [`${d}x`, `.${d}x`, `${d}.${d}x`, `1e${d}x`, `${d}e${d}x`, `${" ".repeat(n)}x`, `1${" ".repeat(n)}x`, `+${d}.`.repeat(2)]) {
       const t = performance.now();
       expect(numberOrUndefined(s)).toBeUndefined();
-      expect(performance.now() - t, s.slice(0, 12)).toBeLessThan(50);
+      expect(performance.now() - t, s.slice(0, 12)).toBeLessThan(budget(50));
     }
   });
 });

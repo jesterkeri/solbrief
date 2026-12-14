@@ -11,3 +11,5 @@ google-services.json
 *.keystore
 # backend build output
 backend/.wrangler/
+# local planning notes, kept out of the public repo
+notes/

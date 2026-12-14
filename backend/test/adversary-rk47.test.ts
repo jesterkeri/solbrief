@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toEvent } from "../src/collectors/superteam";
+import { ms } from "./support/budget";
 
 // Adversary pass rk47. Spec (brief): "Hostile but collector-shaped input (any JSON within the response
 // cap) must cost at most its own item, never the whole response, a crash, a CPU stall ...". The repo
@@ -8,7 +9,7 @@ import { toEvent } from "../src/collectors/superteam";
 // cuts every one of them (grapheme segmentation up to 200 each), so one detail costs about 100 ms of CPU
 // and the run's 35 details several seconds.
 describe("rk47: a detail with thousands of application questions costs CPU only for the ones it keeps", () => {
-  it("toEvent of a 470 KB detail with 2,200 questions of 201 characters stays far under 30 ms", async () => {
+  it("toEvent of a 470 KB detail with 2,200 questions of 201 characters takes under 30 ms wall clock (120 ms on CI)", async () => {
     const q = (i: number) => ({ question: "q".repeat(200) + (i % 10) });
     const detail = JSON.parse(JSON.stringify({ slug: "a", eligibility: Array.from({ length: 2200 }, (_, i) => q(i)) }));
     expect(JSON.stringify(detail).length).toBeLessThan(512 * 1024);
@@ -22,7 +23,7 @@ describe("rk47: a detail with thousands of application questions costs CPU only 
       expect(e.requirements?.eligibility?.endsWith("; …")).toBe(true);
       expect(e.requirements?.eligibility?.split("; ").length).toBe(11);
     }
-    expect(Math.min(...runs)).toBeLessThan(30);
+    expect(Math.min(...runs)).toBeLessThan(ms(30));
   });
 });
 

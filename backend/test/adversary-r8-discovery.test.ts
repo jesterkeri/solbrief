@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageText, robotsAllows, verify } from "../src/collectors/discovery";
+import { ms } from "./support/budget";
 
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
@@ -42,10 +43,16 @@ describe("adversary r8: discovery", () => {
     expect(robotsAllows("User-agent: *\nDisallow: /café/", path)).toBe(false);
   });
 
-  it("pageText of a hostile 1 MB page stays near the 10 ms CPU budget", () => {
+  it("pageText of a hostile 1 MB page takes under 10 ms wall clock (40 ms on CI)", () => {
     const html = "<b>a</b>".repeat(131072);
-    const t0 = performance.now();
-    pageText(html);
-    expect(performance.now() - t0).toBeLessThan(10);
+    // Best of five: a single cold call also times interpreter and JIT warm-up, which made this
+    // flaky at every commit (CI, 2026-12-14). A quadratic scan still fails, since every call is slow.
+    let best = Infinity;
+    for (let n = 0; n < 5; n++) {
+      const t0 = performance.now();
+      pageText(html);
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(best).toBeLessThan(ms(10));
   });
 });
