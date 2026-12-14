@@ -8,4 +8,4 @@ A maintainer update is one devnet transaction carrying one SPL Memo instruction,
 - `status`: one of `planned_migration` ("Planned migration"), `investigating` ("Investigating"), `not_us` ("Not us").
 - Anything else (other prefix or version, extra fields, unknown status) is ignored.
 
-The app builds it in `app/src/features/brief/memo/solbrief-memo.ts`. The backend memo watcher must parse with the same rules and must also check that the transaction signer is the registered maintainer of the event's workspace before attaching the update.
+The app builds and validates it in `app/src/features/brief/memo/solbrief-memo.ts`. This build does not read memos back or check who signed one; a reader that does must parse with the same rules.

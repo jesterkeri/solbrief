@@ -188,7 +188,7 @@ The Free Workers plan had no cron slot left, so a Durable Object alarm fires eve
 <details>
 <summary><b>A signature you can check</b>: the memo</summary>
 
-The memo is `solbrief:v1:<eventId>:<status>`, with status one of *Investigating*, *Not us* or *Planned migration*, and the event id validated before signing ([solbrief-memo.ts](app/src/features/brief/memo/solbrief-memo.ts)). The card refuses to sign unless the connected RPC's genesis hash is devnet's ([devnet.ts](app/src/features/brief/devnet.ts)).
+The memo is `solbrief:v1:<eventId>:<status>`, with status `investigating`, `not_us` or `planned_migration` (the buttons *Investigating*, *Not us* and *Planned migration*), and the event id validated before signing ([solbrief-memo.ts](app/src/features/brief/memo/solbrief-memo.ts), [format](docs/MEMO_FORMAT.md)). The card refuses to sign unless the connected RPC's genesis hash is devnet's ([devnet.ts](app/src/features/brief/devnet.ts)).
 
 </details>
 
