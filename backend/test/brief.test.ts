@@ -68,3 +68,25 @@ describe("GET /brief over stored events", () => {
     expect(replay).toMatchObject({ sample: true, push: "sample_jup_withdrawal" });
   });
 });
+
+describe("br1 fix: reasons only for what is shown", () => {
+  it("the first 30 get the same reasons and runner-up as a full ranking", async () => {
+    const { rank } = await import("../src/ranker");
+    const now = new Date("2026-12-14T12:00:00.000Z"), H = 3_600_000;
+    const events = Array.from({ length: 80 }, (_, i) => ({
+      id: `op_${String(i).padStart(3, "0")}`, type: "opportunity" as const, observedAt: new Date(now.getTime() - i * H).toISOString(),
+      deadline: new Date(now.getTime() + (10 + i) * H).toISOString(), subject: { listingSlug: `s${i}` },
+      evidence: { source: "superteam" as const, title: `T${i}` }, requirements: { skills: ["Video"], eligibility: "Anyone ".repeat(40 + i) },
+    }));
+    const profile = q("skill=Video&token=JUP")!.profile;
+    const full = rank(profile, events, now), cut = rank(profile, events, now, { reasonsFor: { first: 30 } });
+    expect(cut.feed).toEqual(full.feed);
+    expect(cut.push).toEqual(full.push);
+    expect(cut.runnerUp).toEqual(full.runnerUp);
+    const shown = full.feed.slice(0, 30).map((e) => e.id);
+    expect(Object.keys(cut.reasons).sort()).toEqual([...shown].sort());
+    for (const id of shown) expect(cut.reasons[id]).toEqual(full.reasons[id]);
+    const b = buildBrief(profile, events, now, false);
+    for (const i of b.items) expect(i.reasons).toEqual(full.reasons[i.event.id]);
+  });
+});

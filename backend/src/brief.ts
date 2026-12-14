@@ -90,7 +90,7 @@ export type BriefItem = { event: Event; reasons: string[]; push: boolean };
 export type Brief = { now: string; sample: boolean; push: string | null; runnerUp?: string; items: BriefItem[] };
 
 export function buildBrief(profile: UserProfile, events: Event[], now: Date, sample: boolean): Brief {
-  const r = rank(profile, events, now);
+  const r = rank(profile, events, now, { reasonsFor: { first: MAX_ITEMS } });
   const items = r.feed.slice(0, MAX_ITEMS).map((e) => ({ event: e, reasons: r.reasons[e.id] ?? [], push: e.id === r.push?.id }));
   return { now: now.toISOString(), sample, push: r.push?.id ?? null, ...(r.runnerUp ? { runnerUp: r.runnerUp } : {}), items };
 }

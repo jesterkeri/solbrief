@@ -71,9 +71,12 @@ const whole = (t: string) => t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![
 // At most `max` characters as people see them (grapheme clusters), so a flag, a skin-toned or a joined
 // emoji is never split; an ellipsis marks a cut.
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// The segment iterator is lazy: it stops one past `max`, so a 1,000-character quote costs about as much
+// as a 120-character one (adversary br1).
 const cut = (t: string, max: number) => {
-  const cs = Array.from(graphemes.segment(t), (g) => g.segment);
-  return cs.length > max ? cs.slice(0, max - 1).join("") + "\u2026" : t;
+  const cs: string[] = [];
+  for (const g of graphemes.segment(t)) if (cs.push(g.segment) > max) return cs.slice(0, max - 1).join("") + "\u2026";
+  return t;
 };
 
 // `why` is built only when asked for: the push sender ranks every phone and needs one event's reasons,
@@ -237,7 +240,10 @@ function score(user: UserProfile, f: Folded, e: Event, now: Date): Scored | unde
 const tier = (s: Scored) => (s.pushable ? 0 : s.web ? 2 : 1);
 
 // `reasonsFor: "push"` (the push sender) explains only the push: `reasons` then holds at most the push's id
-// and `runnerUp` is left out. The feed, the order and the push are the same either way.
+// and `runnerUp` is left out. `reasonsFor: { first: n }` (GET /brief, which shows only the first n) explains
+// only the first n of the feed, with `runnerUp` as usual: reasons cost CPU (grapheme cuts of listing text),
+// so 600 loaded events must not pay for 570 never shown (adversary br1). The feed, the order and the push
+// are the same in every mode.
 // Why an event could not be the push at `now`, whatever its score.
 function blockedAt(s: Scored, pushed: Set<string>, now: Date): Blocked {
   const age = (now.getTime() - Date.parse(s.e.observedAt)) / HOUR;
@@ -370,7 +376,7 @@ export function pushHolds(user: UserProfile, events: Event[], id: string, from: 
   return true;
 }
 
-export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" } = {}): RankResult {
+export function rank(user: UserProfile, events: Event[], now: Date, opts: { reasonsFor?: "all" | "push" | { first: number } } = {}): RankResult {
   const unique = present(events, new Set(user.pushedEventIds), now);
   // Events the user only holds come after the ones they follow: holding helps but never wins alone,
   // not even the top of the feed.
@@ -384,7 +390,8 @@ export function rank(user: UserProfile, events: Event[], now: Date, opts: { reas
   if (top) scored.splice(scored.indexOf(top), 1), scored.unshift(top); // the push is the top card
   const reasons: Record<string, string[]> = Object.create(null); // any id is a plain key, "__proto__" too
   const pushOnly = opts.reasonsFor === "push";
-  for (const s of pushOnly ? (top ? [top] : []) : scored) reasons[s.e.id] = s.why().map(whole);
+  const explained = pushOnly ? (top ? [top] : []) : typeof opts.reasonsFor === "object" ? scored.slice(0, Math.max(0, opts.reasonsFor.first)) : scored;
+  for (const s of explained) reasons[s.e.id] = s.why().map(whole);
   // The runner-up line explains the push: with no push there is nothing to explain against.
   const next = !pushOnly && top && scored.find((s) => s !== top);
   let runnerUp: string | undefined;
