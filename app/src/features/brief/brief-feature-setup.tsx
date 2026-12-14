@@ -11,12 +11,13 @@ import {
   type Profile,
 } from '@/features/brief/data/profile'
 import { saveProfile, useProfile } from '@/features/brief/data/profile-store'
-import { registerForPushNotifications } from '@/features/brief/push/push-notifications'
-import { Body, Box, Heading, MainButton, Notice, Toggle, usePalette } from '@/features/brief/ui/brief-ui'
+import { Body, Box, Heading, MainButton, Toggle, usePalette } from '@/features/brief/ui/brief-ui'
 
-type Step = 'intro' | 'how' | 'name' | 'watch' | 'tokens' | 'skills' | 'where' | 'repo' | 'notify'
+type Step = 'intro' | 'how' | 'name' | 'watch' | 'tokens' | 'skills' | 'where' | 'repo'
 
-// The order of ONBOARDING_FLOW.md v4: steps for a group show only if that group was ticked.
+// The order of ONBOARDING_FLOW.md v4: steps for a group show only if that group was ticked. The notify
+// step is left out: this build shows the brief in the app only (the push sender is paused), so it must
+// not ask for notifications or promise them (Codex screens r1 F3).
 function stepsFor(p: Profile): Step[] {
   return [
     'intro',
@@ -26,7 +27,6 @@ function stepsFor(p: Profile): Step[] {
     ...(p.watch.market ? (['tokens'] as Step[]) : []),
     ...(p.watch.work ? (['skills', 'where'] as Step[]) : []),
     ...(p.watch.dev ? (['repo'] as Step[]) : []),
-    'notify',
   ]
 }
 
@@ -38,25 +38,14 @@ export function BriefFeatureSetup() {
   // Start setup again keeps the earlier answers, so editing one thing is quick.
   const [p, setP] = useState<Profile>({ ...EMPTY_PROFILE, ...saved, done: false })
   const [step, setStep] = useState<Step>('intro')
-  const [notify, setNotify] = useState<{ busy: boolean; message?: string }>({ busy: false })
   const steps = stepsFor(p)
   const i = Math.max(0, steps.indexOf(step))
   const next = () => setStep(steps[Math.min(i + 1, steps.length - 1)]!)
   const back = () => setStep(steps[Math.max(i - 1, 0)]!)
   const finish = () => saveProfile({ ...p, done: true })
 
-  async function askNotify() {
-    setNotify({ busy: true })
-    const r = await registerForPushNotifications()
-    if (r.status === 'granted') finish()
-    else setNotify({ busy: false, message: r.message })
-  }
-
   const nothingPicked = !p.watch.market && !p.watch.work && !p.watch.dev
-  const body: Record<
-    Step,
-    { title: string; sub?: string; content?: React.ReactNode; cta?: string; can?: boolean; onCta?: () => void }
-  > = {
+  const body: Record<Step, { title: string; sub?: string; content?: React.ReactNode; can?: boolean }> = {
     how: {
       content: (
         <View style={{ gap: 12 }}>
@@ -78,7 +67,7 @@ export function BriefFeatureSetup() {
       content: (
         <View style={{ gap: 8 }}>
           <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>DEVNET</Text>
-          <Body>One notification at a time. Only Solana, and only what matters to you.</Body>
+          <Body>One thing a day that matters to you, and why. Only Solana.</Body>
         </View>
       ),
       title: 'Sol Brief',
@@ -101,22 +90,6 @@ export function BriefFeatureSetup() {
       ),
       sub: 'Optional. Your brief opens with it.',
       title: 'What should we call you?',
-    },
-    notify: {
-      content: (
-        <View style={{ gap: 12 }}>
-          <Box>
-            <Text style={{ color: c.ink3, fontSize: 12 }}>Sol Brief, now</Text>
-            <Text style={{ color: c.ink, fontSize: 16, fontWeight: '800' }}>Your one thing for today</Text>
-            <Body>We say why it matters to you, and what waited.</Body>
-          </Box>
-          {notify.message ? <Notice body={notify.message} title="Notifications are off" tone="bad" /> : null}
-        </View>
-      ),
-      cta: notify.message ? 'Continue without notifications' : 'Allow notifications',
-      onCta: notify.message ? finish : () => void askNotify(),
-      sub: 'Silent when nothing needs you.',
-      title: 'One at a time. When it matters.',
     },
     repo: {
       can: Object.keys(p.packages).length > 0,
@@ -154,7 +127,7 @@ export function BriefFeatureSetup() {
           })}
         </View>
       ),
-      sub: "We'll notify you when one gets a new major version.",
+      sub: 'Your brief tells you when one gets a new major version.',
       title: 'Which SDKs do you use?',
     },
     skills: {
@@ -190,7 +163,7 @@ export function BriefFeatureSetup() {
           ))}
         </View>
       ),
-      sub: 'We notify you about big price moves and pulled liquidity.',
+      sub: 'Your brief watches them for big price moves and pulled liquidity.',
       title: `Pick up to ${MAX_SIGNUP_TOKENS} tokens`,
     },
     watch: {
@@ -233,7 +206,7 @@ export function BriefFeatureSetup() {
           ))}
         </View>
       ),
-      sub: 'So we only show work you can take. Listings open to everyone always show.',
+      sub: 'We match listings by their region. Global listings always show; each one says who can apply.',
       title: 'Where are you based?',
     },
   }
@@ -248,12 +221,10 @@ export function BriefFeatureSetup() {
       </ScrollView>
       <View style={{ gap: 10, padding: 24, paddingBottom: 32 }}>
         <MainButton
-          busy={step === 'notify' && notify.busy}
           disabled={b.can === false}
-          label={b.cta ?? 'Continue'}
-          onPress={b.onCta ?? next}
+          label={i === steps.length - 1 ? 'See my brief' : 'Continue'}
+          onPress={i === steps.length - 1 ? finish : next}
         />
-        {step === 'notify' && !notify.message ? <MainButton kind="quiet" label="Not now" onPress={finish} /> : null}
         {i > 0 ? <MainButton kind="quiet" label="Back" onPress={back} /> : null}
       </View>
     </View>

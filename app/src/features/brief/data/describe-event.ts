@@ -204,11 +204,12 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
   const left = e.deadline ? timeLeft(e.deadline, now) : undefined
   if (left) chips.push(left)
   const regions = e.requirements?.region ?? []
-  if (regions.length === 1) chips.push(regions[0] === 'Global' ? 'Open to all' : `Open to ${regions[0]}`)
+  // A region says where a listing is posted, not who may apply (Codex screens r1 F2): eligibility is its own row.
+  if (regions.length === 1) chips.push(`Region: ${regions[0]}`)
   if (reward) details.push({ label: 'Reward', value: reward })
   if (e.deadline) details.push({ label: 'Deadline', value: observedLabel(e.deadline) })
   if (ev.deadlineQuote) details.push({ label: 'The listing says', value: `"${ev.deadlineQuote}"` })
-  if (regions.length) details.push({ label: 'Open to', value: regions.join(', ') })
+  if (regions.length) details.push({ label: 'Region', value: regions.join(', ') })
   if (e.requirements?.skills?.length) details.push({ label: 'Skills', value: e.requirements.skills.join(', ') })
   if (ev.sponsor) details.push({ label: 'Posted by', value: ev.sponsor })
   if (e.requirements?.eligibility) details.push({ label: 'Who can apply', value: e.requirements.eligibility })

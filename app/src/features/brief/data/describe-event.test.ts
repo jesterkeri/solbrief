@@ -87,7 +87,7 @@ test('a price move, an SDK major and a listing', () => {
     } as BriefEvent,
     now,
   )
-  assert.deepEqual(op.chips, ['1,500 USDC', '6 days left', 'Open to Nigeria'])
+  assert.deepEqual(op.chips, ['1,500 USDC', '6 days left', 'Region: Nigeria'])
   assert.equal(op.title, 'Video')
   assert.equal(op.kind, 'Bounty')
   assert.equal(op.link?.label, 'Open on Superteam Earn')
@@ -141,4 +141,20 @@ test('sc1 fixes: a hostile body is cleaned field by field, never crashing a card
   assert.equal(v.link, undefined)
   assert.deepEqual(b.items[0]!.reasons, ['r'])
   assert.ok(!/undefined|NaN/.test(JSON.stringify(v)))
+})
+
+test('Codex screens r1 F2: a Global region is shown as a region, never as "open to all"', () => {
+  const v = describeEvent(
+    {
+      ...base,
+      evidence: { listingType: 'bounty', source: 'superteam', title: 'T' },
+      id: 'g',
+      requirements: { eligibility: 'Applicants must be students', region: ['Global'] },
+      type: 'opportunity',
+    } as BriefEvent,
+    now,
+  )
+  assert.ok(v.chips.includes('Region: Global'))
+  assert.ok(!JSON.stringify(v).includes('Open to'))
+  assert.ok(v.details.some((d) => d.label === 'Who can apply' && d.value === 'Applicants must be students'))
 })

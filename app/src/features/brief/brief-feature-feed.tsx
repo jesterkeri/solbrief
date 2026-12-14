@@ -106,7 +106,7 @@ export function BriefFeatureFeed() {
           <Text style={{ color: c.ink, fontSize: 21, fontWeight: '900' }}>Nothing needed you today</Text>
           <Body>
             {rest.length
-              ? `${rest.length} ${rest.length === 1 ? 'thing' : 'things'} happened. None crossed your line, so the phone stayed quiet.`
+              ? `${rest.length} ${rest.length === 1 ? 'thing' : 'things'} happened. None crossed your line.`
               : 'Nothing that fits you happened yet. We keep watching.'}
           </Body>
         </Box>

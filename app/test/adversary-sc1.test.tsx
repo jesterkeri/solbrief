@@ -53,3 +53,22 @@ test('a failed load says it failed and does not also say "Quiet today."', async 
   expect(await screen.findByText('We could not load your brief')).toBeTruthy()
   expect(screen.queryByText('Quiet today.')).toBeNull()
 })
+
+// Codex screens r1 F3: this build is feed-only, so setup neither asks for nor promises notifications.
+test('setup never asks for notifications or promises them', async () => {
+  let promised = 0
+  const look = () => (promised += screen.queryAllByText(/notif|alert/i).length)
+  await render(wrap(<BriefFeatureSetup />))
+  for (let i = 0; i < 3; i++) {
+    look()
+    await fireEvent.press(screen.getByText('Continue'))
+  }
+  await fireEvent.press(screen.getByText('Tokens and assets'))
+  look()
+  await fireEvent.press(screen.getByText('Continue'))
+  await fireEvent.press(screen.getByText('JUP'))
+  look()
+  await fireEvent.press(screen.getByText('See my brief'))
+  expect($profile.get().done).toBe(true)
+  expect(promised).toBe(0)
+})

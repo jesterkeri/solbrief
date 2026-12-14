@@ -9,9 +9,26 @@ const mockParams = { id: 'first' }
 // Settings and the event page read the on-phone profile (MMKV, a native module jest cannot load).
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams }))
-// The event page now loads the event from the brief; here it is not found, so the page shows the notice
-// and the Team response card, which is what these tests exercise.
-jest.mock('@/features/brief/data/use-brief-event', () => ({ useBriefEvent: () => ({ loading: false }) }))
+// The event page loads the event from the brief. Here it is a found market event (a price move) with the
+// route's id, so the page shows the Team response card these tests exercise. (Before Codex screens r1 F1
+// the card also showed on a not-found page, and this mock returned not found.)
+jest.mock('@/features/brief/data/use-brief-event', () => ({
+  useBriefEvent: (id: string) => ({
+    brief: { items: [], now: '2026-12-11T14:05:00.000Z', push: null, sample: false },
+    item: {
+      event: {
+        evidence: { pctMove: 9, source: 'coingecko' },
+        id,
+        observedAt: '2026-12-11T14:02:00.000Z',
+        subject: { token: 'JUP' },
+        type: 'price_move',
+      },
+      push: false,
+      reasons: ['r'],
+    },
+    loading: false,
+  }),
+}))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 jest.mock('@expo/vector-icons/Ionicons', () => () => null)
 const mockGenesis = jest.fn()
@@ -83,4 +100,13 @@ test('the signed-update state of one event never shows on the next event', async
   mockParams.id = 'second'
   await view.rerender(<EventScreen />)
   expect(screen.queryByText(/Update signed/)).toBeNull()
+})
+
+test('after a signed response the card does not say there is no response', async () => {
+  mockGenesis.mockResolvedValue(DEVNET_GENESIS_HASH)
+  mockSign.mockResolvedValue('sigsigsigsigsigsig')
+  await render(<EventScreen />)
+  await fireEvent.press(screen.getByText('Investigating'))
+  await waitFor(() => expect(screen.getByText(/Update signed/)).toBeTruthy())
+  expect(screen.queryByText(/No response from/)).toBeNull()
 })

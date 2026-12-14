@@ -62,7 +62,6 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
           title="We could not find this event"
           tone={error ? 'bad' : 'plain'}
         />
-        {/^(op|sdk)_/.test(eventId) ? null : <BriefTeamResponse eventId={eventId} />}
       </>,
     )
   }
