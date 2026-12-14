@@ -15,9 +15,8 @@ crons = [
 [[d1_databases]]
 binding = "DB"
 database_name = "solbrief"
-# Replace with the id printed by `wrangler d1 create solbrief` (see README).
-# Local dev (`wrangler dev --local`) does not need a real id.
-database_id = "00000000-0000-0000-0000-000000000000"
+# Created with `wrangler d1 create solbrief` on 2026-12-14 (region WEUR). Not a secret.
+database_id = "77a0a430-127a-4700-9ce5-8706d6381f11"
 migrations_dir = "migrations"
 
 # Secrets (never in this file): COINGECKO_API_KEY, OPENROUTER_API_KEY, set with `wrangler secret put`.
