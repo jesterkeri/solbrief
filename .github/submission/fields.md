@@ -28,7 +28,7 @@ Mobile Wallet Adapter, from the official expo-kit-wallet template. On any market
 
 ## 7. Team members' X handles
 
-(Joshua to fill in)
+@jester_keri
 
 ## 8. Any feedback on building with Coingecko API? (optional)
 
