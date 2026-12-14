@@ -11,15 +11,15 @@ import type { Env, Event } from "./types";
 //   hold=BONK:500        a holding in USD (repeat, at most 20)
 //   skill=Video          a skill as Superteam names it (repeat, at most 30, 1 to 50 characters)
 //   region=Nigeria       where the user is based (at most 50 characters)
-//   pkg=@solana/kit:2    a watched package and the major the user's repo declares (repeat)
+//   pkg=@solana/kit:2    a watched package and the major the user's repo declares (repeat, at most 5)
 //   replay=1             rank the fixed sample batch of 11 Dec at 14:05 UTC instead of stored events
 //
 // The response lists at most MAX_ITEMS events, the push first, each with the reasons it is there.
 export const MAX_ITEMS = 30;
-const MAX_EVENTS = 600;
+const MAX_MARKET = 300, MAX_OTHER = 300;
 const SYMBOL = /^[A-Za-z0-9]{1,20}$/;
 const HOUR = 3_600_000;
-const text = (s: string, max: number) => s.trim() === s && s.length >= 1 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
+const text = (s: string, max: number) => s.trim() === s && s.length >= 1 && s.length <= max && !/[\u0000-\u001f\u007f-\u009f]/.test(s);
 
 export type BriefQuery = { profile: UserProfile; replay: boolean };
 
@@ -54,17 +54,20 @@ export function parseBriefQuery(q: URLSearchParams): BriefQuery | null {
 }
 
 // Events the brief can show at `now`: market moves of the last week, SDK majors and listings with no
-// deadline of the last two weeks, and every listing whose deadline is still ahead. Newest first, capped.
+// deadline of the last two weeks, and every listing whose deadline is still ahead. Newest first, capped
+// separately (one query): collectors store every price bucket and every withdrawal, most below the
+// ranker's bar, so one shared cap let a busy market week push open listings out (adversary br2).
 export async function loadBriefEvents(env: Env, now: Date): Promise<Event[]> {
   const iso = (ms: number) => new Date(ms).toISOString();
   const t = now.getTime();
   const rows = await env.DB.prepare(
-    `SELECT * FROM events WHERE
-       (type IN ('price_move', 'liquidity_withdrawal') AND observed_at > ?2)
-       OR (type = 'sdk_major' AND observed_at > ?3)
-       OR (type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?3) OR deadline > ?1))
-     ORDER BY observed_at DESC, id LIMIT ?4`,
-  ).bind(iso(t), iso(t - 7 * 24 * HOUR), iso(t - 14 * 24 * HOUR), MAX_EVENTS).all();
+    `SELECT * FROM (SELECT * FROM events WHERE type IN ('price_move', 'liquidity_withdrawal') AND observed_at > ?2
+                     ORDER BY observed_at DESC, id LIMIT ?4)
+     UNION ALL
+     SELECT * FROM (SELECT * FROM events WHERE (type = 'sdk_major' AND observed_at > ?3)
+                       OR (type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?3) OR deadline > ?1))
+                     ORDER BY observed_at DESC, id LIMIT ?5)`,
+  ).bind(iso(t), iso(t - 7 * 24 * HOUR), iso(t - 14 * 24 * HOUR), MAX_MARKET, MAX_OTHER).all();
   return rows.results.map((r) => rowToEvent(r as Record<string, unknown>));
 }
 

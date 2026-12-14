@@ -90,3 +90,18 @@ describe("br1 fix: reasons only for what is shown", () => {
     for (const i of b.items) expect(i.reasons).toEqual(full.reasons[i.event.id]);
   });
 });
+
+describe("br2 fix: a busy market week does not push open listings out", () => {
+  it("600 recent price rows still leave an older open listing in the load", async () => {
+    const { db, raw } = makeD1();
+    const env = { DB: db } as unknown as Env;
+    const now = Date.now(), iso = (ms: number) => new Date(ms).toISOString(), H = 3_600_000;
+    const ins = raw.prepare("INSERT INTO events (id,type,observed_at,subject,evidence,deadline,requirements,created_at) VALUES (?,?,?,?,?,?,?,?)");
+    for (let i = 0; i < 600; i++) ins.run(`pm_${i}`, "price_move", iso(now - i * 60_000), JSON.stringify({ token: "JUP" }), JSON.stringify({ source: "coingecko", pctMove: 1 }), null, null, iso(now));
+    ins.run("open", "opportunity", iso(now - 20 * 24 * H), "{}", JSON.stringify({ source: "superteam", title: "T" }), iso(now + 48 * H), JSON.stringify({ skills: ["Video"] }), iso(now));
+    const ids = (await loadBriefEvents(env, new Date(now))).map((e) => e.id);
+    expect(ids).toContain("open");
+    expect(ids.length).toBe(301);
+    expect(parseBriefQuery(new URLSearchParams("skill=Vi%C2%85deo"))).toBeNull();
+  });
+});
