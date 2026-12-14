@@ -45,10 +45,11 @@ export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: s
 
 export default {
   async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-    if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     const url = new URL(req.url);
-    // Every other request also re-arms the collector ticker if its alarm chain was ever broken.
-    if (url.pathname !== "/health") ctx?.waitUntil(ensureTicker(env));
+    // Every request other than /health (which waits for it) re-arms the collector ticker in the background if
+    // its alarm chain was ever broken, including requests answered 405 (adversary ticker).
+    if (req.method !== "GET" || url.pathname !== "/health") ctx?.waitUntil(ensureTicker(env));
+    if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     try {
       if (url.pathname === "/health") {
         await env.DB.prepare("SELECT 1").first();

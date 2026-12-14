@@ -14,6 +14,8 @@ import type { Env } from "./types";
 // Any request to the Worker arms the alarm if none is set, so a broken chain restarts on the next request.
 export const TICK_MS = 5 * 60_000;
 export const TICKER_NAME = "collectors";
+const DUE_KEY = "due";
+const ENSURE_TIMEOUT_MS = 2_000;
 
 // The next 5-minute mark strictly after `now`.
 export const nextTick = (now: number) => Math.floor(now / TICK_MS) * TICK_MS + TICK_MS;
@@ -43,27 +45,43 @@ export class Ticker {
     let next = await this.state.storage.getAlarm();
     if (next === null) {
       next = nextTick(Date.now());
-      await this.state.storage.setAlarm(next);
+      await this.arm(next);
     }
     return Response.json({ nextRun: new Date(next).toISOString() });
   }
 
+  // The tick each alarm was set for is stored beside it, so a late or early delivery still runs that tick's
+  // group, once, and the next alarm is always the tick after it (adversary ticker).
   async alarm(): Promise<void> {
     const now = Date.now();
-    await this.state.storage.setAlarm(nextTick(now));
-    await runGroup(this.env, groupAt(now)); // runCollector never throws
+    const stored = await this.state.storage.get<number>(DUE_KEY);
+    // No stored tick (none was ever armed by this code): take the nearest 5-minute mark.
+    const due = typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS;
+    await this.arm(Math.max(due + TICK_MS, nextTick(now)));
+    await runGroup(this.env, groupAt(due)); // runCollector never throws
+  }
+
+  // Both writes are issued with no await between them, so the Durable Object commits them together.
+  private arm(at: number): Promise<unknown> {
+    return Promise.all([this.state.storage.put(DUE_KEY, at), this.state.storage.setAlarm(at)]);
   }
 }
 
-// Arms the ticker (if needed) and returns its next run time, or null when it cannot be reached.
+// Arms the ticker (if needed) and returns its next run time, or null when it cannot be reached or does not
+// answer within 2 seconds, so /health never hangs on it (adversary ticker).
 export async function ensureTicker(env: Env): Promise<string | null> {
   if (!env.TICKER) return null;
-  try {
-    const stub = env.TICKER.get(env.TICKER.idFromName(TICKER_NAME));
+  const ask = (async () => {
+    const stub = env.TICKER!.get(env.TICKER!.idFromName(TICKER_NAME));
     const r = await stub.fetch("https://ticker/ensure");
     const body = (await r.json()) as { nextRun?: unknown };
     return typeof body.nextRun === "string" ? body.nextRun : null;
-  } catch {
-    return null;
+  })().catch(() => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ENSURE_TIMEOUT_MS); });
+  try {
+    return await Promise.race([ask, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }

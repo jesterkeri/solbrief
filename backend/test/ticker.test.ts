@@ -14,8 +14,12 @@ const MIN = 60_000;
 function fakeState() {
   const log: string[] = [];
   let alarm: number | null = null;
+  const kv = new Map<string, unknown>();
   const storage = {
     getAlarm: async () => alarm,
+    // get/put added by the author (disclosed): the fix stores the armed tick beside the alarm.
+    get: async (k: string) => kv.get(k),
+    put: async (k: string, v: unknown) => void kv.set(k, v),
     setAlarm: async (t: number) => { alarm = t; log.push(`alarm ${new Date(t).toISOString().slice(11, 16)}`); },
   };
   return { state: { storage } as unknown as DurableObjectState, log, alarm: () => alarm };
@@ -75,6 +79,26 @@ describe("Ticker alarm chain", () => {
     vi.setSystemTime(T + 8 * MIN);
     await t.fetch(new Request("https://ticker/ensure"));
     expect(f.log).toEqual(["alarm 00:10"]);
+  });
+
+  it("the stored tick decides the group: 4 minutes late or 500 ms early still runs that tick once", async () => {
+    const f = fakeState();
+    const t = new Ticker(f.state, {} as never);
+    vi.useFakeTimers({ now: T + 3 * MIN });
+    await t.fetch(new Request("https://ticker/ensure")); // arms 00:05 (superteam)
+    vi.setSystemTime(T + 9 * MIN); // delivered 4 minutes late
+    await t.alarm();
+    expect(calls).toEqual(["superteam"]);
+    expect(f.alarm()).toBe(T + 10 * MIN);
+    calls.length = 0;
+    vi.setSystemTime(T + 10 * MIN - 500); // the 00:10 alarm, 500 ms early
+    await t.alarm();
+    expect(calls).toEqual([]); // 00:10 has no group
+    expect(f.alarm()).toBe(T + 15 * MIN);
+    calls.length = 0;
+    vi.setSystemTime(T + 15 * MIN);
+    await t.alarm();
+    expect(calls).toEqual(["prices", "liquidity"]);
   });
 
   it("nextTick is the next 5-minute mark strictly after now", () => {
