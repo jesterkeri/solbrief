@@ -94,19 +94,19 @@ The profile never leaves the phone except as the query of one `GET /brief` reque
 
 ## Why it is built this way
 
-**One pick, not a list.** A feed of every price move is what people already have, and it is the reason the important alert gets missed. Sol Brief commits to one event a day, called Today's one, and says why it beat the others. Everything else is still there, in order, under *Also in your brief*, so nothing is hidden; it simply does not compete for the top.
+**One pick, not a list.** A feed of every price move is what people already have, and it is the reason the important alert gets missed. Sol Brief commits to one event a day, called Today's one, and says why it beat the others. Every other event that matches your profile is still there, in order, under *Also in your brief*; it simply does not compete for the top.
 
 **Following counts for more than holding.** People hold tokens they never chose: airdrops, leftovers, dust. Following a token is a deliberate signal that you care about it, so a followed token earns 40 points and a held one adds at most 15, reached at $1,000. That cap means a large position cannot push an event to the top on its own, and an event about a token you only hold is shown in your feed but never picked as Today's one.
 
-**Liquidity leaving a pool can matter more than a bigger price headline.** A price move tells you something already happened. Liquidity pulled from a pool you follow is a signal about the market you trade in, and CoinGecko's onchain `liquidity_events` endpoint gives the amount and the transaction, so the claim is checkable. In the Demo replay, $1.2M leaving a JUP pool beats BONK's 18% rise for someone who follows JUP and only holds BONK.
+**Liquidity leaving a pool can matter more than a bigger price headline.** A price move tells you something already happened. Liquidity pulled from a pool you follow is a signal about the market you trade in, and on live events CoinGecko's onchain `liquidity_events` endpoint gives the amount and the transaction, so the claim is checkable (the Demo replay's amount is sample data, with no transaction). In the Demo replay, $1.2M leaving a JUP pool beats BONK's 18% rise for someone who follows JUP and only holds BONK.
 
 **Every item explains itself in words.** Scores stay inside the engine. The app shows sentences built at the moment each event was scored ("You follow JUP.", "It closes in 20 hours."), plus a short *What we don't know* on market events, because a withdrawal does not tell you who made it or why.
 
 **The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app makes one kind of request, `GET /brief`, and sends your profile as its query; the Worker stores no user data.
 
-**A response is a signed statement, not a payment.** When a team answers a market event, Sol Brief has their wallet sign a one-line SPL Memo on devnet, such as `solbrief:v1:<eventId>:planned_migration`. No tokens move, the statement is tied to the exact event, and a judge can try it for free with devnet SOL.
+**A response is a signed statement, not a payment.** On a market event's Team response card, the connected wallet signs a one-line SPL Memo on devnet, such as `solbrief:v1:<eventId>:planned_migration`. No tokens move, the statement is tied to the exact event, and a judge can try it for free with devnet SOL. This build does not check that the wallet belongs to the team, and the card says so.
 
-**A fixed replay so judges see the same thing.** Live data depends on the day. The Demo replay runs the real engine on a fixed batch of four sample events at a fixed time, so anyone gets the same four results on any day, and every sample is labelled as one.
+**A fixed replay so judges see the same thing.** Live data depends on the day. The Demo replay runs the real engine on a fixed batch of four sample events at a fixed time, so the same person gets the same result on any day, and every sample is labelled as one.
 
 ## How the CoinGecko API is used
 
@@ -244,21 +244,23 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 | | The listing asks | Status | Where |
 |---|---|---|---|
 | ✅ | A public GitHub repo | This repo | |
-| ⬜ | An installable APK, linked from the README | Release build in progress | [Releases](https://github.com/jesterkeri/solbrief/releases) |
-| ⬜ | A demo video of up to 3 minutes showing the wallet flow | To be recorded on a phone | |
+| ✅ | An installable APK, linked from the README (a GitHub release works) | Preview build from `main`, 14 Dec 2026 | [Releases](https://github.com/jesterkeri/solbrief/releases) |
+| ⬜ | A demo video of up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link, showing the wallet flow on a Seeker, an Android device or an emulator with the Fake Wallet | To be recorded on an Android phone | |
 | ✅ | README: setup steps | [Try it in five minutes](#try-it-in-five-minutes), [Run it locally](#run-it-locally) | |
 | ✅ | README: an `.env.example` with no real keys | [`app/.env.example`](app/.env.example), [`backend/.dev.vars.example`](backend/.dev.vars.example) | |
 | ✅ | README: a short "How Coingecko API is used" section | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) | |
 | ✅ | README: a "How Solana Mobile is used" section | [How Solana Mobile is used](#how-solana-mobile-is-used) | |
 | ⬜ | README: two to four screenshots or GIFs | To be taken on a phone | |
 | ✅ | Coingecko API data attributed wherever it's shown | See [Attribution](#how-the-coingecko-api-is-used) | |
+| ✅ | Form: project name and pitch, how Coingecko is used, how the app uses Solana, team X handles, optional Coingecko feedback | Drafted for the form | [fields.md](.github/submission/fields.md) |
+| ✅ | Not considered for prizes: web apps, PWAs or wrapped web apps of any kind | A native Expo / React Native app, no web wrapper | [app.json](app/app.json) |
 
 **What judges look for**
 
 | | Criterion | How Sol Brief answers it | Check it |
 |---|---|---|---|
 | ✅ | Usefulness: a real problem for a specific user. Would someone use it next week? | One pick a day across tokens, work and code, with its reasons, for someone who does more than one thing on Solana | [The problem](#the-problem), [The idea](#the-idea) |
-| ✅ | Coingecko data at work: the data drives the product, and it's used well | Liquidity withdrawals, with their transaction, outrank bigger price headlines when you follow the pool's token | [Demo replay result](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
+| ✅ | Coingecko data at work: the data drives the product, and it's used well | Liquidity withdrawals (with their transaction, on live events) outrank bigger price headlines when you follow the pool's token | [Demo replay result](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
 | ✅ | Execution: it works end to end. Judges install the APK and run the connect and sign flow themselves | The five-minute path; connect and sign run on the Demo replay's market event, since a live market event appears only when a threshold is crossed | [Try it](#try-it-in-five-minutes) |
 | ✅ | Solana integration: meaningful use of Solana through Mobile Wallet Adapter or Seeker Connect | MWA connect and sign, SPL Memo, devnet check by genesis hash, wallet balance and activity | [How Solana Mobile is used](#how-solana-mobile-is-used) |
 | 🟡 | Design and demo: clear mobile UX and a clear 3-minute story | Screens are built and tested; the video is still to be recorded | [Everything Sol Brief does](#everything-sol-brief-does) |

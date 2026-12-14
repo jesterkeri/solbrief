@@ -8,7 +8,7 @@ https://github.com/jesterkeri/solbrief
 
 ## 2. Link to your installable APK
 
-https://github.com/jesterkeri/solbrief/releases (the release is not published yet)
+https://github.com/jesterkeri/solbrief/releases (preview APK published 14 Dec; a final build replaces it before submission)
 
 ## 3. Demo video (up to 3 minutes, showing the wallet flow)
 
