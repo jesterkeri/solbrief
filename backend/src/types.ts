@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   COINGECKO_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
+  TICKER?: DurableObjectNamespace; // drives the collectors (src/ticker.ts)
 }
 
 export type EventType = "price_move" | "liquidity_withdrawal" | "opportunity" | "sdk_major";
