@@ -39,7 +39,7 @@ test('a liquidity withdrawal links its transaction on Solscan', () => {
   )
   assert.equal(v.title, '$1.2M pulled from a JUP pool')
   assert.equal(v.proof?.url, `https://solscan.io/tx/5h3K${'a'.repeat(80)}9wQp`)
-  assert.equal(v.source, 'Data by CoinGecko API')
+  assert.equal(v.source, 'Powered by CoinGecko API')
   assert.ok(v.market)
 })
 

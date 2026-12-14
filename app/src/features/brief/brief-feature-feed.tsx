@@ -8,6 +8,7 @@ import { describeEvent, observedLabel } from '@/features/brief/data/describe-eve
 import { briefQuery } from '@/features/brief/data/profile'
 import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
 import { Body, Box, Chip, Heading, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 function openEvent(id: string) {
   router.navigate({ params: { id }, pathname: '/event/[id]' })
@@ -122,13 +123,8 @@ export function BriefFeatureFeed() {
         </Section>
       ) : null}
 
-      {b ? (
-        <Text style={{ color: c.ink3, fontSize: 13 }}>
-          {[b.sample ? 'Sample events.' : '', coingecko && !b.sample ? 'Data by CoinGecko API.' : '']
-            .filter(Boolean)
-            .join(' ')}
-        </Text>
-      ) : null}
+      {b?.sample ? <Text style={{ color: c.ink3, fontSize: 13 }}>Sample events.</Text> : null}
+      {b && !b.sample && coingecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
     </ScrollView>
   )
 }

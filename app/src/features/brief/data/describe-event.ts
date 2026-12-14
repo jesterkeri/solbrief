@@ -129,6 +129,10 @@ export function feedOnly(text: string): string {
   return out
 }
 
+// The credit CoinGecko's attribution guide lists for price and onchain data, and where it links.
+export const COINGECKO_CREDIT = 'Powered by CoinGecko API'
+export const COINGECKO_CREDIT_URL = 'https://www.coingecko.com/en/api/'
+
 export type EventView = {
   kind: string
   title: string
@@ -159,7 +163,7 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
   const observed = observedLabel(e.observedAt)
   const sourceOf = () =>
     ev.source === 'coingecko'
-      ? 'Data by CoinGecko API'
+      ? COINGECKO_CREDIT
       : ev.source === 'superteam'
         ? 'Source: Superteam Earn'
         : ev.source === 'npm'

@@ -8,6 +8,7 @@ import { describeEvent, feedOnly, observedLabel } from '@/features/brief/data/de
 import { useBriefEvent } from '@/features/brief/data/use-brief-event'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { Body, Box, Chip, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 const UNKNOWN: Record<string, string> = {
   liquidity_withdrawal: 'Who owns the wallet, or why it withdrew. Whether more withdrawals will follow.',
@@ -130,9 +131,13 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
         {v.proof ? <MainButton kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} /> : null}
         {v.link ? <MainButton label={v.link.label} onPress={() => open(v.link!.url)} /> : null}
       </View>
-      <Text style={{ color: c.ink3, fontSize: 13 }}>
-        {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
-      </Text>
+      {!brief.sample && e.evidence.source === 'coingecko' ? (
+        <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+      ) : (
+        <Text style={{ color: c.ink3, fontSize: 13 }}>
+          {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
+        </Text>
+      )}
     </>,
   )
 }
