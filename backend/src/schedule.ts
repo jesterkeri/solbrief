@@ -1,12 +1,11 @@
-// The Free plan allows 5 cron triggers per account, and the account's other Workers already use some, so
-// the four collector groups share ONE trigger ("*/5 * * * *") and this table picks the group by the clock.
+// Collector schedule. The account has no free cron trigger (Free plan: 5 per account), so the Ticker Durable
+// Object alarm (src/ticker.ts) fires every 5 minutes and this table picks the collector group by the clock.
 // Each 5-minute tick runs at most one group, so every run keeps its own subrequest budget (Free plan: 50 per
 // invocation), exactly as when each group had its own trigger. UTC minute and hour:
 //   market (prices + liquidity)  :00 :15 :30 :45       every 15 minutes, as before
 //   superteam                    :05                   hourly (was :07)
 //   npm                          :25 at 00, 06, 12, 18  every 6 hours (was :23)
 //   discovery                    :20 :40 :55           three times an hour (was every 20 minutes)
-export const CRON = "*/5 * * * *";
 export type Group = "market" | "superteam" | "npm" | "discovery";
 
 export function groupAt(scheduledTime: number): Group | null {

@@ -1,14 +1,9 @@
-import { collectDiscovery } from "./collectors/discovery";
-import { collectLiquidity } from "./collectors/liquidity";
-import { collectNpm } from "./collectors/npm";
-import { collectPrices } from "./collectors/prices";
-import { collectSuperteam } from "./collectors/superteam";
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
 import { handleProxy } from "./proxy";
-import { runCollector } from "./runner";
-import { CRON, groupAt } from "./schedule";
 import { rowToEvent } from "./store";
+import { ensureTicker } from "./ticker";
+export { Ticker } from "./ticker";
 import type { Env } from "./types";
 
 const J = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
@@ -49,13 +44,16 @@ export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: s
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     const url = new URL(req.url);
+    // Every other request also re-arms the collector ticker if its alarm chain was ever broken.
+    if (url.pathname !== "/health") ctx?.waitUntil(ensureTicker(env));
     try {
       if (url.pathname === "/health") {
         await env.DB.prepare("SELECT 1").first();
-        return J({ ok: true, time: new Date().toISOString(), coingeckoKeyConfigured: !!env.COINGECKO_API_KEY });
+        // /health also arms the collector ticker and reports when it next runs (null: not reachable).
+        return J({ ok: true, time: new Date().toISOString(), coingeckoKeyConfigured: !!env.COINGECKO_API_KEY, nextCollectorRun: await ensureTicker(env) });
       }
       if (url.pathname === "/events") {
         const p = parseEventsQuery(url.searchParams);
@@ -87,27 +85,4 @@ export default {
       return J({ error: "internal error" }, 500);
     }
   },
-
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // One trigger for all collectors (Free plan cron limit); src/schedule.ts picks the group by the clock.
-    if (controller.cron !== CRON) {
-      console.error("[scheduled] unknown cron");
-      return;
-    }
-    switch (groupAt(controller.scheduledTime)) {
-      case "market":
-        ctx.waitUntil(Promise.all([runCollector(env, "prices", () => collectPrices(env)), runCollector(env, "liquidity", () => collectLiquidity(env))]));
-        break;
-      case "superteam":
-        ctx.waitUntil(runCollector(env, "superteam", () => collectSuperteam(env)));
-        break;
-      case "npm":
-        ctx.waitUntil(runCollector(env, "npm", () => collectNpm(env)));
-        break;
-      case "discovery":
-        ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
-        break;
-    }
-  },
-
 } satisfies ExportedHandler<Env>;
