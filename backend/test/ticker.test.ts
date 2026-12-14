@@ -184,3 +184,54 @@ describe("the Worker and its config", () => {
     expect(await ensureTicker({ TICKER } as never)).toBeNull();
   });
 });
+
+// Codex ticker r2 F1: an invocation killed between arming and finishing its group must not lose that tick.
+describe("an interrupted alarm invocation", () => {
+  function killingTicker(f: ReturnType<typeof fakeState>) {
+    return new Ticker(f.state, {} as never);
+  }
+
+  it("killed before the collector starts: a fresh object reruns that tick, then the next one", async () => {
+    const f = fakeState();
+    vi.useFakeTimers({ now: T + 5 * MIN - 1_000 });
+    await killingTicker(f).fetch(new Request("https://ticker/ensure")); // arms 00:05 (superteam)
+    vi.setSystemTime(T + 5 * MIN);
+    const storage = (f.state as unknown as { storage: Record<string, unknown> }).storage;
+    const realSetAlarm = storage.setAlarm as (n: number) => Promise<void>;
+    // The kill lands right after the alarm write: the handler never reaches the collector.
+    storage.setAlarm = async (n: number) => { await realSetAlarm(n); throw new Error("killed"); };
+    await expect(killingTicker(f).alarm()).rejects.toThrow("killed");
+    expect(calls).toEqual([]);
+    storage.setAlarm = realSetAlarm;
+    vi.setSystemTime(T + 10 * MIN); // the 00:10 alarm, on a new instance over the same storage
+    const t = killingTicker(f);
+    await t.alarm();
+    expect(calls).toEqual(["superteam"]); // the lost 00:05 turn
+    expect(f.alarm()).toBe(T + 10 * MIN); // already due, so it fires at once
+    calls.length = 0;
+    await t.alarm();
+    expect(calls).toEqual([]); // 00:10 has no group
+    expect(f.alarm()).toBe(T + 15 * MIN);
+  });
+
+  it("killed during the collector: the tick runs again once (the stated cost), never skipped", async () => {
+    const f = fakeState();
+    vi.useFakeTimers({ now: T + 5 * MIN - 1_000 });
+    await killingTicker(f).fetch(new Request("https://ticker/ensure"));
+    vi.setSystemTime(T + 5 * MIN);
+    const storage = (f.state as unknown as { storage: Record<string, unknown> }).storage;
+    const realPut = storage.put as (k: string, v: unknown) => Promise<void>;
+    let puts = 0;
+    // The collector has started (it is recorded) when the kill lands, before the tick is marked done.
+    storage.put = async (k: string, v: unknown) => { if (++puts === 2) throw new Error("killed"); await realPut(k, v); };
+    await expect(killingTicker(f).alarm()).rejects.toThrow("killed");
+    expect(calls).toEqual(["superteam"]);
+    storage.put = realPut;
+    vi.setSystemTime(T + 10 * MIN);
+    const t = killingTicker(f);
+    await t.alarm();
+    await t.alarm();
+    expect(calls).toEqual(["superteam", "superteam"]);
+    expect(f.alarm()).toBe(T + 15 * MIN);
+  });
+});

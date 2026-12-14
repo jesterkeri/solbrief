@@ -10,7 +10,7 @@ import type { Env } from "./types";
 // The account's 5 Free-plan cron triggers are all used by other Workers, so the collectors are driven by
 // a Durable Object alarm instead, which uses no cron slot. One Ticker object sets an alarm for the next
 // 5-minute mark; each alarm first sets the next one (so the chain survives a failed run), then runs the
-// one collector group src/schedule.ts names for that tick. Every alarm is its own invocation. A late alarm
+// one collector group src/schedule.ts names for that tick, and only then marks the tick done. Every alarm is its own invocation. A late alarm
 // catches up on the ticks it missed (at most an hour of them), one per invocation.
 // Any request to the Worker arms the alarm if none is set, so a broken chain restarts on the next request.
 export const TICK_MS = 5 * 60_000;
@@ -75,8 +75,14 @@ export class Ticker {
     const stored = await this.state.storage.get<number>(DUE_KEY);
     // No stored tick (none was ever armed by this code): take the nearest 5-minute mark.
     const due = catchUpFrom(typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS, now);
-    await this.arm(due + TICK_MS);
+    // The next alarm is set first, so the chain survives a failed run, but "due" keeps naming this tick
+    // until its group has finished (Codex ticker r2 F1). If the invocation is killed before then, the next
+    // alarm finds this tick still stored and runs it again, then the tick after it straight away. The cost
+    // of a kill mid-group is that the group runs twice; collectors write events with INSERT OR IGNORE on a
+    // deterministic id, so a repeat adds no duplicate event, only repeated outside requests.
+    await Promise.all([this.state.storage.put(DUE_KEY, due), this.state.storage.setAlarm(due + TICK_MS)]);
     await runGroup(this.env, groupAt(due)); // runCollector never throws
+    await this.state.storage.put(DUE_KEY, due + TICK_MS);
   }
 
   // Both writes are issued with no await between them, so the Durable Object commits them together.
