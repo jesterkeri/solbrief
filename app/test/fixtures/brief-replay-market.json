@@ -1,0 +1,41 @@
+{
+  "now": "2026-12-11T14:05:00.000Z",
+  "sample": true,
+  "push": "sample_jup_withdrawal",
+  "runnerUp": "BONK's 18% rise is something you only hold and do not follow, so it was not sent as an alert and stayed in your feed.",
+  "items": [
+    {
+      "event": {
+        "id": "sample_jup_withdrawal",
+        "type": "liquidity_withdrawal",
+        "observedAt": "2026-12-11T14:02:00.000Z",
+        "subject": {
+          "token": "JUP",
+          "pool": "BEsACCmWexHxALNXE66XWWm2U1BmK41p541uAPz8dKcA"
+        },
+        "evidence": {
+          "source": "coingecko",
+          "amountUsd": 1200000
+        }
+      },
+      "reasons": ["You follow JUP.", "$1,200,000 was withdrawn from the SHACK / JUP pool in one transaction."],
+      "push": true
+    },
+    {
+      "event": {
+        "id": "sample_bonk_up",
+        "type": "price_move",
+        "observedAt": "2026-12-11T11:40:00.000Z",
+        "subject": {
+          "token": "BONK"
+        },
+        "evidence": {
+          "source": "coingecko",
+          "pctMove": 18
+        }
+      },
+      "reasons": ["BONK rose 18% in 24 hours.", "You hold BONK, which counts a little but never wins on its own."],
+      "push": false
+    }
+  ]
+}

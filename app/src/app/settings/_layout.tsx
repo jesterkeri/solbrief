@@ -41,6 +41,8 @@ export default function SettingsLayout() {
           title: 'Cluster',
         }}
       />
+      <Stack.Screen name="push-test" options={{ title: 'Notification test' }} />
+      <Stack.Screen name="replay" options={{ title: 'Demo replay' }} />
     </Stack>
   )
 }
