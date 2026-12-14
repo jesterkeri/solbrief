@@ -44,8 +44,14 @@ describe("adversary r8: discovery", () => {
 
   it("pageText of a hostile 1 MB page stays near the 10 ms CPU budget", () => {
     const html = "<b>a</b>".repeat(131072);
-    const t0 = performance.now();
-    pageText(html);
-    expect(performance.now() - t0).toBeLessThan(10);
+    // Best of five: a single cold call also times interpreter and JIT warm-up, which made this
+    // flaky at every commit (CI, 2026-12-14). A quadratic scan still fails, since every call is slow.
+    let best = Infinity;
+    for (let n = 0; n < 5; n++) {
+      const t0 = performance.now();
+      pageText(html);
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(best).toBeLessThan(10);
   });
 });
