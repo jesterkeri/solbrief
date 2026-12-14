@@ -115,3 +115,11 @@ test('a signed note is shown as your own demo note, never as the team saying it'
   expect(all).toMatch(/You signed: Investigating/)
   expect(all).not.toMatch(/team says/i)
 })
+
+// Codex screens r3 F1: the connected wallet is the fee payer, so the card never says nothing is spent.
+test('the signing card says the wallet pays the devnet fee, never that no funds move', async () => {
+  await render(<BriefTeamResponse eventId="sample_jup_withdrawal" team="JUP" />)
+  const all = texts(screen.toJSON()).join(' | ')
+  expect(all).toMatch(/your wallet pays the devnet network fee/)
+  expect(all).not.toMatch(/no funds|free|costs nothing/i)
+})
