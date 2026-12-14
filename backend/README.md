@@ -1,0 +1,63 @@
+# Sol Brief backend (data pass)
+
+Cloudflare Worker + D1 + Cron Triggers. Collects CoinGecko, Superteam Earn and npm data into one `events` table and serves it. No keys in code: the CoinGecko Analyst key is the Worker secret `COINGECKO_API_KEY`.
+
+## Local
+
+    cd backend && npm install
+    npx wrangler d1 migrations apply solbrief --local
+    cp .dev.vars.example .dev.vars        # then put the key in .dev.vars (gitignored); optional locally
+    npm run dev                            # wrangler dev --local --test-scheduled
+    curl localhost:8787/health
+    curl "localhost:8787/events?type=bounty&limit=5"
+    # trigger a collector by its cron string:
+    curl "localhost:8787/cdn-cgi/handler/scheduled?cron=7+*+*+*+*"     # superteam
+    curl "localhost:8787/cdn-cgi/handler/scheduled?cron=23+*/6+*+*+*"  # npm
+    curl "localhost:8787/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"  # coingecko prices + liquidity (needs key)
+
+`npm test` and `npm run typecheck` need no network.
+
+## Provisioning (Joshua runs these; nothing here was run)
+
+    cd backend
+    npx wrangler login
+    npx wrangler d1 create solbrief                 # copy database_id into wrangler.toml
+    npx wrangler d1 migrations apply solbrief --remote
+    npx wrangler secret put COINGECKO_API_KEY       # paste the key at the prompt
+npx wrangler secret put OPENROUTER_API_KEY   # optional: the daily discovery agent; make a NEW OpenRouter key "solbrief" with a $2/month limit
+    npx wrangler deploy
+
+Free plan: CPU is 10 ms per invocation. Parsing is small, but if a collector ever hits "exceeded CPU", Workers Paid ($5/mo, 30 s CPU) fixes it.
+
+## Endpoints
+
+- `GET /health`
+- `GET /events?after=<seq>&since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|opportunity|sdk_major>&limit=<1..100, default 50>`. Every row carries `seq` and `storedAt`. To poll, pass the largest `seq` you have as `after`: rows come oldest first and none is ever skipped or repeated (seq is assigned in commit order). Without `after`: newest observed first.
+- Known limit: the Superteam collector reads at most 3 pages of 50 open listings per run (7 were open on 2026-12-10).
+- `GET /coingecko/price?ids=bonk,jupiter-exchange-solana`, `/coingecko/ohlcv?pool=<tracked>&timeframe=hour&aggregate=1` (100 candles), `/coingecko/pool?pool=<tracked>`. Allowlist only, tracked pools/ids only, cached in D1 (60 s / 300 s / 60 s); a failed upstream call is cached for 30 s.
+
+Event ids: `<pm|lw|bt|jb|sdk>_<32 hex>`, SHA-256 of the natural key (price move: coingecko id + 6 h UTC window; withdrawal: pool + tx signature; bounty: slug; sdk: package + major).
+
+## Starter tokens
+
+`src/config.ts` is the only place. SOL is PROVISIONAL. The liquidity-events endpoint only supports PumpSwap and Meteora DAMM v2 pools, so the tracked JUP and BONK pools are small long-tail pools; re-pick with the CoinGecko key if a better supported pool exists.
+
+## Not built
+
+- Solana jobs (jobs.solana.com): Getro's Terms of Use (https://www.getro.com/terms, v3.1 June 2025) forbid "crawls, scrapes or spiders" and the site answers 403 to plain requests. Getro offers a paid API (api@getro.com). Fallback: Superteam "project" listings.
+
+## Discovery agent (runs every 20 minutes, one OpenRouter call a day)
+
+Each run does one small job, so CPU stays inside the Free plan's 10 ms: verify the oldest queued
+candidate (one robots.txt, the first 128 KB of one page), or, when the queue is empty and 23 hours have
+passed, make the day's single OpenRouter call and queue what it proposes. One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search, about $0.05 a run) proposes open Solana
+hackathons and bounties from anywhere on the web. Nothing it says is trusted. An item is stored only if the Worker
+itself fetches the page (robots.txt permitting; superteam.fun, devpost.com, x.com, twitter.com and jobs.solana.com
+are never fetched), finds "Solana" on it, finds the quoted deadline sentence on it, and the quote names the claimed
+date (and its year, if the quote states one); robots.txt `*` and `$` rules are honoured; hosts with a trailing
+dot or an internal-only name are refused; the title shown is the page's own `<title>`. Stored as `type: opportunity`, `evidence.source: "web"`, `evidence.foundBy` = the model. The label (hackathon or
+bounty) must be the page's own word, and `evidence.prizeText` is kept only if the page states it verbatim. Without `OPENROUTER_API_KEY` the run is recorded as failed ("missing
+OPENROUTER_API_KEY") and nothing is fetched.
+
+Superteam opportunities carry `evidence.sponsor`, `evidence.sponsorVerified`, and `evidence.superteamChapter: true`
+when a verified Superteam chapter posted the listing itself (Superteam's own `sponsor.chapter` link, not a name match).

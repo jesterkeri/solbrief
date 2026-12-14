@@ -1,0 +1,2 @@
+URL: https://registry.npmjs.org/-/v1/search?text=%40solana%2Fkit&size=5
+Fetched: 2026-12-10 (real response, unmodified)

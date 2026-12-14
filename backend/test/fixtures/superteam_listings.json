@@ -1,0 +1,238 @@
+[
+ {
+  "id": "b9bb7618-20a9-4df8-ac79-4f26be59709e",
+  "rewardAmount": 13000,
+  "deadline": "2026-12-13T22:59:59.000Z",
+  "type": "bounty",
+  "title": "The Raenest Global Bounty - Writing, Video & Animation Bounty",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "the-raenest-global-bounty-writing-video-and-animation",
+  "isWinnersAnnounced": false,
+  "isFeatured": true,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 114,
+   "Submission": 605
+  },
+  "sponsor": {
+   "name": "Raenest",
+   "slug": "raenestapp",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1772183458/earn-sponsor/kppeyghrmc6hmayhbwei.png",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "6506004c-0442-4233-8af1-cf5e26919d71",
+  "rewardAmount": 5000,
+  "deadline": "2027-01-11T21:59:59.000Z",
+  "type": "bounty",
+  "title": "MultiHopper Build & Route Challenge | Up to $50,000 + Revenue Share",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1",
+  "isWinnersAnnounced": false,
+  "isFeatured": true,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 39,
+   "Submission": 100
+  },
+  "sponsor": {
+   "name": "MultiHopper",
+   "slug": "multihopper",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1781121398/earn-sponsor/mghfqjxbpjq1brxpenaj.webp",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "4a19829a-05ba-43ba-a55e-8f77ec989d6e",
+  "rewardAmount": 350,
+  "deadline": "2026-12-14T22:59:59.000Z",
+  "type": "bounty",
+  "title": "Write the Best X Thread or Article About Corium",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "write-the-best-x-thread-or-article-about-corium",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 20,
+   "Submission": 200
+  },
+  "sponsor": {
+   "name": "Corium",
+   "slug": "corium",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1796289189/earn-sponsor/odvtt3nbcqzwuxcwslie.webp",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "b8818072-79a0-4dbf-9091-72d902907757",
+  "rewardAmount": 250,
+  "deadline": "2026-12-14T22:59:59.999Z",
+  "type": "bounty",
+  "title": "Create an Engaging X Thread Introducing Anna AI Messenger",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "create-an-engaging-x-thread-introducing-anna-ai-messenger-1",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 91,
+   "Submission": 1133
+  },
+  "sponsor": {
+   "name": "Anna",
+   "slug": "anna",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1793106624/earn-sponsor/x1tqh270ozfwxfn3vfdo.webp",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "591423c3-bb3e-4f91-8ff0-69f163038ede",
+  "rewardAmount": 500,
+  "deadline": "2026-12-24T22:59:59.000Z",
+  "type": "bounty",
+  "title": "Build an Autonomous Capital Agent on Solana & Compete for $500 in Rewards",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "build-an-autonomous-capital-agent-on-solana-and-compete-for-dollar500-in-rewards",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 5,
+   "Submission": 40
+  },
+  "sponsor": {
+   "name": "OOBE Protocol",
+   "slug": "oobeprotocol",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1776277295/earn-sponsor/aczki54lj2tmq80ratw5.webp",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "2a2bcef7-ba20-4799-ae5a-6fb09d89cf5a",
+  "rewardAmount": 1000,
+  "deadline": "2026-12-28T15:59:59.000Z",
+  "type": "bounty",
+  "title": "Create & Earn with Transit: Share Your Trading Experience",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "create-and-earn-with-transit-share-your-trading-experience",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 0,
+   "Submission": 5
+  },
+  "sponsor": {
+   "name": "Transit Finance",
+   "slug": "transitfinance",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1796268831/earn-sponsor/dbqd9t0pos4oq85fcj5r.webp",
+   "isVerified": false,
+   "chapter": null
+  }
+ },
+ {
+  "id": "5457fede-a7b9-4a35-9f46-f46b7f870fce",
+  "rewardAmount": 1000,
+  "deadline": "2027-01-19T16:59:59.000Z",
+  "type": "bounty",
+  "title": "Build Station: Winter Challenge | Race Updates",
+  "token": "USDC",
+  "winnersAnnouncedAt": null,
+  "slug": "build-station-winter-challenge-race-updates",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 3,
+   "Submission": 29
+  },
+  "sponsor": {
+   "name": "Superteam Vietnam",
+   "slug": "superteamvn",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/v1784021655/earn-sponsor/p08gehc85azncmgt6ugs.webp",
+   "isVerified": true,
+   "chapter": {
+    "id": "6907b427-0c14-441b-b035-c8764b442e98"
+   }
+  }
+ },
+ {
+  "id": "33b93316-956c-436d-ad73-856aa8986a32",
+  "rewardAmount": 1000,
+  "deadline": "2027-02-13T23:59:59.000Z",
+  "type": "bounty",
+  "title": "Superteam UK Internships with Startups",
+  "token": "USDG",
+  "winnersAnnouncedAt": null,
+  "slug": "superteam-uk-internships-with-startups",
+  "isWinnersAnnounced": false,
+  "isFeatured": false,
+  "compensationType": "fixed",
+  "minRewardAsk": null,
+  "maxRewardAsk": null,
+  "agentAccess": "HUMAN_ONLY",
+  "status": "OPEN",
+  "isPro": false,
+  "_count": {
+   "Comments": 0,
+   "Submission": 0
+  },
+  "sponsor": {
+   "name": "Superteam UK",
+   "slug": "superteamuk",
+   "logo": "https://res.cloudinary.com/dgvnuwspr/image/upload/earn-sponsors/qzcoaetdwmkal4jliqdt.jpg",
+   "isVerified": true,
+   "chapter": {
+    "id": "d9ca8c9c-a54c-463e-b11b-4a63c42124cb"
+   }
+  }
+ }
+]

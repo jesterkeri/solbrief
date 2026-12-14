@@ -1,0 +1,2 @@
+URL: https://earn.superteam.fun/api/listings/details/the-raenest-global-bounty-writing-video-and-animation
+Fetched: 2026-12-10 (real response; description, poc, pocSocials, sponsor, sponsorId, Hackathon removed to trim size/personal data)

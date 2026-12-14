@@ -1,0 +1,28 @@
+name = "solbrief-backend"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# No cron triggers: the account's 5 Free-plan slots are used by other Workers. The Ticker Durable Object
+# (src/ticker.ts) sets an alarm every 5 minutes instead, and src/schedule.ts picks one collector group per
+# tick: CoinGecko prices + pool liquidity every 15 min, Superteam Earn hourly, npm every 6 h, discovery 3
+# times an hour. Each alarm is its own invocation. GET /health arms it and reports nextCollectorRun.
+[triggers]
+crons = []
+
+[[durable_objects.bindings]]
+name = "TICKER"
+class_name = "Ticker"
+
+# The Free plan supports only SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ticker"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "solbrief"
+# Created with `wrangler d1 create solbrief` on 2026-12-14 (region WEUR). Not a secret.
+database_id = "77a0a430-127a-4700-9ce5-8706d6381f11"
+migrations_dir = "migrations"
+
+# Secrets (never in this file): COINGECKO_API_KEY, OPENROUTER_API_KEY, set with `wrangler secret put`.

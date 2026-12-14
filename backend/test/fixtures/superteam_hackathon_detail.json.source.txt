@@ -1,0 +1,2 @@
+URL: https://superteam.fun/api/listings/details/sonic-mobius-hackthon-grand-prize
+Fetched: 2026-12-10 (real response, unmodified; a completed hackathon track, used for its shape)
