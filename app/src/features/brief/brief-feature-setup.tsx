@@ -119,6 +119,7 @@ export function BriefFeatureSetup() {
       title: 'One at a time. When it matters.',
     },
     repo: {
+      can: Object.keys(p.packages).length > 0,
       content: (
         <View style={{ gap: 10 }}>
           {SDK_CHIPS.map((s) => {

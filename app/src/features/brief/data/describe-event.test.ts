@@ -100,3 +100,39 @@ test('missing fields never print undefined or NaN', () => {
     assert.ok(!/undefined|NaN/.test(text), text)
   }
 })
+
+test('sc1 fixes: amounts keep fractions, bands round up, tiny prices are written out', async () => {
+  const { amount } = await import('./describe-event.ts')
+  assert.equal(amount(0.5), '0.5')
+  assert.equal(amount(2500.25), '2,500.25')
+  assert.equal(usd(999_960), '$1M')
+  assert.equal(price(2.1e-7), '$0.00000021')
+  assert.equal(price(0), '$0')
+})
+
+test('sc1 fixes: a hostile body is cleaned field by field, never crashing a card', async () => {
+  const { parseBrief } = await import('./brief-types.ts')
+  const b = parseBrief({
+    items: [
+      {
+        event: {
+          evidence: { rewardAmount: 'x', source: 'evil', title: 5, url: 'javascript:alert(1)' },
+          id: 'o',
+          observedAt: '2026-12-11T14:02:00.000Z',
+          requirements: { region: 'Nigeria', skills: 'Video' },
+          subject: { token: 7 },
+          type: 'opportunity',
+        },
+        push: true,
+        reasons: ['r', 3],
+      },
+    ],
+    now: '2026-12-11T14:05:00.000Z',
+    push: 'o',
+  })
+  const v = describeEvent(b.items[0]!.event, now)
+  assert.equal(v.title, 'Untitled listing')
+  assert.equal(v.link, undefined)
+  assert.deepEqual(b.items[0]!.reasons, ['r'])
+  assert.ok(!/undefined|NaN/.test(JSON.stringify(v)))
+})

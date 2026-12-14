@@ -16,7 +16,10 @@ function openEvent(id: string) {
 function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?: boolean }) {
   const c = usePalette()
   const v = describeEvent(item.event, new Date(brief.now))
-  const time = observedLabel(item.event.observedAt).split(' UTC')[0]
+  // Today's events show the time; older ones keep their date too.
+  const label = observedLabel(item.event.observedAt)
+  const today = observedLabel(brief.now).split(', ')[1]
+  const time = label.endsWith(`, ${today}`) ? label.split(', ')[0] : label
   return (
     <Pressable
       accessibilityHint="Opens the evidence for this event."
@@ -27,7 +30,7 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
       <Box tone={lead ? 'lead' : 'surf'}>
         <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' }}>
           <Chip label={lead ? "Today's one" : v.kind} tone={lead ? 'lead' : 'plain'} />
-          <Text style={{ color: c.ink3, fontSize: 13 }}>{`${time} UTC`}</Text>
+          <Text style={{ color: c.ink3, fontSize: 13 }}>{time}</Text>
         </View>
         <Text style={{ color: c.ink, fontSize: lead ? 24 : 19, fontWeight: '900', lineHeight: lead ? 29 : 24 }}>
           {v.title}
@@ -85,7 +88,7 @@ export function BriefFeatureFeed() {
       ) : null}
 
       <Heading
-        sub={brief.isPending ? undefined : lead ? 'One thing today.' : 'Quiet today.'}
+        sub={!b ? undefined : lead ? 'One thing today.' : 'Quiet today.'}
         title={!replay && profile.name ? `Your brief, ${profile.name}` : 'Your brief'}
       />
 

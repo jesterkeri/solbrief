@@ -19,12 +19,20 @@ function groups(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
-// $1.2M, $15K, $940. One decimal, trailing .0 dropped.
+// An amount as it was given, fractions kept (0.5 SOL is not 1 SOL), at most 4 decimals: 1,500 or 0.25.
+export function amount(n: number): string {
+  const [i, f] = Math.abs(n).toFixed(4).split('.')
+  const frac = (f ?? '').replace(/0+$/, '')
+  return `${n < 0 ? '\u2212' : ''}${groups(Number(i))}${frac ? `.${frac}` : ''}`
+}
+
+// $1.2M, $15K, $940. One decimal, trailing .0 dropped. A band starts where rounding would reach it,
+// so 999,960 is $1M, not $1000K.
 export function usd(n: number): string {
   const a = Math.abs(n)
   const one = (x: number) => (Math.round(x * 10) / 10).toString()
-  if (a >= 1e9) return `$${one(a / 1e9)}B`
-  if (a >= 1e6) return `$${one(a / 1e6)}M`
+  if (a >= 999_950_000) return `$${one(a / 1e9)}B`
+  if (a >= 999_950) return `$${one(a / 1e6)}M`
   if (a >= 1e4) return `$${one(a / 1e3)}K`
   if (a >= 1) return `$${groups(a)}`
   return `$${a.toPrecision(2)}`
@@ -34,7 +42,10 @@ export function usd(n: number): string {
 export function price(n: number): string {
   if (n >= 1000) return `$${groups(n)}`
   if (n >= 1) return `$${n.toFixed(2)}`
-  return `$${Number(n.toPrecision(2))}`
+  if (!(n > 0)) return '$0'
+  // Two significant digits, written out (never 2.1e-7).
+  const digits = Math.min(20, 1 - Math.floor(Math.log10(n)))
+  return `$${n.toFixed(digits).replace(/0+$/, '')}`
 }
 
 // +18%, −9.4% (a real minus sign)
@@ -160,7 +171,7 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
   // opportunity
   const reward =
     num(ev.rewardAmount) && ev.rewardAmount > 0
-      ? `${groups(ev.rewardAmount)}${ev.rewardToken ? ` ${ev.rewardToken}` : ''}`
+      ? `${amount(ev.rewardAmount)}${ev.rewardToken ? ` ${ev.rewardToken}` : ''}`
       : undefined
   if (reward) chips.push(reward)
   const left = e.deadline ? timeLeft(e.deadline, now) : undefined
