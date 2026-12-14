@@ -1,0 +1,67 @@
+{
+ "id": "b9bb7618-20a9-4df8-ac79-4f26be59709e",
+ "title": "The Raenest Global Bounty - Writing, Video & Animation Bounty",
+ "slug": "the-raenest-global-bounty-writing-video-and-animation",
+ "deadline": "2026-12-13T22:59:59.000Z",
+ "commitmentDate": "2026-12-21T10:59:59.000Z",
+ "eligibility": [
+  {
+   "type": "text",
+   "order": 1,
+   "optional": false,
+   "question": "Add your Raenest Tag (@)"
+  }
+ ],
+ "status": "OPEN",
+ "token": "USDC",
+ "rewardAmount": 13000,
+ "rewards": {
+  "1": 1500,
+  "2": 1400,
+  "3": 1300,
+  "4": 1200,
+  "5": 1000,
+  "99": 330
+ },
+ "maxBonusSpots": 20,
+ "isPublished": true,
+ "skills": [
+  {
+   "skills": "Content",
+   "subskills": [
+    "Video Editing",
+    "Writing",
+    "Social Media",
+    "Video",
+    "Research"
+   ]
+  },
+  {
+   "skills": "Growth",
+   "subskills": [
+    "Digital Marketing",
+    "Marketing"
+   ]
+  },
+  {
+   "skills": "Community",
+   "subskills": [
+    "Community Manager"
+   ]
+  }
+ ],
+ "type": "bounty",
+ "requirements": null,
+ "isWinnersAnnounced": false,
+ "region": "Global",
+ "publishedAt": "2026-11-12T16:09:19.139Z",
+ "isPrivate": false,
+ "agentAccess": "HUMAN_ONLY",
+ "hackathonId": null,
+ "compensationType": "fixed",
+ "maxRewardAsk": null,
+ "minRewardAsk": null,
+ "isFndnPaying": false,
+ "winnersAnnouncedAt": null,
+ "isPro": false
+}

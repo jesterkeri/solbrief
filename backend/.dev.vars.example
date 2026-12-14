@@ -1,0 +1,2 @@
+# Names only. Copy to .dev.vars (gitignored) and fill in locally.
+COINGECKO_API_KEY=
