@@ -21,37 +21,40 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
   const label = observedLabel(item.event.observedAt)
   const today = observedLabel(brief.now).split(', ')[1]
   const time = label.endsWith(`, ${today}`) ? label.split(', ')[0] : label
+  // The credit sits under the card, outside its button: inside it, TalkBack merges the link into the card
+  // and a double tap opens the event instead (adversary cgattr r3).
+  const credit = !brief.sample && item.event.evidence.source === 'coingecko'
   return (
-    <Pressable
-      accessibilityHint="Opens the evidence for this event."
-      accessibilityRole="button"
-      onPress={() => openEvent(item.event.id)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}
-    >
-      <Box tone={lead ? 'lead' : 'surf'}>
-        <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' }}>
-          <Chip label={lead ? "Today's one" : v.kind} tone={lead ? 'lead' : 'plain'} />
-          <Text style={{ color: c.ink3, fontSize: 13 }}>{time}</Text>
-        </View>
-        <Text style={{ color: c.ink, fontSize: lead ? 24 : 19, fontWeight: '900', lineHeight: lead ? 29 : 24 }}>
-          {v.title}
-        </Text>
-        {v.chips.length ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {v.chips.map((x) => (
-              <Chip key={x} label={x} />
-            ))}
+    <View style={{ gap: 6 }}>
+      <Pressable
+        accessibilityHint="Opens the evidence for this event."
+        accessibilityRole="button"
+        onPress={() => openEvent(item.event.id)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}
+      >
+        <Box tone={lead ? 'lead' : 'surf'}>
+          <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' }}>
+            <Chip label={lead ? "Today's one" : v.kind} tone={lead ? 'lead' : 'plain'} />
+            <Text style={{ color: c.ink3, fontSize: 13 }}>{time}</Text>
           </View>
-        ) : null}
-        <Body>{item.reasons.join(' ')}</Body>
-        {!brief.sample && item.event.evidence.source === 'coingecko' ? (
-          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-        ) : null}
-        <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>
-          {lead ? 'See the evidence  →' : 'Details  →'}
-        </Text>
-      </Box>
-    </Pressable>
+          <Text style={{ color: c.ink, fontSize: lead ? 24 : 19, fontWeight: '900', lineHeight: lead ? 29 : 24 }}>
+            {v.title}
+          </Text>
+          {v.chips.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {v.chips.map((x) => (
+                <Chip key={x} label={x} />
+              ))}
+            </View>
+          ) : null}
+          <Body>{item.reasons.join(' ')}</Body>
+          <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>
+            {lead ? 'See the evidence  →' : 'Details  →'}
+          </Text>
+        </Box>
+      </Pressable>
+      {credit ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13, paddingHorizontal: 4 }} /> : null}
+    </View>
   )
 }
 
