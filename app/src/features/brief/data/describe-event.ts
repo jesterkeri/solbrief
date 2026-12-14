@@ -1,0 +1,191 @@
+import type { BriefEvent } from './brief-types.ts'
+
+// Turns a ranked event into what a card and the event page print. Pure, so it is tested on node.
+// No Intl: number and date formatting are done by hand so the result is the same on Hermes and node.
+
+export const PACKAGE_NAMES: Record<string, string> = {
+  '@coral-xyz/anchor': 'Anchor',
+  '@solana-mobile/mobile-wallet-adapter-protocol': 'Mobile Wallet Adapter',
+  '@solana/kit': 'Solana Kit',
+  '@solana/spl-token': 'SPL Token',
+  '@solana/web3.js': 'web3.js',
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const pad = (n: number) => String(n).padStart(2, '0')
+
+function groups(n: number): string {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+// $1.2M, $15K, $940. One decimal, trailing .0 dropped.
+export function usd(n: number): string {
+  const a = Math.abs(n)
+  const one = (x: number) => (Math.round(x * 10) / 10).toString()
+  if (a >= 1e9) return `$${one(a / 1e9)}B`
+  if (a >= 1e6) return `$${one(a / 1e6)}M`
+  if (a >= 1e4) return `$${one(a / 1e3)}K`
+  if (a >= 1) return `$${groups(a)}`
+  return `$${a.toPrecision(2)}`
+}
+
+// A price: $0.92, $142.50, $0.000021
+export function price(n: number): string {
+  if (n >= 1000) return `$${groups(n)}`
+  if (n >= 1) return `$${n.toFixed(2)}`
+  return `$${Number(n.toPrecision(2))}`
+}
+
+// +18%, −9.4% (a real minus sign)
+export function pct(n: number): string {
+  const r = Math.round(Math.abs(n) * 10) / 10
+  return `${n < 0 ? '−' : '+'}${r}%`
+}
+
+export function observedLabel(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
+}
+
+export function timeLeft(deadline: string, now: Date): string | undefined {
+  const ms = new Date(deadline).getTime() - now.getTime()
+  if (Number.isNaN(ms)) return undefined
+  if (ms <= 0) return 'Closed'
+  const h = Math.floor(ms / 3_600_000)
+  if (h < 1) return 'Under an hour left'
+  if (h < 48) return `${h} ${h === 1 ? 'hour' : 'hours'} left`
+  return `${Math.floor(h / 24)} days left`
+}
+
+export type EventView = {
+  kind: string
+  title: string
+  chips: string[]
+  source: string
+  details: { label: string; value: string }[]
+  link?: { label: string; url: string }
+  proof?: { label: string; url: string }
+  market: boolean
+}
+
+function listingKind(e: BriefEvent): string {
+  const t = e.evidence.listingType
+  if (e.evidence.source === 'web') return t === 'hackathon' ? 'Hackathon, found on the web' : 'Found on the web'
+  return t === 'hackathon' ? 'Hackathon' : t === 'project' ? 'Project' : t === 'bounty' ? 'Bounty' : 'Opportunity'
+}
+
+function host(url: string | undefined): string | undefined {
+  const m = url ? /^https?:\/\/([^/?#]+)/i.exec(url) : null
+  return m?.[1]
+}
+
+export function describeEvent(e: BriefEvent, now: Date): EventView {
+  const ev = e.evidence
+  const token = e.subject.token ?? 'A token'
+  const details: { label: string; value: string }[] = []
+  const chips: string[] = []
+  const observed = observedLabel(e.observedAt)
+  const sourceOf = () =>
+    ev.source === 'coingecko'
+      ? 'Data by CoinGecko API'
+      : ev.source === 'superteam'
+        ? 'Source: Superteam Earn'
+        : ev.source === 'npm'
+          ? 'Source: npm'
+          : `Found on the web${host(ev.url) ? `: ${host(ev.url)}` : ''}`
+
+  if (e.type === 'price_move') {
+    const up = num(ev.pctMove) && ev.pctMove >= 0
+    const title = num(ev.pctMove) ? `${token} is ${up ? 'up' : 'down'} ${pct(ev.pctMove).slice(1)}` : `${token} moved`
+    if (num(ev.pctMove)) chips.push(pct(ev.pctMove))
+    if (num(ev.priceUsd)) {
+      chips.push(price(ev.priceUsd))
+      details.push({ label: `${token} price`, value: price(ev.priceUsd) })
+    }
+    if (num(ev.pctMove)) details.push({ label: 'Move', value: pct(ev.pctMove) })
+    details.push({ label: 'Observed', value: observed })
+    return {
+      chips,
+      details,
+      kind: 'Price move',
+      market: true,
+      source: sourceOf(),
+      title,
+      ...(ev.url ? { link: { label: `Open ${token} on CoinGecko`, url: ev.url } } : {}),
+    }
+  }
+
+  if (e.type === 'liquidity_withdrawal') {
+    const amount = num(ev.amountUsd) ? usd(ev.amountUsd) : undefined
+    if (amount) chips.push(`${amount} in one withdrawal`)
+    if (amount) details.push({ label: 'Withdrawn', value: `${amount}, one transaction` })
+    if (e.subject.pool) details.push({ label: 'Pool', value: short(e.subject.pool) })
+    if (ev.txSignature) details.push({ label: 'Transaction', value: short(ev.txSignature) })
+    details.push({ label: 'Observed', value: observed })
+    const proof = ev.txSignature
+      ? { label: 'View the withdrawal on Solscan', url: `https://solscan.io/tx/${ev.txSignature}` }
+      : undefined
+    return {
+      chips,
+      details,
+      kind: 'Liquidity',
+      market: true,
+      source: sourceOf(),
+      title: amount ? `${amount} pulled from a ${token} pool` : `Liquidity pulled from a ${token} pool`,
+      ...(proof ? { proof } : {}),
+    }
+  }
+
+  if (e.type === 'sdk_major') {
+    const pkg = e.subject.pkg ?? 'A package'
+    const name = PACKAGE_NAMES[pkg] ?? pkg
+    const version = ev.version ?? (num(ev.major) ? `${ev.major}.0.0` : undefined)
+    if (version) chips.push(`${version} on npm`)
+    details.push({ label: 'Package', value: pkg })
+    if (version) details.push({ label: 'New version', value: version })
+    details.push({ label: 'Released', value: observed })
+    return {
+      chips,
+      details,
+      kind: 'SDK release',
+      market: false,
+      source: sourceOf(),
+      title: num(ev.major) ? `${name} ${ev.major}.0 is out` : `New ${name} release`,
+      ...(ev.url ? { link: { label: 'Read the release notes', url: ev.url } } : {}),
+    }
+  }
+
+  // opportunity
+  const reward =
+    num(ev.rewardAmount) && ev.rewardAmount > 0
+      ? `${groups(ev.rewardAmount)}${ev.rewardToken ? ` ${ev.rewardToken}` : ''}`
+      : undefined
+  if (reward) chips.push(reward)
+  const left = e.deadline ? timeLeft(e.deadline, now) : undefined
+  if (left) chips.push(left)
+  const regions = e.requirements?.region ?? []
+  if (regions.length === 1) chips.push(regions[0] === 'Global' ? 'Open to all' : `Open to ${regions[0]}`)
+  if (reward) details.push({ label: 'Reward', value: reward })
+  if (e.deadline) details.push({ label: 'Deadline', value: observedLabel(e.deadline) })
+  if (ev.deadlineQuote) details.push({ label: 'The listing says', value: `"${ev.deadlineQuote}"` })
+  if (regions.length) details.push({ label: 'Open to', value: regions.join(', ') })
+  if (e.requirements?.skills?.length) details.push({ label: 'Skills', value: e.requirements.skills.join(', ') })
+  if (ev.sponsor) details.push({ label: 'Posted by', value: ev.sponsor })
+  if (e.requirements?.eligibility) details.push({ label: 'Who can apply', value: e.requirements.eligibility })
+  const where = ev.source === 'superteam' ? 'Superteam Earn' : host(ev.url)
+  return {
+    chips,
+    details,
+    kind: listingKind(e),
+    market: false,
+    source: sourceOf(),
+    title: ev.title?.trim() || 'Untitled listing',
+    ...(ev.url && where ? { link: { label: `Open on ${where}`, url: ev.url } } : {}),
+  }
+}
+
+function short(s: string): string {
+  return s.length > 12 ? `${s.slice(0, 4)}...${s.slice(-4)}` : s
+}

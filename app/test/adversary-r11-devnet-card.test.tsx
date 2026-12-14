@@ -47,7 +47,7 @@ jest.mock('heroui-native/button', () => {
   }
 })
 
-import { BriefFeatureEvent } from '@/features/brief/brief-feature-event'
+import { BriefTeamResponse as BriefFeatureEvent } from '@/features/brief/brief-team-response'
 import { DEVNET_GENESIS_HASH } from '@/features/brief/devnet'
 
 beforeEach(() => {

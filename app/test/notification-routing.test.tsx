@@ -51,7 +51,8 @@ const deliver = (response: unknown) =>
 const make = () =>
   renderRouter(
     {
-      '(wallet)/index': Home,
+      index: Home,
+      wallet: Home,
       _layout: jest.requireActual('../src/app/_layout').default,
       'event/[id]': jest.requireActual('../src/app/event/[id]').default,
       settings: Settings,
@@ -89,8 +90,9 @@ test('the launch tap delivered again by the listener does not act twice', async 
   expect(s.getPathname()).toBe('/')
 })
 
-test('the tab bar shows Wallet and Settings only, and still works after the card', async () => {
+test('the tab bar shows Brief, Wallet and Settings only, and still works after the card', async () => {
   const s = await make()
+  expect(s.getByText('Brief')).toBeTruthy()
   expect(s.getByText('Wallet')).toBeTruthy()
   expect(s.getByText('Settings')).toBeTruthy()
   expect(s.queryByText('Event')).toBeNull()

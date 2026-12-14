@@ -6,7 +6,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 const mockClusterId = { current: 'solana:devnet' }
 const mockParams = { id: 'first' }
+// Settings and the event page read the on-phone profile (MMKV, a native module jest cannot load).
+jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams }))
+// The event page now loads the event from the brief; here it is not found, so the page shows the notice
+// and the Team response card, which is what these tests exercise.
+jest.mock('@/features/brief/data/use-brief-event', () => ({ useBriefEvent: () => ({ loading: false }) }))
+jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
+jest.mock('@expo/vector-icons/Ionicons', () => () => null)
 const mockGenesis = jest.fn()
 const mockSign = jest.fn()
 jest.mock('@wallet-ui/react-native-kit', () => ({

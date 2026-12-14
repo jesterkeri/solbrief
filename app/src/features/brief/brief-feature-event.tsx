@@ -1,140 +1,139 @@
-import { getExplorerUrl, useMobileWallet } from '@wallet-ui/react-native-kit'
+import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
-import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
-import { useState } from 'react'
-import { Alert, Pressable, Text, View } from 'react-native'
+import { router } from 'expo-router'
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native'
 
-import { assertDevnetGenesis } from '@/features/brief/devnet'
-import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
-import {
-  buildMaintainerMemo,
-  isValidEventId,
-  MAINTAINER_STATUSES,
-  type MaintainerStatus,
-} from '@/features/brief/memo/solbrief-memo'
-import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
-import { ToolsUiStatusAlert } from '@/features/tools/ui/tools-ui-status-alert'
-import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
-import { ellipsify } from '@/features/wallet/util/ellipsify'
-import { executeWalletSignAndSendTransaction } from '@/features/wallet/util/execute-wallet-sign-and-send-transaction'
-import { formatError } from '@/features/wallet/util/format-error'
+import { BriefTeamResponse } from '@/features/brief/brief-team-response'
+import { describeEvent, observedLabel } from '@/features/brief/data/describe-event'
+import { useBriefEvent } from '@/features/brief/data/use-brief-event'
+import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
+import { Body, Box, Chip, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
 
-type SignState =
-  | { kind: 'idle' }
-  | { kind: 'signing'; status: MaintainerStatus }
-  | { kind: 'sent'; signature: string; status: MaintainerStatus }
-  | { kind: 'failed'; message: string }
+const UNKNOWN: Record<string, string> = {
+  liquidity_withdrawal: 'Who owns the wallet, or why it withdrew. Whether more withdrawals will follow.',
+  price_move: 'Why it moved, or whether it keeps moving.',
+}
 
-// Day 1 version of the event card: proves the deep link lands on the right event id and that a
-// maintainer update can be signed on devnet through Mobile Wallet Adapter. Event evidence from the
-// backend is added once the events API exists.
+function open(url: string) {
+  Linking.openURL(url).catch((e: unknown) =>
+    Alert.alert('Could not open the link', e instanceof Error ? e.message : String(e)),
+  )
+}
+
+// The event page: what was observed, why it is in your brief, what waited, and the team response.
 export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) {
-  const wallet = useMobileWallet()
-  const { client, cluster } = useAppCluster()
-  const [sign, setSign] = useState<SignState>({ kind: 'idle' })
+  const c = usePalette()
+  const valid = isValidEventId(eventId)
+  const { item, brief, loading, error } = useBriefEvent(valid ? eventId : undefined)
 
-  if (!isValidEventId(eventId)) {
-    return (
-      <ShellUiPage>
-        <ToolsUiStatusAlert
-          description="This link does not name a valid event."
-          status="danger"
-          title="Event not found"
+  const back = (
+    <Pressable
+      accessibilityLabel="Back"
+      accessibilityRole="button"
+      hitSlop={12}
+      onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
+      style={{ alignSelf: 'flex-start', paddingVertical: 6 }}
+    >
+      <Ionicons color={c.ink} name="arrow-back" size={26} />
+    </Pressable>
+  )
+
+  const page = (children: React.ReactNode) => (
+    <ScrollView
+      contentContainerStyle={{ gap: 22, padding: 20, paddingBottom: 48, paddingTop: 52 }}
+      style={{ backgroundColor: c.bg, flex: 1 }}
+    >
+      {back}
+      {children}
+    </ScrollView>
+  )
+
+  if (!valid) return page(<Notice body="This link does not name a valid event." title="Event not found" tone="bad" />)
+  if (loading) return page(<ActivityIndicator color={c.primary} />)
+  if (!item || !brief) {
+    return page(
+      <>
+        <Notice
+          body={
+            error
+              ? error.message
+              : 'It is no longer in your brief. Events leave the brief when they are too old or their deadline has passed.'
+          }
+          title="We could not find this event"
+          tone={error ? 'bad' : 'plain'}
         />
-      </ShellUiPage>
+        <BriefTeamResponse eventId={eventId} />
+      </>,
     )
   }
 
-  const isDevnet = cluster.id === 'solana:devnet'
-
-  function openExplorer(signature: string) {
-    const showError = (error: unknown) => Alert.alert('Could not open the explorer', formatError(error))
-    try {
-      Linking.openURL(
-        getExplorerUrl({ network: { id: cluster.id, url: cluster.url }, path: `/tx/${signature}`, provider: 'solana' }),
-      ).catch(showError)
-    } catch (error) {
-      showError(error)
-    }
-  }
-
-  async function signUpdate(status: MaintainerStatus) {
-    if (!wallet.account || !eventId) {
-      return
-    }
-    setSign({ kind: 'signing', status })
-    try {
-      assertDevnetGenesis(await client.rpc.getGenesisHash().send())
-      const signature = await executeWalletSignAndSendTransaction({
-        account: wallet.account,
-        client,
-        getTransactionSigner: wallet.getTransactionSigner,
-        text: buildMaintainerMemo(eventId, status),
-      })
-      setSign({ kind: 'sent', signature, status })
-    } catch (error) {
-      setSign({ kind: 'failed', message: formatError(error) })
-    }
-  }
-
-  return (
-    <ShellUiPage>
-      <Card className="gap-2 p-5">
-        <Card.Title className="text-xl font-bold">Event</Card.Title>
-        <Text className="font-mono text-base text-neutral-700 dark:text-neutral-300">{eventId}</Text>
-      </Card>
-
-      <Card className="gap-4 p-5">
-        <View className="gap-1">
-          <Card.Title className="text-xl font-bold">What the maintainer said</Card.Title>
-          <Card.Description className="leading-relaxed">
-            Sign a short status for this event. It is written to a devnet memo with your wallet.
-          </Card.Description>
+  const e = item.event
+  const v = describeEvent(e, new Date(brief.now))
+  const token = e.subject.token
+  return page(
+    <>
+      <View style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {brief.sample ? <Chip label="Sample" /> : null}
+          <Chip label={item.push ? "Today's one" : v.kind} tone={item.push ? 'lead' : 'plain'} />
+          {v.chips.map((x) => (
+            <Chip key={x} label={x} />
+          ))}
         </View>
+        <Text style={{ color: c.ink3, fontSize: 14 }}>{`Observed ${observedLabel(e.observedAt)}`}</Text>
+        <Text
+          accessibilityRole="header"
+          style={{ color: c.ink, fontSize: 30, fontWeight: '900', letterSpacing: -0.4, lineHeight: 34 }}
+        >
+          {v.title}
+        </Text>
+      </View>
 
-        {!isDevnet ? (
-          <ToolsUiStatusAlert
-            description="Switch the cluster to Devnet in Settings before signing."
-            status="danger"
-            title="Not on devnet"
-          />
-        ) : !wallet.account ? (
-          <WalletUiConnectButton connect={wallet.connect} size="lg">
-            Connect wallet
-          </WalletUiConnectButton>
-        ) : (
-          (Object.keys(MAINTAINER_STATUSES) as MaintainerStatus[]).map((status) => (
-            <Button
-              isDisabled={sign.kind === 'signing'}
-              key={status}
-              onPress={() => void signUpdate(status)}
-              variant="outline"
-            >
-              {sign.kind === 'signing' && sign.status === status
-                ? 'Waiting for wallet...'
-                : MAINTAINER_STATUSES[status]}
-            </Button>
-          ))
-        )}
+      <Section title={item.push ? 'Why this is your one' : 'Why it is in your brief'}>
+        {item.reasons.map((r) => (
+          <Body key={r}>{r}</Body>
+        ))}
+      </Section>
 
-        {sign.kind === 'sent' ? (
-          <Pressable
-            accessibilityHint="Opens this transaction in Solana Explorer."
-            accessibilityRole="link"
-            onPress={() => openExplorer(sign.signature)}
-          >
-            <ToolsUiStatusAlert
-              description={`${MAINTAINER_STATUSES[sign.status]}. Memo tx ${ellipsify(sign.signature)} (tap to open)`}
-              status="success"
-              title="Update signed"
-            />
-          </Pressable>
-        ) : null}
-        {sign.kind === 'failed' ? (
-          <ToolsUiStatusAlert description={sign.message} status="danger" title="Signing failed" />
-        ) : null}
-      </Card>
-    </ShellUiPage>
+      {item.push && brief.runnerUp ? (
+        <Section title="What waited">
+          <Box>
+            <Body>{brief.runnerUp}</Body>
+          </Box>
+        </Section>
+      ) : null}
+
+      <Section title="Details">
+        <Box>
+          {v.details.map((d) => (
+            <View key={d.label} style={{ flexDirection: 'row', gap: 12, justifyContent: 'space-between' }}>
+              <Text style={{ color: c.ink3, flexShrink: 0, fontSize: 14 }}>{d.label}</Text>
+              <Text
+                selectable
+                style={{ color: c.ink, flexShrink: 1, fontSize: 14, fontWeight: '700', textAlign: 'right' }}
+              >
+                {d.value}
+              </Text>
+            </View>
+          ))}
+        </Box>
+      </Section>
+
+      {UNKNOWN[e.type] ? (
+        <Section title="What we don't know">
+          <Body muted>{UNKNOWN[e.type]}</Body>
+        </Section>
+      ) : null}
+
+      {v.market ? <BriefTeamResponse eventId={e.id} team={token} /> : null}
+
+      <View style={{ gap: 10 }}>
+        {v.proof ? <MainButton kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} /> : null}
+        {v.link ? <MainButton label={v.link.label} onPress={() => open(v.link!.url)} /> : null}
+      </View>
+      <Text style={{ color: c.ink3, fontSize: 13 }}>
+        {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
+      </Text>
+    </>,
   )
 }

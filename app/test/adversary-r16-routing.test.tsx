@@ -52,7 +52,7 @@ const deliver = (response: unknown) =>
 const make = () =>
   renderRouter(
     {
-      '(wallet)/index': Home,
+      index: Home,
       _layout: jest.requireActual('../src/app/_layout').default,
       'event/[id]': jest.requireActual('../src/app/event/[id]').default,
       settings: Settings,

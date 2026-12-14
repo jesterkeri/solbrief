@@ -1,9 +1,10 @@
 import Constants from 'expo-constants'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { Link } from 'expo-router'
+import { Link, router } from 'expo-router'
 import { Card } from 'heroui-native/card'
 import { Pressable, Text, View } from 'react-native'
 
+import { $profile, $replay, saveProfile } from '@/features/brief/data/profile-store'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
@@ -17,6 +18,38 @@ export function SettingsFeatureEntry() {
   return (
     <ShellUiPage contentClassName="flex-1 justify-between gap-0">
       <View className="gap-6">
+        <Text className="pt-2 text-sm font-bold text-muted">FOR JUDGES</Text>
+        <Link asChild href="/settings/replay">
+          <Pressable accessibilityRole="button">
+            <Card className="gap-2 p-5">
+              <View className="flex-row items-center gap-2">
+                <Ionicons color={tintColor} name="play-circle-outline" size={22} />
+                <Card.Title className="flex-1 text-xl font-bold">Demo replay</Card.Title>
+                <Ionicons color={tintColor} name="chevron-forward" size={18} />
+              </View>
+              <Card.Description className="leading-relaxed">Replay the 11 Dec batch on a fixed clock.</Card.Description>
+            </Card>
+          </Pressable>
+        </Link>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            $replay.set(null)
+            saveProfile({ ...$profile.get(), done: false })
+            router.navigate('/')
+          }}
+        >
+          <Card className="gap-2 p-5">
+            <View className="flex-row items-center gap-2">
+              <Ionicons color={tintColor} name="person-circle-outline" size={22} />
+              <Card.Title className="flex-1 text-xl font-bold">Your brief</Card.Title>
+              <Ionicons color={tintColor} name="chevron-forward" size={18} />
+            </View>
+            <Card.Description className="leading-relaxed">
+              Start setup again: what you watch, tokens, skills, where you are, SDKs. Your answers are kept.
+            </Card.Description>
+          </Card>
+        </Pressable>
         <Link asChild href="/settings/cluster">
           <Pressable accessibilityRole="button">
             <Card className="gap-2 p-5">
@@ -45,7 +78,10 @@ export function SettingsFeatureEntry() {
         </Link>
         <ShellUiThemeSwitcher />
       </View>
-      <Text className="w-full py-3 text-center text-muted">{`${appName} v${appVersion}`}</Text>
+      <View className="gap-1 py-3">
+        <Text className="w-full text-center text-muted">Data by CoinGecko API, Superteam Earn, npm</Text>
+        <Text className="w-full text-center text-muted">{`${appName} v${appVersion}`}</Text>
+      </View>
     </ShellUiPage>
   )
 }

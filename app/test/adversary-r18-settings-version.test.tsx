@@ -3,6 +3,8 @@
 // constant 'unknown' left every test green (mutation). Mocked: constants, router link, theme, UI kit, icons.
 import { render, screen } from '@testing-library/react-native'
 
+// Settings and the event page read the on-phone profile (MMKV, a native module jest cannot load).
+jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: { expoConfig: { name: 'Sol Brief', version: '9.8.7' } },
