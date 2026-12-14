@@ -206,7 +206,7 @@ export function BriefFeatureSetup() {
           ))}
         </View>
       ),
-      sub: 'We match listings by their region. Global listings always show; each one says who can apply.',
+      sub: "We use it to match a listing's region. A listing marked Global matches any region.",
       title: 'Where are you based?',
     },
   }

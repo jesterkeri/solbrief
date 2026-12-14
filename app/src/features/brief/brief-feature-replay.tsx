@@ -42,7 +42,7 @@ export function BriefFeatureReplay() {
           <Toggle key={p.id} label={p.title} on={who.id === p.id} onPress={() => setWho(p)} sub={p.sub} />
         ))}
       </Section>
-      <Body muted>Sample data. Nothing is sent to anyone else.</Body>
+      <Body muted>Sample events, not live data. Your own brief is not changed.</Body>
       <MainButton
         label="Start replay"
         onPress={() => {

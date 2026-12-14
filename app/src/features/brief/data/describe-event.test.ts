@@ -20,7 +20,7 @@ test('money, prices and moves', () => {
 })
 
 test('time left', () => {
-  assert.equal(timeLeft('2026-12-12T10:00:00.000Z', now), '19 hours left')
+  assert.equal(timeLeft('2026-12-12T10:00:00.000Z', now), '20 hours left')
   assert.equal(timeLeft('2026-12-17T14:05:00.000Z', now), '6 days left')
   assert.equal(timeLeft('2026-12-11T14:00:00.000Z', now), 'Closed')
   assert.equal(timeLeft('x', now), undefined)
@@ -30,7 +30,7 @@ test('a liquidity withdrawal links its transaction on Solscan', () => {
   const v = describeEvent(
     {
       ...base,
-      evidence: { amountUsd: 1_200_000, source: 'coingecko', txSignature: '5h3Kabcdefghijk9wQp' },
+      evidence: { amountUsd: 1_200_000, source: 'coingecko', txSignature: '5h3K' + 'a'.repeat(80) + '9wQp' },
       id: 'a',
       subject: { token: 'JUP' },
       type: 'liquidity_withdrawal',
@@ -38,7 +38,7 @@ test('a liquidity withdrawal links its transaction on Solscan', () => {
     now,
   )
   assert.equal(v.title, '$1.2M pulled from a JUP pool')
-  assert.equal(v.proof?.url, 'https://solscan.io/tx/5h3Kabcdefghijk9wQp')
+  assert.equal(v.proof?.url, `https://solscan.io/tx/5h3K${'a'.repeat(80)}9wQp`)
   assert.equal(v.source, 'Data by CoinGecko API')
   assert.ok(v.market)
 })

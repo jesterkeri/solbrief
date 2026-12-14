@@ -117,7 +117,7 @@ export function parseProfile(raw: unknown): Profile {
   }
   return {
     done: o.done === true,
-    name: typeof o.name === 'string' ? o.name.slice(0, 40) : '',
+    name: typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '',
     packages,
     region: typeof o.region === 'string' && REGIONS.includes(o.region) ? o.region : '',
     skills: strs(o.skills).filter((s) => SKILL_CHIPS.some((c) => c.label === s)),

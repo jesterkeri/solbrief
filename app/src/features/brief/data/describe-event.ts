@@ -25,13 +25,18 @@ function groups(n: number): string {
 // 1.2M, 15K, 940: one decimal, trailing .0 dropped. A band starts where rounding would reach it, so
 // 999,960 is 1M, not 1000K.
 function compact(a: number): string {
-  const one = (x: number) => (Math.round(x * 10) / 10).toString()
-  if (a >= 999.95e12) return 'over 999T'
-  if (a >= 999.95e9) return `${one(a / 1e12)}T`
-  if (a >= 999_950_000) return `${one(a / 1e9)}B`
-  if (a >= 999_950) return `${one(a / 1e6)}M`
-  if (a >= 1e4) return `${one(a / 1e3)}K`
-  return groups(a)
+  if (a < 1e4) return groups(a)
+  // The band is chosen from the rounded figure, so no float just under an edge can read 1000K.
+  for (const [unit, suffix] of [
+    [1e3, 'K'],
+    [1e6, 'M'],
+    [1e9, 'B'],
+    [1e12, 'T'],
+  ] as const) {
+    const r = Math.round((a / unit) * 10) / 10
+    if (r < 1000) return `${r}${suffix}`
+  }
+  return 'over 999T'
 }
 
 // Two significant digits for a positive value under 1, trailing zeros and a bare dot dropped.
@@ -69,7 +74,10 @@ export function price(n: number): string {
   if (!(n > 0)) return '$0'
   if (n >= 1e6) return dollar(compact(n))
   if (n >= 1000) return `$${groups(n)}`
-  if (n >= 1) return `$${n.toFixed(2)}`
+  if (n >= 1) {
+    const s = n.toFixed(2)
+    return Number(s) >= 1000 ? `$${groups(Number(s))}` : `$${s}`
+  }
   const s = small(n)
   return s === '1' ? '$1.00' : dollar(s)
 }
@@ -87,14 +95,20 @@ export function observedLabel(iso: string): string {
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
 }
 
+// Rounded exactly as the backend's hours() rounds (backend/src/ranker.ts), so this chip and the reason
+// "It closes in N hours." on the same card always agree (adversary sc4).
 export function timeLeft(deadline: string, now: Date): string | undefined {
   const ms = new Date(deadline).getTime() - now.getTime()
   if (Number.isNaN(ms)) return undefined
   if (ms <= 0) return 'Closed'
-  const h = Math.floor(ms / 3_600_000)
+  const h = ms / 3_600_000
   if (h < 1) return 'Under an hour left'
-  if (h < 48) return `${h} ${h === 1 ? 'hour' : 'hours'} left`
-  return `${Math.floor(h / 24)} days left`
+  if (h < 48) {
+    const n = Math.round(h)
+    return `${n} ${n === 1 ? 'hour' : 'hours'} left`
+  }
+  const days = Math.round(h / 24)
+  return `${days} ${days === 1 ? 'day' : 'days'} left`
 }
 
 // The backend's runner-up line (backend/src/ranker.ts, rank()) names the push "an alert". This build sends
@@ -185,9 +199,11 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
     if (e.subject.pool) details.push({ label: 'Pool', value: short(e.subject.pool) })
     if (ev.txSignature) details.push({ label: 'Transaction', value: short(ev.txSignature) })
     details.push({ label: 'Observed', value: observed })
-    const proof = ev.txSignature
-      ? { label: 'View the withdrawal on Solscan', url: `https://solscan.io/tx/${ev.txSignature}` }
-      : undefined
+    // Only a real Solana signature (base58, 64 to 88 characters) gets a Solscan proof (adversary sc4).
+    const proof =
+      ev.txSignature && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(ev.txSignature)
+        ? { label: 'View the withdrawal on Solscan', url: `https://solscan.io/tx/${ev.txSignature}` }
+        : undefined
     return {
       chips,
       details,

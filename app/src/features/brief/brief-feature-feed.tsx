@@ -89,7 +89,7 @@ export function BriefFeatureFeed() {
 
       <Heading
         sub={!b ? undefined : lead ? 'One thing today.' : 'Quiet today.'}
-        title={!replay && profile.name ? `Your brief, ${profile.name}` : 'Your brief'}
+        title={!replay && profile.name.trim() ? `Your brief, ${profile.name.trim()}` : 'Your brief'}
       />
 
       {brief.isPending ? <ActivityIndicator color={c.primary} size="large" /> : null}

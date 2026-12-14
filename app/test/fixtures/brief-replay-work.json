@@ -1,0 +1,30 @@
+{
+  "now": "2026-12-11T14:05:00.000Z",
+  "sample": true,
+  "push": "sample_bounty_video",
+  "items": [
+    {
+      "event": {
+        "id": "sample_bounty_video",
+        "type": "opportunity",
+        "observedAt": "2026-12-11T09:15:00.000Z",
+        "deadline": "2026-12-12T10:00:00.000Z",
+        "subject": { "listingSlug": "sample-60-second-explainer-video" },
+        "evidence": {
+          "source": "superteam",
+          "title": "60-second explainer video for a Solana wallet",
+          "listingType": "bounty",
+          "rewardAmount": 1500,
+          "rewardToken": "USDC"
+        },
+        "requirements": { "skills": ["Content", "Video"], "region": ["Nigeria"] }
+      },
+      "reasons": [
+        "This opportunity matches your skills: Video.",
+        "It is listed for your region.",
+        "It closes in 20 hours."
+      ],
+      "push": true
+    }
+  ]
+}
