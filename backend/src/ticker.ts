@@ -41,14 +41,14 @@ export async function runGroup(env: Env, group: Group | null): Promise<void> {
   }
 }
 
-// The tick to run after `due`: the very next one, even when it is already past, so a late alarm does not
-// skip the group of a tick it slept through. An alarm set in the past fires again straight away, so missed
-// ticks run back to back, each in its own invocation. Only the last MAX_CATCHUP_TICKS are kept.
-export function nextAfter(due: number, now: number): number {
-  const next = due + TICK_MS;
+// The tick to run now, given the stored `due`: `due` itself, even when it is already past, so a late alarm
+// does not skip the group of a tick it slept through. The next alarm is then that tick + 5 min; an alarm
+// set in the past fires again straight away, so missed ticks run back to back, each in its own invocation.
+// Only the last MAX_CATCHUP_TICKS ticks are kept; older ones are skipped and logged (adversary ticker2).
+export function catchUpFrom(due: number, now: number): number {
   const oldest = Math.floor(now / TICK_MS) * TICK_MS - (MAX_CATCHUP_TICKS - 1) * TICK_MS;
-  if (next >= oldest) return next;
-  console.warn(`ticker: ${(oldest - next) / TICK_MS} missed ticks older than an hour were skipped`);
+  if (due >= oldest) return due;
+  console.warn(`ticker: ${(oldest - due) / TICK_MS} missed ticks older than an hour were skipped`);
   return oldest;
 }
 
@@ -59,7 +59,10 @@ export class Ticker {
   async fetch(_req: Request): Promise<Response> {
     let next = await this.state.storage.getAlarm();
     if (next === null) {
-      next = nextTick(Date.now());
+      // A chain that broke resumes at the tick it was waiting for, so ticks of the last hour still run.
+      const stored = await this.state.storage.get<number>(DUE_KEY);
+      const now = Date.now();
+      next = typeof stored === "number" ? catchUpFrom(stored, now) : nextTick(now);
       await this.arm(next);
     }
     return Response.json({ nextRun: new Date(next).toISOString() });
@@ -71,8 +74,8 @@ export class Ticker {
     const now = Date.now();
     const stored = await this.state.storage.get<number>(DUE_KEY);
     // No stored tick (none was ever armed by this code): take the nearest 5-minute mark.
-    const due = typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS;
-    await this.arm(nextAfter(due, now));
+    const due = catchUpFrom(typeof stored === "number" ? stored : Math.round(now / TICK_MS) * TICK_MS, now);
+    await this.arm(due + TICK_MS);
     await runGroup(this.env, groupAt(due)); // runCollector never throws
   }
 

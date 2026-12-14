@@ -143,12 +143,13 @@ describe("Ticker alarm chain", () => {
     vi.useFakeTimers({ now: T - 1_000 });
     await t.fetch(new Request("https://ticker/ensure")); // arms 00:00
     vi.setSystemTime(T + 3 * 60 * MIN + 2 * MIN); // 03:02
-    await t.alarm(); // the 00:00 tick
-    expect(f.alarm()).toBe(T + 2 * 60 * MIN + 5 * MIN); // 02:05: the last 12 ticks are 02:05 .. 03:00
+    await t.alarm(); // the stale 00:00 tick is skipped: it runs the oldest kept tick, 02:05, instead
+    expect(calls).toEqual(["superteam"]);
+    expect(f.alarm()).toBe(T + 2 * 60 * MIN + 10 * MIN);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("missed ticks older than an hour were skipped"));
-    let n = 0;
+    let n = 1;
     while (f.alarm()! <= Date.now()) { await t.alarm(); n++; }
-    expect(n).toBe(12); // 02:05 .. 03:00
+    expect(n).toBe(12); // 02:05 .. 03:00, the last hour of ticks
     expect(f.alarm()).toBe(T + 3 * 60 * MIN + 5 * MIN);
     warn.mockRestore();
   });
