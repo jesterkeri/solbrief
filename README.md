@@ -20,7 +20,7 @@ Sol Brief tells you the one thing in Solana today that matters to you. You say w
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app only ever calls `GET /brief` on the backend ([brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 669 backend and app tests run in [CI](.github/workflows/ci.yml) with no network and no secrets. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 667 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
 | **Size** | About 6,800 lines of TypeScript, plus about 12,900 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
@@ -100,7 +100,7 @@ CoinGecko is where every market event comes from; without it the brief has no to
 - **Liquidity withdrawals.** Every 15 minutes it calls `/onchain/networks/solana/pools/{pool}/liquidity_events?kind=remove` on one tracked pool per token ([liquidity.ts:122](backend/src/collectors/liquidity.ts#L122)) and keeps one event per transaction, with the USD amount and signature. A withdrawal of at least $25,000 qualifies ([ranker.ts:25](backend/src/ranker.ts#L25)).
 - **Ranking input.** These events compete with opportunities and SDK releases in the same `rank()` call, so CoinGecko data decides what wins for a holder or follower.
 - **Key safety.** The Pro API key is the Worker secret `COINGECKO_API_KEY`, sent only as the `x-cg-pro-api-key` header from the Worker ([coingecko.ts:19](backend/src/coingecko.ts#L19)). `/health` reports only whether it is set. No key is in the APK or the repo.
-- **Attribution.** "Data by CoinGecko API" appears on every CoinGecko event card ([describe-event.ts:162](app/src/features/brief/data/describe-event.ts#L162)), under a live feed that holds CoinGecko events ([brief-feature-feed.tsx:127](app/src/features/brief/brief-feature-feed.tsx#L127)) and in Settings; each card links to the token on CoinGecko.
+- **Attribution.** "Data by CoinGecko API" appears on every live CoinGecko event card ([describe-event.ts:162](app/src/features/brief/data/describe-event.ts#L162)), under a live feed that holds CoinGecko events ([brief-feature-feed.tsx:127](app/src/features/brief/brief-feature-feed.tsx#L127)), and always in Settings ([settings-feature-entry.tsx:82](app/src/features/settings/settings-feature-entry.tsx#L82)). Demo replay events are fixed samples, not CoinGecko responses, so their cards say "Sample event for Demo replay, not live data" instead ([brief-feature-event.tsx:134](app/src/features/brief/brief-feature-event.tsx#L134)).
 
 ## How Solana Mobile is used
 
@@ -133,8 +133,8 @@ Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Wallet**, **Setting
 
 | Type | Source | Qualifies when | Collector |
 |---|---|---|---|
-| `price_move` | CoinGecko `/simple/price` | 24 h move of 8% or more, on a token you follow or hold | [prices.ts](backend/src/collectors/prices.ts) |
-| `liquidity_withdrawal` | CoinGecko onchain `liquidity_events` | $25,000 or more removed in one transaction, from a tracked pool of a token you follow or hold | [liquidity.ts](backend/src/collectors/liquidity.ts) |
+| `price_move` | CoinGecko `/simple/price` | 24 h move of 8% or more, on a token you follow (a token you only hold is shown but never picked) | [prices.ts](backend/src/collectors/prices.ts) |
+| `liquidity_withdrawal` | CoinGecko onchain `liquidity_events` | $25,000 or more removed in one transaction, from a tracked pool of a token you follow (held only: shown, never picked) | [liquidity.ts](backend/src/collectors/liquidity.ts) |
 | `opportunity` | Superteam Earn listings and hackathons | Your skill and region match, deadline not passed | [superteam.ts](backend/src/collectors/superteam.ts) |
 | `sdk_major` | npm registry | A newer stable major than the one you declared, for `@solana/kit`, `@solana/web3.js`, `@coral-xyz/anchor`, `@solana-mobile/mobile-wallet-adapter-protocol`, `@solana/spl-token` | [npm.ts](backend/src/collectors/npm.ts), [config.ts](backend/src/config.ts) |
 
@@ -208,7 +208,7 @@ The memo is `solbrief:v1:<eventId>:<status>`, with status one of *Investigating*
 | Start from an official template | Scaffolded from `expo-kit-wallet` with `npx solana-mobile@latest create` | [d5bf8cc](https://github.com/jesterkeri/solbrief/commit/d5bf8cc) |
 | Native Android app | Expo / React Native, built as an APK by EAS | [app.json](app/app.json), [eas.json](app/eas.json) |
 | Working wallet flow: connect and sign through MWA | Connect, then sign and send a devnet memo from any market event card | [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx) |
-| Coingecko API at the core, attributed | Every market event comes from CoinGecko prices or onchain liquidity events; "Data by CoinGecko API" on each card | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) |
+| Coingecko API at the core, attributed | Every live market event comes from CoinGecko prices or onchain liquidity events; "Data by CoinGecko API" on each live card and in Settings | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) |
 | Keep your API key out of the APK | Key is a Worker secret; the app calls only `GET /brief` | [coingecko.ts:19](backend/src/coingecko.ts#L19), [brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12) |
 | Deployed, devnet or mainnet | Backend live on Cloudflare; signing on devnet | [/health](https://solbrief-backend.jesterkeri.workers.dev/health) |
 | Usefulness: would someone use it next week? | One pick a day across tokens, work and code, with reasons | [The idea](#the-idea) |
@@ -221,7 +221,8 @@ The memo is `solbrief:v1:<eventId>:<status>`, with status one of *Investigating*
 ## Proof
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns current Superteam opportunities.
-- **Tests.** Backend: 99 Vitest files, 394 tests. App: 206 Node tests and 69 Jest tests through the real screens and router (1 skipped). All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) every 15 minutes, and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
+- **Tests.** Backend: 99 Vitest files, 393 passed and 1 skipped. App: 206 Node tests, and 68 Jest tests through the real screens and router (1 skipped). All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
