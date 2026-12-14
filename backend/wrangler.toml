@@ -5,12 +5,9 @@ compatibility_date = "2026-12-01"
 # Four cron triggers (Workers Free allows 5 per account). Each fires its own
 # invocation with its own subrequest budget (50 on Free).
 [triggers]
-crons = [
-  "*/15 * * * *",  # CoinGecko: prices + pool liquidity events
-  "7 * * * *",     # Superteam Earn listings
-  "23 */6 * * *",  # npm registry
-  "*/20 * * * *",  # Discovery agent: one queued page verified per run; one OpenRouter call a day
-]
+# One trigger (the Free plan allows 5 per account): src/schedule.ts runs one collector group per tick:
+# CoinGecko prices + pool liquidity every 15 min, Superteam Earn hourly, npm every 6 h, discovery 3 times an hour.
+crons = ["*/5 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

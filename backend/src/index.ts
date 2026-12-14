@@ -7,6 +7,7 @@ import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW
 import { EVENT_TYPES } from "./config";
 import { handleProxy } from "./proxy";
 import { runCollector } from "./runner";
+import { CRON, groupAt } from "./schedule";
 import { rowToEvent } from "./store";
 import type { Env } from "./types";
 
@@ -88,22 +89,25 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // One cron expression per collector group: each invocation gets its own subrequest budget.
-    switch (controller.cron) {
-      case "*/15 * * * *":
+    // One trigger for all collectors (Free plan cron limit); src/schedule.ts picks the group by the clock.
+    if (controller.cron !== CRON) {
+      console.error("[scheduled] unknown cron");
+      return;
+    }
+    switch (groupAt(controller.scheduledTime)) {
+      case "market":
         ctx.waitUntil(Promise.all([runCollector(env, "prices", () => collectPrices(env)), runCollector(env, "liquidity", () => collectLiquidity(env))]));
         break;
-      case "7 * * * *":
+      case "superteam":
         ctx.waitUntil(runCollector(env, "superteam", () => collectSuperteam(env)));
         break;
-      case "23 */6 * * *":
+      case "npm":
         ctx.waitUntil(runCollector(env, "npm", () => collectNpm(env)));
         break;
-      case "*/20 * * * *":
+      case "discovery":
         ctx.waitUntil(runCollector(env, "discovery", () => collectDiscovery(env)));
         break;
-      default:
-        console.error("[scheduled] unknown cron");
     }
   },
+
 } satisfies ExportedHandler<Env>;
