@@ -43,7 +43,7 @@ describe("adversary r8: discovery", () => {
     expect(robotsAllows("User-agent: *\nDisallow: /café/", path)).toBe(false);
   });
 
-  it("pageText of a hostile 1 MB page stays near the 10 ms CPU budget", () => {
+  it("pageText of a hostile 1 MB page takes under 10 ms wall clock (40 ms on CI)", () => {
     const html = "<b>a</b>".repeat(131072);
     // Best of five: a single cold call also times interpreter and JIT warm-up, which made this
     // flaky at every commit (CI, 2026-12-14). A quadratic scan still fails, since every call is slow.

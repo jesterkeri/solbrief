@@ -9,7 +9,7 @@ The Android app of [Sol Brief](../README.md): an Expo development-client app, sc
 - **Event** cards show the evidence and, on market events, a **Team response** card that signs and sends a devnet SPL Memo `solbrief:v1:<eventId>:<status>` through Mobile Wallet Adapter, after checking the cluster is devnet by its genesis hash.
 - **Demo replay** (Settings) ranks a fixed sample batch for four example people.
 - **Wallet** connects and disconnects, shows balance and recent activity for the selected cluster, the wallet's primary `.skr` domain and a "Seeker verified" chip when it holds a Seeker Genesis Token.
-- **Notifications**: tapping a Sol Brief notification opens its event card (`src/features/brief/push`). Sending alerts is off in this build; Settings can get the phone's push token.
+- **Notifications**: tapping a Sol Brief notification opens its event page (`src/features/brief/push`), when that event is in a loaded brief or the current `/brief` response. Sending alerts is off in this build; Settings can get the phone's push token.
 
 ## Run it
 

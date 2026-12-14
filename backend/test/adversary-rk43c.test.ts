@@ -37,7 +37,7 @@ describe("rk43c fix: the number pattern has one way to match", () => {
       expect(numberOrUndefined(s) !== undefined, JSON.stringify(s)).toBe(old.test(s) && Number.isFinite(Number(s)));
     }
   });
-  it("every hostile shape of 100,000 characters is refused in well under 50 ms", async () => {
+  it("every hostile shape of 100,000 characters is refused in under 50 ms wall clock (200 ms on CI)", async () => {
     const { numberOrUndefined } = await import("../src/values");
     const n = 100_000, d = "1".repeat(n);
     for (const s of [`${d}x`, `.${d}x`, `${d}.${d}x`, `1e${d}x`, `${d}e${d}x`, `${" ".repeat(n)}x`, `1${" ".repeat(n)}x`, `+${d}.`.repeat(2)]) {

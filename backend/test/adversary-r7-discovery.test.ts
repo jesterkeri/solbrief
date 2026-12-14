@@ -33,7 +33,7 @@ describe("adversary r7: discovery", () => {
     expect(robotsAllows(r, "/solana")).toBe(false);
   });
 
-  it("robots matching stays cheap for a hostile 64 KB robots.txt and a long path", () => {
+  it("robots matching for a hostile 64 KB robots.txt and a long path takes under 10 ms wall clock (40 ms on CI)", () => {
     const robots = "User-agent: *\n" + "Disallow: /*a\n".repeat(4500);
     const path = "/" + "b".repeat(20000);
     const t0 = performance.now();

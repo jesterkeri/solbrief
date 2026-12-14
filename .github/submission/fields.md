@@ -16,11 +16,11 @@ https://github.com/jesterkeri/solbrief/releases (the release is not published ye
 
 ## 4. Project name and one-line pitch
 
-Sol Brief: your Solana day, ranked for you. One thing that matters to what you follow, hold and do, with the evidence and the reason it won.
+Sol Brief: your Solana day, ranked for you. One thing that matters to the tokens you follow, the work you do and the SDKs you use, with the evidence and the reason it won.
 
 ## 5. What role does Coingecko API play in your project?
 
-CoinGecko is where every market event in Sol Brief comes from. Every 15 minutes our backend reads /simple/price for 24-hour moves and the onchain liquidity_events endpoint (kind=remove) for the pools of the tokens a user follows. A move of 8% or more, or a withdrawal of $25,000 or more in one transaction, becomes an event that competes in the ranking with Superteam opportunities and SDK releases. The withdrawal card shows the amount and the original transaction from CoinGecko, and in the Demo replay it beats the bigger BONK headline for someone who follows JUP. The key stays a Cloudflare Worker secret; the app only calls our GET /brief. Every CoinGecko card says "Data by CoinGecko API".
+CoinGecko is where every market event in Sol Brief comes from. Every 15 minutes our backend reads /simple/price for 24-hour moves and the onchain liquidity_events endpoint (kind=remove) for the pools of the tokens a user follows, and stores every reading. A move of 8% or more, or a withdrawal of $25,000 or more in one transaction, can then compete in the ranking with Superteam opportunities and SDK releases. The withdrawal card shows the amount and the original transaction from CoinGecko, and in the Demo replay it beats the bigger BONK headline for someone who follows JUP. The key stays a Cloudflare Worker secret; the app only calls our GET /brief. Every live CoinGecko event's detail page, and the feed under live CoinGecko events, says "Data by CoinGecko API".
 
 ## 6. How does your app use Solana (Mobile Wallet Adapter or Seeker Connect)?
 

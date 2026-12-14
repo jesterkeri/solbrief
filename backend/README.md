@@ -50,7 +50,7 @@ Event ids: `<pm|lw|op|sdk>_<32 hex>`, SHA-256 of the natural key (price move: co
 
 ## Discovery agent (runs three times an hour, one OpenRouter call a day)
 
-Each run does one small job, so CPU stays inside the Free plan's 10 ms: verify the oldest queued
+Each run does one small job, sized for the Free plan's 10 ms of CPU (not measured on Workers; the timing tests are wall-clock guards against a blowup, see `test/support/budget.ts`): verify the oldest queued
 candidate (one robots.txt, the first 128 KB of one page), or, when the queue is empty and 23 hours have
 passed, make the day's single OpenRouter call and queue what it proposes. One OpenRouter call (`anthropic/claude-haiku-5.5` with Exa web search) proposes open Solana
 hackathons and bounties from anywhere on the web. Nothing it says is trusted. An item is stored only if the Worker

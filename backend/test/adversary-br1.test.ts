@@ -29,12 +29,12 @@ const best = (p: ReturnType<typeof profile>, ev: Event[], now: Date) => {
   return Math.min(...runs);
 };
 
-describe("br1: CPU cost of one live /brief", () => {
-  it("a full 600-event load of matching listings with 1,000-character eligibility is built in under 10 ms", () => {
+describe("br1: wall-clock cost of one live /brief", () => {
+  it("a full 600-event load of matching listings with 1,000-character eligibility is built in under 10 ms wall clock (40 ms on CI)", () => {
     const now = new Date();
     expect(best(profile(), listings(600, now), now)).toBeLessThan(ms(10));
   });
-  it("100 matching listings with 1,000-character eligibility are built in under 10 ms", () => {
+  it("100 matching listings with 1,000-character eligibility are built in under 10 ms wall clock (40 ms on CI)", () => {
     const now = new Date();
     expect(best(profile(), listings(100, now), now)).toBeLessThan(ms(10));
   });

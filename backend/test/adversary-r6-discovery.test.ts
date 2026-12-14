@@ -22,7 +22,7 @@ describe("adversary r6: discovery", () => {
     expect(robotsAllows("User-agent: *\nDisallow: /*?ref=", "/hack?ref=1")).toBe(false);
     expect(robotsAllows("User-agent: *\nDisallow: /*.html$", "/hack.html")).toBe(false);
   });
-  it("pageText on a hostile 1 MB page with unclosed <script> tags stays fast (10 ms CPU Free plan)", () => {
+  it("pageText on a hostile 1 MB page with unclosed <script> tags takes under 50 ms wall clock (200 ms on CI)", () => {
     const html = "<script>".repeat(120_000);
     const t0 = performance.now();
     pageText(html);
