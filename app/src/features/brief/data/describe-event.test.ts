@@ -108,6 +108,12 @@ test('sc1 fixes: amounts keep fractions, bands round up, tiny prices are written
   assert.equal(usd(999_960), '$1M')
   assert.equal(price(2.1e-7), '$0.00000021')
   assert.equal(price(0), '$0')
+  assert.equal(price(0.996), '$1.00')
+  assert.equal(price(1e-25), 'under $0.000000000001')
+  assert.equal(usd(1e30), 'over $999T')
+  assert.equal(usd(0.42), '$0.42')
+  assert.equal(amount(0.00004), '0.00004')
+  assert.equal(amount(1e21), 'over 999T')
 })
 
 test('sc1 fixes: a hostile body is cleaned field by field, never crashing a card', async () => {

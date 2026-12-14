@@ -19,39 +19,66 @@ function groups(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
-// An amount as it was given, fractions kept (0.5 SOL is not 1 SOL), at most 4 decimals: 1,500 or 0.25.
-export function amount(n: number): string {
-  const [i, f] = Math.abs(n).toFixed(4).split('.')
-  const frac = (f ?? '').replace(/0+$/, '')
-  return `${n < 0 ? '\u2212' : ''}${groups(Number(i))}${frac ? `.${frac}` : ''}`
+// Every formatter below writes digits out: never exponent text (1e+21, 2.1e-7), never a bare dot.
+// Values beyond the bands read "over 999T" / "under 0.000000000001" instead of a wrong-looking number.
+
+// 1.2M, 15K, 940: one decimal, trailing .0 dropped. A band starts where rounding would reach it, so
+// 999,960 is 1M, not 1000K.
+function compact(a: number): string {
+  const one = (x: number) => (Math.round(x * 10) / 10).toString()
+  if (a >= 999.95e12) return 'over 999T'
+  if (a >= 999.95e9) return `${one(a / 1e12)}T`
+  if (a >= 999_950_000) return `${one(a / 1e9)}B`
+  if (a >= 999_950) return `${one(a / 1e6)}M`
+  if (a >= 1e4) return `${one(a / 1e3)}K`
+  return groups(a)
 }
 
-// $1.2M, $15K, $940. One decimal, trailing .0 dropped. A band starts where rounding would reach it,
-// so 999,960 is $1M, not $1000K.
+// Two significant digits for a positive value under 1, trailing zeros and a bare dot dropped.
+function small(a: number): string {
+  if (a < 1e-12) return 'under 0.000000000001'
+  const s = a.toFixed(1 - Math.floor(Math.log10(a)))
+  if (Number(s) >= 1) return '1'
+  return s.replace(/\.?0+$/, '')
+}
+
+// An amount as it was given, fractions kept (0.5 SOL is not 1 SOL, 0.00004 is not 0): 1,500 or 0.25.
+export function amount(n: number): string {
+  const a = Math.abs(n)
+  const sign = n < 0 ? '\u2212' : ''
+  if (!(a > 0)) return '0'
+  if (a >= 1e6) return sign + compact(a)
+  if (a < 0.0001) return sign + small(a)
+  const [i, f] = a.toFixed(4).split('.')
+  const frac = (f ?? '').replace(/0+$/, '')
+  return `${sign}${groups(Number(i))}${frac ? `.${frac}` : ''}`
+}
+
+// "$5", or "over $999T" / "under $0.000000000001" when the value is beyond the bands.
+const dollar = (s: string) => s.replace(/^(over |under )?/, (w) => `${w}$`)
+
+// $1.2M, $15K, $940, $0.42; a real zero is $0.
 export function usd(n: number): string {
   const a = Math.abs(n)
-  const one = (x: number) => (Math.round(x * 10) / 10).toString()
-  if (a >= 999_950_000) return `$${one(a / 1e9)}B`
-  if (a >= 999_950) return `$${one(a / 1e6)}M`
-  if (a >= 1e4) return `$${one(a / 1e3)}K`
-  if (a >= 1) return `$${groups(a)}`
-  return `$${a.toPrecision(2)}`
+  if (!(a > 0)) return '$0'
+  return dollar(a >= 1 ? compact(a) : small(a))
 }
 
-// A price: $0.92, $142.50, $0.000021
+// A price: $0.92, $142.50, $0.000021, $1.2M
 export function price(n: number): string {
+  if (!(n > 0)) return '$0'
+  if (n >= 1e6) return dollar(compact(n))
   if (n >= 1000) return `$${groups(n)}`
   if (n >= 1) return `$${n.toFixed(2)}`
-  if (!(n > 0)) return '$0'
-  // Two significant digits, written out (never 2.1e-7).
-  const digits = Math.min(20, 1 - Math.floor(Math.log10(n)))
-  return `$${n.toFixed(digits).replace(/0+$/, '')}`
+  const s = small(n)
+  return s === '1' ? '$1.00' : dollar(s)
 }
 
-// +18%, −9.4% (a real minus sign)
+// +18%, −9.4% (a real minus sign); a move that rounds to nothing is 0%.
 export function pct(n: number): string {
   const r = Math.round(Math.abs(n) * 10) / 10
-  return `${n < 0 ? '−' : '+'}${r}%`
+  if (r === 0) return '0%'
+  return `${n < 0 ? '\u2212' : '+'}${r < 1e4 ? r : compact(r)}%`
 }
 
 export function observedLabel(iso: string): string {
@@ -151,7 +178,7 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
 
   if (e.type === 'sdk_major') {
     const pkg = e.subject.pkg ?? 'A package'
-    const name = PACKAGE_NAMES[pkg] ?? pkg
+    const name = Object.hasOwn(PACKAGE_NAMES, pkg) ? PACKAGE_NAMES[pkg]! : pkg
     const version = ev.version ?? (num(ev.major) ? `${ev.major}.0.0` : undefined)
     if (version) chips.push(`${version} on npm`)
     details.push({ label: 'Package', value: pkg })
