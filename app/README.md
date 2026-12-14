@@ -1,63 +1,29 @@
-# app
+# Sol Brief app
 
-This is an [Expo](https://expo.dev) development-client app template for Solana Mobile wallets. It uses
-[@solana/kit](https://www.solanakit.com/) and [@wallet-ui/react-native-kit](https://wallet-ui.dev/) to connect to a
-mobile wallet, read account state, and run example wallet actions.
+The Android app of [Sol Brief](../README.md): an Expo development-client app, scaffolded from Solana Mobile's official `expo-kit-wallet` template. It uses [@solana/kit](https://www.solanakit.com/) and [@wallet-ui/react-native-kit](https://wallet-ui.dev/) for Mobile Wallet Adapter, [HeroUI Native](https://heroui.com/docs/native) and [Uniwind](https://uniwind.dev/) for the interface.
 
-## Technologies
+## What it does
 
-- [@solana/kit](https://www.solanakit.com/)
-- [@wallet-ui/react-native-kit](https://wallet-ui.dev/)
-- [Expo](https://expo.dev)
-- [HeroUI Native](https://heroui.com/docs/native)
-- [Uniwind](https://uniwind.dev/) (Tailwind CSS for React Native)
+- **Setup** asks what to watch (tokens, work, SDKs) and stores the profile on the phone only (MMKV).
+- **Your brief** sends that profile as the query of `GET /brief` to the backend (`src/features/brief/data/brief-api.ts`) and shows _Today's one_ and the rest, each with its reasons.
+- **Event** cards show the evidence and, on market events, a **Team response** card that signs and sends a devnet SPL Memo `solbrief:v1:<eventId>:<status>` through Mobile Wallet Adapter, after checking the cluster is devnet by its genesis hash.
+- **Demo replay** (Settings) ranks a fixed sample batch for four example people.
+- **Wallet** connects and disconnects, shows balance and recent activity for the selected cluster, the wallet's primary `.skr` domain and a "Seeker verified" chip when it holds a Seeker Genesis Token.
+- **Notifications**: tapping a Sol Brief notification opens its event card (`src/features/brief/push`). Sending alerts is off in this build; Settings can get the phone's push token.
 
-## Included wallet flows
+## Run it
 
-- Connect and disconnect a mobile wallet.
-- Read the connected account balance and recent activity for the selected cluster.
-- Show the connected wallet's primary `.skr` domain and a "Seeker verified" badge when it holds a Seeker Genesis Token.
-- Sign a message with the connected account.
-- Sign a memo transaction.
-- Sign a Solana Sign-In payload.
-- Sign and submit a memo transaction after checking the connected account can pay the transaction fee.
+```bash
+npm ci
+cp .env.example .env     # EXPO_PUBLIC_API_URL = the backend base URL (public, not a secret)
+npm run android          # development build on a device or emulator (not Expo Go)
+npm test                 # node tests, then Jest screen tests
+```
 
-## Get started
+APKs are built with EAS (`eas.json`: `development`, `preview` and `production` profiles, all `apk`).
 
-1. Install dependencies.
+## Network notes
 
-   ```bash
-   npm install
-   ```
-
-2. Build and run the Android development client.
-
-   ```bash
-   npm run android
-   ```
-
-This template depends on native modules and `expo-dev-client`, so use a development build instead of Expo Go.
-
-You can start developing by editing the files inside the `src` directory. Expo Router routes live in `src/app`, and
-feature code lives in `src/features`.
-
-## Wallet and network notes
-
-- Devnet and Testnet have default RPC URLs. Localhost and Mainnet are disabled until you add an RPC URL in
-  Settings > Cluster.
-- The `.skr` domain and Seeker Genesis Token lookups always read from mainnet through the public
-  `https://api.mainnet-beta.solana.com` RPC, whichever cluster is selected.
-- The app asks the selected mobile wallet to approve connection, message signing, sign-in, transaction signing, and
-  transaction submission requests.
-- The sign-and-send demo creates a Memo Program transaction with the text entered in the app. It checks the wallet
-  balance for the estimated fee before submitting.
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Solana documentation](https://solana.com/docs): Learn how to build on Solana.
-- [Solana Kit documentation](https://www.solanakit.com/): Learn how to use the JavaScript SDK for Solana.
-- [Uniwind documentation](https://uniwind.dev/): Learn how to style your app with Tailwind CSS.
-- [Wallet UI documentation](https://wallet-ui.dev/): Learn how to build wallet-enabled Solana apps on web and mobile.
+- Devnet is the default cluster. Mainnet and Localhost stay disabled until you add an RPC URL in Settings > Cluster.
+- The `.skr` domain and Seeker Genesis Token lookups always read from mainnet through `https://api.mainnet-beta.solana.com`, whichever cluster is selected.
+- `.agents/` and `.claude/` hold the Solana Mobile agent skills installed with the template. They are documentation for coding agents, not app code, and are not in the APK.
