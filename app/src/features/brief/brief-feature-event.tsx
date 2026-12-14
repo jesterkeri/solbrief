@@ -70,9 +70,12 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const e = item.event
   const v = describeEvent(e, new Date(brief.now))
   // "What waited" describes the event ranked right after the push (backend/src/ranker.ts rank(): the
-  // runner-up is the next in the feed), so CoinGecko data can appear on this page through it too.
+  // runner-up is the next in the feed), so CoinGecko data can appear on this page through it too. Each
+  // source is credited beside the data it gave: the event's own under its details, the runner-up's in
+  // its box (CoinGecko attribution guide: close to the data, never on another provider's data).
   const waited = item.push && brief.runnerUp ? brief.items[brief.items.indexOf(item) + 1] : undefined
-  const showsCoinGecko = !brief.sample && [e, waited?.event].some((x) => x?.evidence.source === 'coingecko')
+  const waitedCoinGecko = !brief.sample && waited?.event.evidence.source === 'coingecko'
+  const ownCoinGecko = !brief.sample && e.evidence.source === 'coingecko'
   const token = e.subject.token
   return page(
     <>
@@ -101,9 +104,12 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
 
       {item.push && brief.runnerUp ? (
         <Section title="What waited">
-          <Box>
-            <Body>{feedOnly(brief.runnerUp)}</Body>
-          </Box>
+          <View testID="what-waited">
+            <Box>
+              <Body>{feedOnly(brief.runnerUp)}</Body>
+              {waitedCoinGecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
+            </Box>
+          </View>
         </Section>
       ) : null}
 
@@ -121,6 +127,13 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
             </View>
           ))}
         </Box>
+        {ownCoinGecko ? (
+          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+        ) : (
+          <Text style={{ color: c.ink3, fontSize: 13 }}>
+            {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
+          </Text>
+        )}
       </Section>
 
       {UNKNOWN[e.type] ? (
@@ -135,13 +148,6 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
         {v.proof ? <MainButton kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} /> : null}
         {v.link ? <MainButton label={v.link.label} onPress={() => open(v.link!.url)} /> : null}
       </View>
-      {showsCoinGecko ? (
-        <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-      ) : (
-        <Text style={{ color: c.ink3, fontSize: 13 }}>
-          {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
-        </Text>
-      )}
     </>,
   )
 }

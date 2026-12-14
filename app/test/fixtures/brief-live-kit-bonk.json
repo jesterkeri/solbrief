@@ -1,0 +1,41 @@
+{
+  "now": "2026-12-11T14:05:00.000Z",
+  "sample": false,
+  "push": "sample_sdk_kit3",
+  "runnerUp": "BONK's 18% rise is something you only hold and do not follow, so it was not sent as an alert and stayed in your feed.",
+  "items": [
+    {
+      "event": {
+        "id": "sample_sdk_kit3",
+        "type": "sdk_major",
+        "observedAt": "2026-12-11T08:30:00.000Z",
+        "subject": {
+          "pkg": "@solana/kit"
+        },
+        "evidence": {
+          "source": "npm",
+          "major": 3,
+          "version": "3.0.0"
+        }
+      },
+      "reasons": ["Your repo declares @solana/kit 2.x.", "A newer major, 3.x, is available."],
+      "push": true
+    },
+    {
+      "event": {
+        "id": "sample_bonk_up",
+        "type": "price_move",
+        "observedAt": "2026-12-11T11:40:00.000Z",
+        "subject": {
+          "token": "BONK"
+        },
+        "evidence": {
+          "source": "coingecko",
+          "pctMove": 18
+        }
+      },
+      "reasons": ["BONK rose 18% in 24 hours.", "You hold BONK, which counts a little but never wins on its own."],
+      "push": false
+    }
+  ]
+}

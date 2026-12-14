@@ -4,7 +4,7 @@
 // Fixture: backend buildBrief() (backend/src/brief.ts) over REPLAY_EVENTS for the profile
 // skill=Video&region=Nigeria&hold=BONK:500, run on 2026-12-14 with sample=false (a live-shaped brief).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react-native'
+import { fireEvent, render, screen, within } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 
 const mockOpenURL = jest.fn(async (_url: string) => true)
@@ -74,10 +74,29 @@ test('a live Superteam event page that prints a CoinGecko runner-up line carries
     </QueryClientProvider>,
   )
   expect(await screen.findByText(/BONK's 18% rise/)).toBeTruthy()
-  const credit = screen.getByText('Powered by CoinGecko API')
+  const credit = within(screen.getByTestId('what-waited')).getByText('Powered by CoinGecko API')
   expect(credit.props.accessibilityRole).toBe('link')
   await fireEvent.press(credit)
   expect(mockOpenURL).toHaveBeenCalledWith('https://www.coingecko.com/en/api/')
+  // Codex cgattr r1: the bounty keeps its own source; CoinGecko is credited only beside the BONK line.
+  expect(screen.getByText('Source: Superteam Earn.')).toBeTruthy()
+  expect(screen.getAllByText('Powered by CoinGecko API')).toHaveLength(1)
+})
+
+test('an SDK release page keeps its npm source and credits CoinGecko beside a CoinGecko runner-up', async () => {
+  // The live backend's GET /brief?replay=1&pkg=@solana/kit:2&hold=BONK:500 on 2026-12-14, sample set to
+  // false: the @solana/kit major is the pick and BONK's rise is the runner-up.
+  live = require('./fixtures/brief-live-kit-bonk.json')
+  $replay.set(null)
+  await render(
+    <QueryClientProvider client={qc}>
+      <BriefFeatureEvent eventId="sample_sdk_kit3" />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(/BONK's 18% rise/)).toBeTruthy()
+  expect(screen.getByText('Source: npm.')).toBeTruthy()
+  expect(within(screen.getByTestId('what-waited')).getByText('Powered by CoinGecko API')).toBeTruthy()
+  expect(screen.getAllByText('Powered by CoinGecko API')).toHaveLength(1)
 })
 
 test('a runner-up line about a non-CoinGecko event gets no CoinGecko credit, even with CoinGecko further down', async () => {

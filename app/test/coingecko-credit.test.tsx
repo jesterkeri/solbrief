@@ -76,17 +76,19 @@ beforeEach(() => {
 afterEach(() => qc.clear())
 
 async function pressCredit() {
-  const credit = screen.getByText(CREDIT)
+  const credit = screen.getAllByText(CREDIT)[0]
   expect(credit.props.accessibilityRole).toBe('link')
   await fireEvent.press(credit)
   expect(mockOpenURL).toHaveBeenCalledWith(URL)
 }
 
-test('a live feed with CoinGecko events carries the linked credit, and no sample label', async () => {
+test('each live CoinGecko card in the feed carries the linked credit, and no sample label', async () => {
   $replay.set(null)
   await render(wrap(<BriefFeatureFeed />))
   expect(await screen.findByText('$1.2M pulled from a JUP pool')).toBeTruthy()
   expect(screen.queryByText('Sample events.')).toBeNull()
+  // Both items of this brief are CoinGecko events: one credit on each card, next to its data.
+  expect(screen.getAllByText(CREDIT)).toHaveLength(market.items.length)
   await pressCredit()
 })
 

@@ -44,6 +44,9 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
           </View>
         ) : null}
         <Body>{item.reasons.join(' ')}</Body>
+        {!brief.sample && item.event.evidence.source === 'coingecko' ? (
+          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+        ) : null}
         <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>
           {lead ? 'See the evidence  →' : 'Details  →'}
         </Text>
@@ -64,7 +67,6 @@ export function BriefFeatureFeed() {
   const b = brief.data
   const lead = b?.items.find((i) => i.push)
   const rest = b?.items.filter((i) => !i.push) ?? []
-  const coingecko = b?.items.some((i) => i.event.evidence.source === 'coingecko')
 
   return (
     <ScrollView
@@ -124,7 +126,6 @@ export function BriefFeatureFeed() {
       ) : null}
 
       {b?.sample ? <Text style={{ color: c.ink3, fontSize: 13 }}>Sample events.</Text> : null}
-      {b && !b.sample && coingecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
     </ScrollView>
   )
 }
