@@ -1,10 +1,13 @@
 import { expect, it } from "vitest";
-import { pushCheckTimes, rank, type UserProfile } from "../src/ranker";
+import { pushHolds, rank, type UserProfile } from "../src/ranker";
 import type { Event } from "../src/types";
 
 // Kept from adversary pass ps23c, which found no counterexample (a passing guard, not a proven defect);
 // renamed pushChangeTimes -> pushCheckTimes and given a 120 s timeout for full-suite runs.
 // Fuzz: the push is the same at both ends and at every pushCheckTimes instant, yet differs somewhere between.
+// Ported to pushHolds (Codex push r9 F1, disclosed): pushCheckTimes and its ranking under a cap were
+// replaced by an exact check that `id` is the push at every millisecond; the generator is unchanged; the premise is now pushHolds.
+
 const HOUR = 3_600_000;
 let seed = 12345;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -34,8 +37,7 @@ it("fuzz: no instant between the readings has a different push when ends and cha
     const id = (t: number) => rank(user, evs, new Date(t), { reasonsFor: "push" }).push?.id;
     const a = id(from), b = id(to);
     if (a !== b) continue;
-    const ts = pushCheckTimes(user, evs, from, to);
-    if (ts.some((t) => id(t) !== a)) continue;
+    if (a === undefined || !pushHolds(user, evs, a, from, to)) continue;
     // sample between
     const samples = new Set<number>();
     for (let k = 0; k < 400; k++) samples.add(from + Math.floor(rnd() * (len + 1)));

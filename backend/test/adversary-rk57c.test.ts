@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pushCheckTimes, rank } from "../src/ranker";
+import { pushHolds, rank } from "../src/ranker";
 import type { Event } from "../src/types";
 
 // pushCheckTimes promises: if rank()'s push is the same event at both ends and at every returned time, it
@@ -12,7 +12,9 @@ const T = Date.parse("2026-12-13T12:00:00.000Z");
 const at = (ms: number) => new Date(ms).toISOString();
 const u = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: ["Rust", "Design"], declaredPackages: {}, pushedEventIds: [] as string[] };
 
-describe("pushCheckTimes guarantee (rk57c)", () => {
+// Ported to pushHolds (Codex push r9 F1, disclosed): pushCheckTimes and its ranking under a cap were
+// replaced by an exact check that `id` is the push at every millisecond; the scenario is unchanged.
+describe("pushHolds with a bar crossing inside the window (rk57c)", () => {
   it("X at both ends and at every returned time means X at every instant between", () => {
     const X: Event = { id: "X", type: "price_move", observedAt: at(T), subject: { token: "JUP" }, evidence: { source: "coingecko", pctMove: 8.5 } };
     const Y: Event = { id: "Y", type: "opportunity", observedAt: at(T - 11 * H), deadline: at(T + 60 * H), subject: { listingSlug: "Y" },
@@ -20,7 +22,7 @@ describe("pushCheckTimes guarantee (rk57c)", () => {
     const events = [X, Y];
     const push = (t: number) => rank(u as never, events, new Date(t), { reasonsFor: "push" }).push?.id;
     const to = T + 3 * H;
-    const times = pushCheckTimes(u as never, events, T, to);
+    const holds = pushHolds(u as never, events, "X", T, to);
     expect(push(T)).toBe("X");
     expect(push(to)).toBe("X");
     const seq: (string | undefined)[] = [];
@@ -29,8 +31,8 @@ describe("pushCheckTimes guarantee (rk57c)", () => {
     // every minute, which no code can meet, since rank() really runs X, Y, X here. The guarantee is an
     // implication: X at both ends and at every returned time implies X throughout. So: if every returned
     // time gives X, the hour must be all X; and, since it is not, some returned time must show the change.
-    if (times.every((t) => push(t) === "X")) expect(seq).toEqual(["X"]);
+    if (holds) expect(seq).toEqual(["X"]);
     expect(seq).toEqual(["X", "Y", "X"]);
-    expect(times.some((t) => push(t) === "Y")).toBe(true);
+    expect(holds).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pushCheckTimes, rank } from "../src/ranker";
+import { pushHolds, rank } from "../src/ranker";
 import type { Event } from "../src/types";
 
 // Two events whose scores are equal at every instant (a followed 8% price move observed 6h after an SDK
@@ -14,6 +14,8 @@ const T = Date.parse("2026-12-13T12:00:00.000Z");
 const at = (ms: number) => new Date(ms).toISOString();
 const u = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: [], declaredPackages: { p: 1 }, pushedEventIds: [] as string[] };
 
+// Ported to pushHolds (Codex push r9 F1, disclosed): pushCheckTimes and its ranking under a cap were
+// replaced by an exact check that `id` is the push at every millisecond; the scenario is unchanged.
 describe("tied scores (rk58)", () => {
   it("the push is a function of the scores, not of rounding noise: equal scores resolve by id at every instant", () => {
     const from = T + 7 * H, to = T + 12 * H;
@@ -22,10 +24,9 @@ describe("tied scores (rk58)", () => {
       const sdk: Event = { id: "B-sdk", type: "sdk_major", observedAt: at(Math.round(T + ob * H)), subject: { pkg: "p" }, evidence: { source: "npm", major: 2 } };
       const evs = [price, sdk];
       const push = (t: number) => rank(u as never, evs, new Date(t), { reasonsFor: "push" }).push?.id;
-      const checks = pushCheckTimes(u as never, evs, from, to);
       const first = push(from);
       // The guarantee as an implication.
-      if (push(to) === first && checks.every((t) => push(t) === first)) {
+      if (first !== undefined && pushHolds(u as never, evs, first, from, to)) {
         for (let t = from; t <= to; t += 1000) expect(push(t), `ob=${ob}h at +${(t - from) / 1000}s`).toBe(first);
       }
     }
