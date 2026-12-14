@@ -3,6 +3,7 @@ import { collectLiquidity } from "./collectors/liquidity";
 import { collectNpm } from "./collectors/npm";
 import { collectPrices } from "./collectors/prices";
 import { collectSuperteam } from "./collectors/superteam";
+import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
 import { handleProxy } from "./proxy";
 import { runCollector } from "./runner";
@@ -69,6 +70,13 @@ export default {
         const sql = `SELECT rowid AS seq, * FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`;
         const rows = await env.DB.prepare(sql).bind(...args, p.limit).all();
         return J({ events: rows.results.map(rowToEvent), count: rows.results.length }, 200, { "cache-control": "public, max-age=30" });
+      }
+      if (url.pathname === "/brief") {
+        const q = parseBriefQuery(url.searchParams);
+        if (!q) return J({ error: "bad request" }, 400);
+        if (q.replay) return J(buildBrief(q.profile, REPLAY_EVENTS, new Date(REPLAY_NOW), true));
+        const now = new Date();
+        return J(buildBrief(q.profile, await loadBriefEvents(env, now), now, false), 200, { "cache-control": "private, max-age=30" });
       }
       const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
       if (m) return handleProxy(env, m[1]!, url);
