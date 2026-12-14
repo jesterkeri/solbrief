@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toEvent } from "../src/collectors/superteam";
+import { ms } from "./support/budget";
 
 // Adversary pass rk47. Spec (brief): "Hostile but collector-shaped input (any JSON within the response
 // cap) must cost at most its own item, never the whole response, a crash, a CPU stall ...". The repo
@@ -22,7 +23,7 @@ describe("rk47: a detail with thousands of application questions costs CPU only 
       expect(e.requirements?.eligibility?.endsWith("; …")).toBe(true);
       expect(e.requirements?.eligibility?.split("; ").length).toBe(11);
     }
-    expect(Math.min(...runs)).toBeLessThan(30);
+    expect(Math.min(...runs)).toBeLessThan(ms(30));
   });
 });
 

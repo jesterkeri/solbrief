@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBrief, MAX_ITEMS, parseBriefQuery } from "../src/brief";
 import type { Event } from "../src/types";
+import { ms } from "./support/budget";
 
 // Adversary pass br1 on GET /brief. Spec (brief): "It runs on Cloudflare Workers Free: 10 ms CPU per
 // request is the budget; one D1 query." The load returns up to 600 events, the response shows at most 30,
@@ -31,11 +32,11 @@ const best = (p: ReturnType<typeof profile>, ev: Event[], now: Date) => {
 describe("br1: CPU cost of one live /brief", () => {
   it("a full 600-event load of matching listings with 1,000-character eligibility is built in under 10 ms", () => {
     const now = new Date();
-    expect(best(profile(), listings(600, now), now)).toBeLessThan(10);
+    expect(best(profile(), listings(600, now), now)).toBeLessThan(ms(10));
   });
   it("100 matching listings with 1,000-character eligibility are built in under 10 ms", () => {
     const now = new Date();
-    expect(best(profile(), listings(100, now), now)).toBeLessThan(10);
+    expect(best(profile(), listings(100, now), now)).toBeLessThan(ms(10));
   });
   it("listing text is grapheme-segmented only for the events the response shows (at most 30), not for all 600", () => {
     const now = new Date();

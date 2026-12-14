@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { quoteNamesDate, robotsAllows, verify } from "../src/collectors/discovery";
+import { ms as budget } from "./support/budget";
 
 afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-12-11T00:00:00Z");
@@ -38,6 +39,6 @@ describe("adversary r7: discovery", () => {
     const t0 = performance.now();
     robotsAllows(robots, path);
     const ms = performance.now() - t0;
-    expect(ms).toBeLessThan(10);
+    expect(ms).toBeLessThan(budget(10));
   });
 });
