@@ -12,19 +12,20 @@ const OLD_MS = 3_600_000
 // `now` can trail a request that just finished by half a minute; further behind means the clock was set back.
 const SET_BACK_MS = 120_000
 
-// The phone's clock, looked at again every half minute and when the app comes back to the front, so a price
-// grows old on screen even when no new request has finished.
-function useNow() {
+// The phone's clock, looked at again every half minute, when the app comes back to the front and when a request
+// finishes (`results` changes), so a price grows old on screen even when no new request has finished.
+function useNow(results: string) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const look = () => setNow(Date.now())
+    look()
     const timer = setInterval(look, 30_000)
     const sub = AppState.addEventListener('change', look)
     return () => {
       clearInterval(timer)
       sub.remove()
     }
-  }, [])
+  }, [results])
   return now
 }
 
@@ -32,18 +33,16 @@ function useNow() {
 // context for the brief, so they sit below Today's one and are not ranked.
 export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
   const c = usePalette()
-  const now = useNow()
   const { data, dataUpdatedAt, error, errorUpdatedAt, isPending, refetch } = prices
+  const now = useNow(`${dataUpdatedAt} ${errorUpdatedAt}`)
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
   const oldest = shown.map((p) => p.updatedAt).sort()[0]
   // If the phone's clock was set back since the prices came, its time then says nothing about their age now, so
   // the corrected clock is compared with CoinGecko's own time for the reading.
   const setBack = now < dataUpdatedAt - SET_BACK_MS
-  const age = setBack
-    ? now - Date.parse(oldest ?? '')
-    : Math.max(now, dataUpdatedAt, errorUpdatedAt) - Math.min(...shown.map((p) => p.phoneTime))
-  const old = age > OLD_MS
+  const readAt = setBack ? Date.parse(oldest ?? '') : Math.min(...shown.map((p) => p.phoneTime))
+  const old = now - readAt > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>
