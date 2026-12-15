@@ -26,8 +26,10 @@ export function parsePrices(body: unknown, now = Date.now()): Prices {
     if (usd === null || usd <= 0 || Number.isNaN(at.getTime())) continue
     // A time far ahead is unreadable. A day of room, so a phone with a slow clock still gets its prices.
     if (at.getTime() > now + 86_400_000) continue
+    const move = fin(r?.usd_24h_change)
     out[t.symbol] = {
-      change24h: fin(r?.usd_24h_change),
+      // Nothing can fall more than 100%; the collector skips such a move too.
+      change24h: move !== null && move < -100 ? null : move,
       updatedAt: at.toISOString(),
       usd,
     }

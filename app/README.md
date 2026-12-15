@@ -5,7 +5,7 @@ The Android app of [Sol Brief](../README.md): an Expo development-client app, sc
 ## What it does
 
 - **Setup** asks what to watch (tokens, work, SDKs) and stores the profile on the phone (MMKV). If you turn alerts on, the answers that pick your one thing are also kept on the server until you turn them off; your name never is.
-- **Your brief** sends that profile as the query of `GET /brief` to the backend (`src/features/brief/data/brief-api.ts`) and shows _Today's one_ and the rest, each with its reasons.
+- **Your brief** sends that profile as the query of `GET /brief` to the backend (`src/features/brief/data/brief-api.ts`) and shows _Today's one_ and the rest, each with its reasons. Live CoinGecko prices of the followed tokens come from the backend's `GET /coingecko/price` (`src/features/brief/data/prices-api.ts`).
 - **Event** cards show the evidence and, on market events, a **Team response** card that signs and sends a devnet SPL Memo `solbrief:v1:<eventId>:<status>` through Mobile Wallet Adapter, after checking the cluster is devnet by its genesis hash.
 - **Demo replay** (Settings) ranks a fixed sample batch for four example people.
 - **Wallet** connects and disconnects, shows balance and recent activity for the selected cluster, the wallet's primary `.skr` domain and a "Seeker verified" chip when it holds a Seeker Genesis Token.
