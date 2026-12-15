@@ -83,7 +83,7 @@ flowchart LR
   end
 ```
 
-Your profile lives on the phone and travels in the query of `GET /brief`, which stores nothing. Only if you turn on alerts does the backend keep something: this phone's push token and the answers the ranker uses, never your name ([profile.ts](app/src/features/brief/data/profile.ts), [devices.ts](backend/src/devices.ts)). Turning alerts off deletes the answers; the list of alerts already sent (push token, event id, time) stays, so none is ever sent twice ([0004_push.sql](backend/migrations/0004_push.sql)).
+Your profile lives on the phone and travels in the query of `GET /brief`, which stores nothing. Only if you turn on alerts does the backend keep something: this phone's push token and the answers the ranker uses, never your name ([profile.ts](app/src/features/brief/data/profile.ts), [devices.ts](backend/src/devices.ts)). Turning alerts off deletes the answers; the list of alerts already sent (push token, event id, time) stays, so none is ever sent twice, and so does the push token with the time of the turning off, so a late request cannot turn them back on ([0004_push.sql](backend/migrations/0004_push.sql)).
 
 | Built on                                                        | What it does here                                                                 | Where                                                                                                                                                      |
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
