@@ -61,7 +61,7 @@ describe("a removed phone stays removed", () => {
       return new Response(JSON.stringify({ data: msgs.map((_, i) => ({ status: "ok", id: `t${i}` })) }));
     }) as unknown as typeof fetch;
     expect(await sendPushes(env, NOW, f)).toBe(1);
-    expect(sent.map((m) => [m.to, m.title])).toEqual([[B, "JUP is down 40.0% in 24 h"]]);
+    expect(sent.map((m) => [m.to, m.title])).toEqual([[B, "JUP is down 40% in 24 h"]]);
     // Nothing reached A, so the event is not marked as sent to it.
     expect(raw.prepare("SELECT token, status FROM pushes").all()).toEqual([{ token: B, status: "sent" }]);
   });

@@ -184,7 +184,11 @@ test('an update still in flight lands before the delete, so off stays off', asyn
     finished.push(c.method)
     return { ok: true, status: 200 }
   }
-  await act(async () => void (await Promise.all([syncAlerts(), turnOffAlerts(), syncAlerts()])))
+  await act(async () => {
+    const update = syncAlerts()
+    while (!calls.length) await new Promise((r) => setTimeout(r, 1)) // the update has left the phone
+    await Promise.all([update, turnOffAlerts(), syncAlerts()])
+  })
   expect(finished).toEqual(['POST', 'DELETE'])
   expect($alerts.get().on).toBe(false)
 })

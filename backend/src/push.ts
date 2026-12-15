@@ -116,7 +116,7 @@ export function title(e: Event): string {
   switch (e.type) {
     case "price_move": {
       const t = e.subject.token ?? "A token", p = e.evidence.pctMove;
-      return typeof p === "number" && Number.isFinite(p) ? `${t} is ${p < 0 ? "down" : "up"} ${Math.abs(p).toFixed(1)}% in 24 h` : `${t} moved`;
+      return typeof p === "number" && Number.isFinite(p) ? `${t} is ${p < 0 ? "down" : "up"} ${Math.round(Math.abs(p) * 10) / 10}% in 24 h` : `${t} moved`;
     }
     // Never "a pool you follow": a phone may follow only the token (adversary ps21).
     case "liquidity_withdrawal": return e.subject.token ? `Liquidity left a ${e.subject.token} pool` : "Liquidity left a pool";

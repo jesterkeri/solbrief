@@ -88,7 +88,11 @@ async function devices(method: 'POST' | 'DELETE', body: unknown): Promise<void> 
     clearTimeout(timer)
   }
   if (res.status === 503) throw new Error('Alerts are full right now. Your brief still works in the app.')
-  if (!res.ok) throw new Error(`The server answered ${res.status} when setting up alerts.`)
+  if (res.status === 409) throw new Error('The server is still finishing your last change. Try again in 10 minutes.')
+  if (!res.ok) {
+    const what = method === 'POST' ? 'set up alerts' : 'remove this phone'
+    throw new Error(`The server answered ${res.status} and could not ${what}. Try again in a moment.`)
+  }
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -102,10 +106,16 @@ function inOrder<T>(job: () => Promise<T>): Promise<T> {
   return run
 }
 
+const pushToken = (ms: number, asked: ReturnType<typeof registerForPushNotifications>) =>
+  within(ms, 'The notification service did not answer. Check your connection and try again.', asked).catch(
+    (e: unknown) => ({ message: messageOf(e), status: 'error' as const }),
+  )
+
 // Each returns null when it worked, or what to tell the user.
 export const turnOnAlerts = (profile: Profile): Promise<string | null> =>
   inOrder(async () => {
-    const r = await registerForPushNotifications()
+    // Longer than anyone needs to answer Android's question, but never for ever.
+    const r = await pushToken(90_000, registerForPushNotifications())
     if (r.status === 'error') return r.message
     try {
       await register(profile, r.token, { asked: true, leaving: false, on: true, problem: null, token: r.token })
@@ -172,21 +182,16 @@ export function declineAlerts() {
 // Sends the current answers again: on every start (the token can change, and the backend drops a phone
 // Expo says is gone), when the app is opened again, and whenever the answers change. Never shows a permission
 // prompt. While alerts are off it only finishes a removal the backend has not confirmed.
-export const syncAlerts = (): Promise<void> => {
-  // Asked to turn off before this sync: it only finishes that. Asked while this one waits or runs: that
-  // removal comes after it in the queue, so it still has the last word.
-  const { leaving } = $alerts.get()
-  return inOrder(async () => {
+export const syncAlerts = (): Promise<void> =>
+  inOrder(async () => {
     const before = $alerts.get()
     const profile = $profile.get()
-    if (leaving && before.leaving) return void (await finishOff())
+    if (before.leaving) return void (await finishOff())
     if (!before.on) return removeStale().catch(() => undefined)
     if (!profile.done) return
-    const r = await within(
-      TIMEOUT_MS * 2,
-      'The notification service did not answer. Check your connection and try again.',
-      registerForPushNotifications({ ask: false }),
-    ).catch((e: unknown) => ({ message: messageOf(e), status: 'error' as const }))
+    const r = await pushToken(TIMEOUT_MS * 2, registerForPushNotifications({ ask: false }))
+    // Asked to turn off meanwhile: that removal is next in the queue, so nothing is registered before it.
+    if ($alerts.get().leaving) return
     if (r.status === 'error') return void save({ problem: r.message })
     try {
       // A replaced token is removed, so this phone is never two phones to the sender.
@@ -196,7 +201,6 @@ export const syncAlerts = (): Promise<void> => {
       save({ problem: messageOf(e) })
     }
   })
-}
 
 export function useAlertsSync() {
   const { on } = useAlerts()

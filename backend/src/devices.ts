@@ -113,16 +113,17 @@ const REMOVAL_KEPT_MS = 10 * 60_000;
 // after the app made this request, which arrived late: Codex alerts r1 F1).
 export async function register(env: Env, r: Registration, now: Date, sentAt: number | null = null): Promise<"registered" | "full" | "removed"> {
   const at = now.toISOString();
+  const cutoff = new Date(now.getTime() - REMOVAL_KEPT_MS).toISOString();
   // One statement, so the cap cannot be raced past: a new token is inserted only while fewer than
   // MAX_DEVICES rows exist; an existing token is always updated.
   const res = await env.DB.prepare(
     `INSERT INTO devices (token, profile, registered_at, updated_at)
      SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4)
-       AND NOT EXISTS (SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?5)
+       AND NOT EXISTS (SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?5 AND removed_at >= ?6)
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
-  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES, sentAt).run();
+  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES, sentAt, cutoff).run();
   if ((res.meta.changes ?? 0) > 0) return "registered";
-  const late = await env.DB.prepare("SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?2").bind(r.token, sentAt).first();
+  const late = await env.DB.prepare("SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?2 AND removed_at >= ?3").bind(r.token, sentAt, cutoff).first();
   return late ? "removed" : "full";
 }
 
