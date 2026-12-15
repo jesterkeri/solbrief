@@ -1,3 +1,5 @@
+<p align="center"><a href="https://github.com/jesterkeri/solbrief/releases/latest"><img src=".github/assets/banner.png" alt="Sol Brief: your Solana day, ranked for you. The app showing JUP down 11.2% as Today's one." width="100%"></a></p>
+
 <h1 align="center">Sol Brief</h1>
 
 <p align="center"><b>Your Solana day, ranked for you: one thing that matters, with the evidence.</b><br>
@@ -44,6 +46,16 @@ Sol Brief makes that decision. Every event is scored against your profile by the
 | A quiet day | Nothing | "No event in this sample fits this person." Nothing is picked, so nothing would be sent. | |
 
 Check it yourself: [JUP and BONK](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) · [Video, Nigeria](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&skill=Video&region=Nigeria) · [Kit 2.x](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&pkg=%40solana%2Fkit%3A2) · [quiet](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1).
+
+**The same engine on a real day.** On 15 Dec 2026 JUP fell hard, and a follower of JUP had three CoinGecko readings that crossed the 8% line. This is how the live backend ranked them at 18:15 UTC, with the points worked out from the rules in [ranker.ts](backend/src/ranker.ts#L23-L55):
+
+| CoinGecko reading | Follows JUP | Size of the move | Freshness | Total | Result |
+|---|---|---|---|---|---|
+| JUP -11.2%, 06:14 UTC | 40 | 19.5 | 5.0 | **64.5** | **Today's one** |
+| JUP -8.3%, 15:14 UTC | 40 | 13.2 | 8.7 | 61.9 | Waited |
+| JUP -9.7%, 00:29 UTC | 40 | 16.2 | 2.6 | 58.8 | Waited |
+
+The newest reading did not win just for being new, and the app said why: "JUP fell 11.2% in 24 hours." The stored event is [public](https://solbrief-backend.jesterkeri.workers.dev/events?id=pm_7f673968921bc47e03ba875ccf2b083a).
 
 The liquidity withdrawal is the deepest card. CoinGecko's onchain `liquidity_events` endpoint gives the amount and the original transaction, so the card shows **what CoinGecko observed**, a link to the transaction on Solscan ([describe-event.ts:220](app/src/features/brief/data/describe-event.ts#L220)), **what we don't know** (who withdrew, and why), and a **Team response** card where you sign a note from your wallet on devnet.
 
@@ -181,7 +193,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 <details>
 <summary><b>One pick, explained</b>: how the ranking decides</summary>
 
-`rank(user, events, now)` is a pure function: same profile, same events, same clock, same answer ([ranker.ts:379](backend/src/ranker.ts#L379)). Each event is gated, then scored in whole points ([ranker.ts:148](backend/src/ranker.ts#L148)):
+`rank(user, events, now)` is a pure function: same profile, same events, same clock, same answer ([ranker.ts:379](backend/src/ranker.ts#L379)). Each event is gated, then scored in points ([ranker.ts:148](backend/src/ranker.ts#L148)):
 
 - **Follows beat holdings.** Following a token gives 40 points. Holding it adds at most 15, reached at $1,000, so a big position cannot win on its own, and an event you only hold is never picked ([ranker.ts:27-28](backend/src/ranker.ts#L27-L28)).
 - **Size and freshness.** Bigger moves and withdrawals score more; fresh events score up to 10 more over 24 hours.
@@ -209,6 +221,40 @@ The Free Workers plan had no cron slot left, so a Durable Object alarm fires eve
 <summary><b>A signature you can check</b>: the memo</summary>
 
 The memo is `solbrief:v1:<eventId>:<status>`, with status `investigating`, `not_us` or `planned_migration` (the buttons *Investigating*, *Not us* and *Planned migration*), and the event id validated before signing ([solbrief-memo.ts](app/src/features/brief/memo/solbrief-memo.ts), [format](docs/MEMO_FORMAT.md)). The card refuses to sign unless the connected RPC's genesis hash is devnet's ([devnet.ts](app/src/features/brief/devnet.ts)).
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant App as Sol Brief
+  participant RPC as Solana devnet RPC
+  participant Wallet as Your wallet
+  You->>App: Open a market event, tap Planned migration
+  App->>RPC: Genesis hash
+  RPC-->>App: Must be devnet's, or the app stops here
+  App->>RPC: Latest blockhash, balance and fee
+  RPC-->>App: Balance must cover the fee, or the app stops here
+  App->>Wallet: v0 transaction with one SPL Memo (Mobile Wallet Adapter)
+  You->>Wallet: Approve
+  Wallet->>RPC: Sign and send
+  Wallet-->>App: Signature
+  App-->>You: Update signed, tap to open it in the explorer
+```
+
+The wallet pays the fee and is the only signer. The app never sees a private key, and only one wallet request can be open at a time ([wallet-request.ts](app/src/features/wallet/data-access/wallet-request.ts)).
+
+</details>
+
+<details>
+<summary><b>What leaves your phone</b>: who sees what</summary>
+
+| Who | What they get | When |
+|---|---|---|
+| Our backend, `GET /brief` | The tokens, skills, region and SDK versions you picked. Nothing is stored. | Each time the brief loads |
+| Our backend, `/devices` | This phone's push token and those same answers, stored until you turn alerts off (see [How it works](#how-it-works) for what stays after that) | Only if you turn alerts on |
+| CoinGecko | Nothing from your phone. Only our Worker talks to it. | Never |
+| Solana RPC | Your wallet address, to read its balance, activity, `.skr` name and Seeker Genesis Token, and the memo you sign | Only if you connect a wallet |
+| Expo and Firebase | The push token and the alert's text | Only if you turn alerts on |
+| Nobody | Your name. It stays on the phone. | |
 
 </details>
 
@@ -308,6 +354,7 @@ backend/                    Cloudflare Worker
 docs/MEMO_FORMAT.md         The solbrief:v1 memo format, for anyone reading memos back
 .github/workflows/ci.yml    CI: typecheck and every test for both packages, lint and format for the app
 .github/submission/         The hackathon form answers
+.github/assets/             The banner and its source
 ```
 
 Read first: [ranker.ts](backend/src/ranker.ts), [brief.ts](backend/src/brief.ts), [liquidity.ts](backend/src/collectors/liquidity.ts), [brief-feature-feed.tsx](app/src/features/brief/brief-feature-feed.tsx), [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx), [execute-wallet-sign-and-send-transaction.tsx](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx).
