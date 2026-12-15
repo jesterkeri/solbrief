@@ -1,12 +1,12 @@
 import { Account } from '@wallet-ui/react-native-kit'
 import { useToast } from 'heroui-native/toast'
-import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 
 import { gradient, LIME, Sticker, T } from '@/features/brief/ui/brief-ui'
 import { Icon } from '@/features/brief/ui/icons'
 import { useGetPrimarySkrDomain } from '@/features/wallet/data-access/use-get-primary-skr-domain'
 import { useHasSeekerGenesisToken } from '@/features/wallet/data-access/use-has-seeker-genesis-token'
+import { oneWalletRequest, useWalletRequest } from '@/features/wallet/data-access/wallet-request'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { formatError } from '@/features/wallet/util/format-error'
 import { WalletFeatureBalance } from '@/features/wallet/wallet-feature-balance'
@@ -16,16 +16,15 @@ const WALLET_DISCONNECT_TOAST_ID = 'wallet-disconnect-error'
 export function WalletFeatureAccount({ account, disconnect }: { account: Account; disconnect: () => Promise<void> }) {
   const label = account.label ?? 'Mobile wallet'
   const { toast } = useToast()
-  const [isDisconnecting, setIsDisconnecting] = useState(false)
+  const open = useWalletRequest()
+  const busy = !!open
+  const isDisconnecting = open?.kind === 'disconnect'
   const { data: skrDomain } = useGetPrimarySkrDomain(account.address)
   const { data: isSeekerVerified } = useHasSeekerGenesisToken(account.address)
 
-  async function handleDisconnect() {
-    if (isDisconnecting) {
-      return
-    }
+  const handleDisconnect = () => oneWalletRequest({ kind: 'disconnect' }, askWallet)
 
-    setIsDisconnecting(true)
+  async function askWallet() {
     try {
       toast.hide(WALLET_DISCONNECT_TOAST_ID)
       await disconnect()
@@ -34,11 +33,9 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
         description: formatError(error),
         id: WALLET_DISCONNECT_TOAST_ID,
         label: 'Could not disconnect wallet',
-        placement: 'bottom',
+        placement: 'top',
         variant: 'danger',
       })
-    } finally {
-      setIsDisconnecting(false)
     }
   }
 
@@ -68,8 +65,8 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
       <Pressable
         accessibilityLabel="Disconnect wallet"
         accessibilityRole="button"
-        accessibilityState={{ busy: isDisconnecting, disabled: isDisconnecting }}
-        disabled={isDisconnecting}
+        accessibilityState={{ busy: isDisconnecting, disabled: busy }}
+        disabled={busy}
         onPress={() => void handleDisconnect()}
         style={({ pressed }) => ({
           alignItems: 'center',
@@ -81,7 +78,7 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
           gap: 8,
           justifyContent: 'center',
           minHeight: 48,
-          opacity: isDisconnecting ? 0.5 : pressed ? 0.8 : 1,
+          opacity: busy ? 0.5 : pressed ? 0.8 : 1,
         })}
       >
         <Icon color="#FFFFFF" name="power" size={18} />

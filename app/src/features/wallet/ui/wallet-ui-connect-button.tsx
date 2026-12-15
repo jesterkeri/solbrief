@@ -71,7 +71,8 @@ export function WalletUiConnectButton({
           hide(WALLET_CONNECT_TOAST_ID)
           void handleConnect()
         },
-        placement: 'bottom',
+        // Not at the bottom: it stays until it is closed, and would cover the floating tab bar.
+        placement: 'top',
         variant: isCanceled ? 'warning' : 'danger',
       })
     }
