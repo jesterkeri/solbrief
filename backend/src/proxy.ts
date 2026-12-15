@@ -1,4 +1,4 @@
-import { cgGet } from "./coingecko";
+import { cgGet, UpstreamError } from "./coingecko";
 import { NETWORK, PRICE_TOKENS, STARTER_TOKENS } from "./config";
 import type { Env } from "./types";
 
@@ -20,6 +20,8 @@ const FAILURE_MARKER = "__upstream_failed__";
 // makes the call. The lease is never released early, so even if the answer cannot be stored there is at most
 // one call per key in this many seconds.
 const LEASE = FAILURE_TTL;
+// An upstream call takes at most 8 s (coingecko.ts), with a little more to start it.
+const CALL_MAX = 10;
 // What the others do meanwhile: give an answer that ran out this recently (it carries its own reading time), or
 // look again until the refresh is stored (an upstream call takes at most 8 s).
 const STALE_OK = 300;
@@ -110,20 +112,33 @@ const inFlight = new Map<string, Promise<Refreshed>>();
 const cached = async (env: Env, key: string, after: number) =>
   (await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, after).first<{ body: string }>())?.body ?? null;
 
-// True for the one isolate that may call upstream for this key now. Any doubt is a no: the quota comes first.
-async function takeLease(env: Env, key: string, now: number): Promise<boolean> {
+// This isolate's lease when it alone may call upstream for this key now, or null. Any doubt is a no: the quota comes
+// first. None is given while a fresh answer is stored, or when D1 took so long to say yes that the call could outlast
+// the lease and run beside the next one (Codex prices r2 F1).
+async function takeLease(env: Env, key: string, now: number): Promise<string | null> {
+  const lease = crypto.randomUUID();
   try {
-    const r = await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET expires_at=?3 WHERE cache.expires_at <= ?4")
-      .bind(`lease:${key}`, "", now + LEASE, now).run();
-    return r.meta?.changes === 1;
+    const r = await env.DB.prepare(
+      `INSERT INTO cache (key, body, expires_at) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM cache WHERE key = ?5 AND expires_at > ?4)
+       ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3 WHERE cache.expires_at <= ?4`,
+    ).bind(`lease:${key}`, lease, now + LEASE, now, key).run();
+    return r.meta?.changes === 1 && Date.now() / 1000 < now + LEASE - CALL_MAX ? lease : null;
   } catch (e) {
     console.error(`[proxy] lease failed: ${(e as Error)?.name}`);
-    return false;
+    return null;
   }
 }
 
+// Stores an answer, unless another isolate has taken the key over since: its answer is newer.
+const store = (env: Env, key: string, body: string, expires: number, lease: string) =>
+  env.DB.prepare(
+    `INSERT INTO cache (key, body, expires_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM cache WHERE key = ?4 AND body = ?5)
+     ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3`,
+  ).bind(key, body, expires, `lease:${key}`, lease).run();
+
 async function refresh(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<Refreshed> {
-  if (await takeLease(env, key, now)) return { body: await fetchAndCache(env, route, built, key, now, fetchImpl), state: "MISS" };
+  const lease = await takeLease(env, key, now);
+  if (lease) return { body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl), state: "MISS" };
   const stale = await cached(env, key, now - STALE_OK);
   if (stale !== null && stale !== FAILURE_MARKER) return { body: stale, state: "STALE" };
   for (let i = 0; i < WAITS; i++) {
@@ -135,21 +150,22 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
 }
 
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
-async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<string | null> {
+async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, lease: string, fetchImpl?: typeof fetch): Promise<string | null> {
   let body: string;
   try {
-    body = JSON.stringify(await cgGet(env, built.path, built.params, fetchImpl));
+    const json = await cgGet(env, built.path, built.params, fetchImpl);
+    // An error can come with status 200; it is not an answer to keep (Codex prices r2 F7).
+    if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
+    body = JSON.stringify(json);
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {
-      await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
-        .bind(key, FAILURE_MARKER, now + FAILURE_TTL).run();
+      await store(env, key, FAILURE_MARKER, now + FAILURE_TTL, lease);
     } catch { /* the failure is already being reported */ }
     return null;
   }
   try {
-    await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3")
-      .bind(key, body, now + built.ttl).run();
+    await store(env, key, body, now + built.ttl, lease);
   } catch (e) {
     // Upstream answered; a cache write failure must not turn that into an error for the client.
     console.error(`[proxy:${route}] cache write failed: ${(e as Error)?.name}`);

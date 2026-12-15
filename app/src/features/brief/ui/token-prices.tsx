@@ -2,22 +2,19 @@ import { useEffect, useState } from 'react'
 import { AppState, Pressable, Text, View } from 'react-native'
 
 import { observedLabel, pct, price } from '@/features/brief/data/describe-event'
-import type { usePrices } from '@/features/brief/data/prices-api'
+import { ageOf, clock, type usePrices } from '@/features/brief/data/prices-api'
 import { STARTER_TOKENS } from '@/features/brief/data/profile'
 import { Box, Section, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 // CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
 const OLD_MS = 3_600_000
-// `now` can trail a request that just finished by half a minute; further behind means the clock was set back.
-const SET_BACK_MS = 120_000
-
-// The phone's clock, looked at again every half minute, when the app comes back to the front and when a request
+// The phone's clocks, looked at again every half minute, when the app comes back to the front and when a request
 // finishes (`results` changes), so a price grows old on screen even when no new request has finished.
 function useNow(results: string) {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(clock)
   useEffect(() => {
-    const look = () => setNow(Date.now())
+    const look = () => setNow(clock())
     look()
     const timer = setInterval(look, 30_000)
     const sub = AppState.addEventListener('change', look)
@@ -36,13 +33,6 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
   const { data, dataUpdatedAt, error, errorUpdatedAt, isPending, refetch } = prices
   const now = useNow(`${dataUpdatedAt} ${errorUpdatedAt}`)
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
-  // The oldest reading shown, so the time is never newer than any price above it.
-  const oldest = shown.map((p) => p.updatedAt).sort()[0]
-  // If the phone's clock was set back since the prices came, its time then says nothing about their age now, so
-  // the corrected clock is compared with CoinGecko's own time for the reading.
-  const setBack = now < dataUpdatedAt - SET_BACK_MS
-  const readAt = setBack ? Date.parse(oldest ?? '') : Math.min(...shown.map((p) => p.phoneTime))
-  const old = now - readAt > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>
@@ -57,9 +47,13 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
                 <Text style={{ color: c.ink3, fontSize: 13 }}>{name}</Text>
               </View>
               {p ? (
-                <View style={{ alignItems: 'flex-end' }}>
+                <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
                   <Text style={{ color: c.ink, fontSize: 17, fontWeight: '800' }}>{price(p.usd)}</Text>
                   <Text style={{ color: c.ink2, fontSize: 13 }}>{move ? `${move} in 24 h` : 'No 24 h move'}</Text>
+                  <Text style={{ color: c.ink3, fontSize: 12 }}>{`Read ${observedLabel(p.updatedAt)}`}</Text>
+                  {ageOf(p, now) > OLD_MS ? (
+                    <Text style={{ color: c.ink2, fontSize: 12, fontWeight: '800' }}>This is over an hour old.</Text>
+                  ) : null}
                 </View>
               ) : (
                 <Text style={{ color: c.ink3, fontSize: 14 }}>{isPending ? 'Loading...' : 'No price right now'}</Text>
@@ -81,8 +75,7 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
       {shown.length ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 }}>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-          {oldest ? <Text style={{ color: c.ink3, fontSize: 13 }}>{`Prices at ${observedLabel(oldest)}`}</Text> : null}
-          {old ? <Text style={{ color: c.ink2, fontSize: 13 }}>These prices are over an hour old.</Text> : null}
+          {error ? <Text style={{ color: c.ink2, fontSize: 13 }}>These prices may be out of date.</Text> : null}
         </View>
       ) : null}
     </Section>

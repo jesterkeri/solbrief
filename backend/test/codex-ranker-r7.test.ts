@@ -27,12 +27,11 @@ it('a recent source price is not rejected after a backwards wall-clock step',asy
 
 // Codex ranker r7 also asked: absent, null, wrong-type, boundary and future timestamps tested apart, and
 // leading-zero encodings.
-it('price timestamps: absent means fetch time; null, wrong type, before 2000, and over 5 minutes ahead are skipped; 5 minutes ahead is kept',async()=>{
+it('price timestamps: absent (Codex prices r2 F5), null, wrong type, before 2000, and over 5 minutes ahead are skipped; 5 minutes ahead is kept',async()=>{
   const now=new Date('2026-12-13T12:00:00Z');vi.useFakeTimers();vi.setSystemTime(now);
   try {
     const at=(v:unknown)=>parsePriceMoves({bonk:v===undefined?{usd:0.00002,usd_24h_change:12}:{usd:0.00002,usd_24h_change:12,last_updated_at:v}},now);
-    expect((await at(undefined))[0]?.observedAt).toBe(now.toISOString());
-    for (const v of [null,'1765627200',true,0,946684799,now.getTime()/1000+301]) expect(await at(v),String(v)).toEqual([]);
+    for (const v of [undefined,null,'1765627200',true,0,946684799,now.getTime()/1000+301]) expect(await at(v),String(v)).toEqual([]);
     expect(await at(now.getTime()/1000+300)).toHaveLength(1);
   } finally {vi.useRealTimers()}
 });

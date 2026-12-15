@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import { BriefFeatureSetup } from '@/features/brief/brief-feature-setup'
@@ -71,6 +72,8 @@ export function BriefFeatureFeed() {
   // Live prices of the tokens this person follows; Demo replay has none (its events are samples).
   const tokens = !replay && profile.done && profile.watch.market ? profile.tokens : []
   const prices = usePrices(tokens.length > 0)
+  // Pulled down to refresh: busy until everything asked for is in.
+  const [pulling, setPulling] = useState(false)
 
   if (!profile.done && !replay) return <BriefFeatureSetup />
 
@@ -85,10 +88,12 @@ export function BriefFeatureFeed() {
         replay ? undefined : (
           <RefreshControl
             onRefresh={() => {
-              void brief.refetch()
-              if (tokens.length) void prices.refetch()
+              setPulling(true)
+              void Promise.all([brief.refetch(), tokens.length ? prices.refetch() : null]).finally(() =>
+                setPulling(false),
+              )
             }}
-            refreshing={brief.isRefetching}
+            refreshing={pulling}
             tintColor={c.primary}
           />
         )

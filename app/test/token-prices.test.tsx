@@ -49,7 +49,7 @@ test('shows each followed token with its price, 24 h move, time and the linked c
   expect(await screen.findByText('$0.18')).toBeTruthy()
   expect(screen.getByText('−9.1% in 24 h')).toBeTruthy()
   expect(screen.getByText('$0.0000018')).toBeTruthy()
-  expect(screen.getByText('Prices at 10:34 UTC, 15 Dec')).toBeTruthy()
+  expect(screen.getAllByText('Read 10:34 UTC, 15 Dec')).toHaveLength(2)
   expect(screen.queryByText('SOL')).toBeNull()
   await fireEvent.press(screen.getByText('Powered by CoinGecko API'))
   expect(mockOpenURL).toHaveBeenCalledWith('https://www.coingecko.com/en/api/')
@@ -68,7 +68,7 @@ test('a token CoinGecko has no price for says so', async () => {
   await render(wrap(<BriefFeatureFeed />))
   expect(await screen.findByText('No price right now')).toBeTruthy()
   expect(screen.getByText('$0.18')).toBeTruthy()
-  expect(screen.getByText('Prices at 10:34 UTC, 15 Dec')).toBeTruthy()
+  expect(screen.getByText('Read 10:34 UTC, 15 Dec')).toBeTruthy()
 })
 
 test('when prices fail the brief still shows, with a message and Try again', async () => {

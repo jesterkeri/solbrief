@@ -44,7 +44,7 @@ test('a price whose reading has no time is not shown without a time', async () =
   await render(wrap(<BriefFeatureFeed />))
   expect(await screen.findByText('$0.18')).toBeTruthy()
   // Either the time is shown for the reading, or the undated price is not shown as a price.
-  const timed = screen.queryAllByText(/^Prices at /).length > 0
+  const timed = screen.queryAllByText(/^Read /).length > 0
   const bonkShown = screen.queryByText('$0.0000018') !== null
   expect(timed || !bonkShown).toBe(true)
 })
