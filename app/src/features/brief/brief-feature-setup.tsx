@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Image, ScrollView, TextInput, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
+import { useCallback, useState } from 'react'
+import { BackHandler, Image, ScrollView, TextInput, View } from 'react-native'
 
 import { BriefConnect } from '@/features/brief/brief-connect'
 import {
@@ -71,6 +72,18 @@ export function BriefFeatureSetup() {
   const next = () => setStep(steps[Math.min(i + 1, steps.length - 1)]!)
   const back = () => setStep(steps[Math.max(i - 1, 0)]!)
   const finish = () => saveProfile({ ...p, done: true })
+  // Android's back button goes one step back too; on the first screen it keeps its usual meaning.
+  const before = i > 0 ? steps[i - 1]! : null
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!before) return false
+        setStep(before)
+        return true
+      })
+      return () => sub.remove()
+    }, [before]),
+  )
 
   const nothingPicked = !p.watch.market && !p.watch.work && !p.watch.dev
   const body: Record<

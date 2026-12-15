@@ -25,6 +25,7 @@ jest.mock('react-native-mmkv', () => ({
 }))
 jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpenURL(url) }))
 jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
   Link: ({ children }: { children: React.ReactNode }) => children,
   router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() },
   useLocalSearchParams: () => ({ id: 'sample_jup_withdrawal' }),

@@ -10,6 +10,7 @@ const mockParams = { id: 'sample_jup_withdrawal' }
 jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
   router: { back: jest.fn(), canGoBack: () => true, navigate: (...a: unknown[]) => mockNavigate(...a) },
   useLocalSearchParams: () => mockParams,
 }))

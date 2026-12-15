@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
   router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() },
   useLocalSearchParams: () => ({}),
 }))

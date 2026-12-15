@@ -9,7 +9,7 @@ jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 const mockOpenURL = jest.fn(async (_url: string) => true)
 jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpenURL(url) }))
-jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }))
+jest.mock('expo-router', () => ({ useFocusEffect: () => {}, router: { navigate: jest.fn() } }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid/'
