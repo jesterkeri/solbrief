@@ -210,6 +210,22 @@ describe('F4: the RPC address', () => {
     expect(url(s)).toBe(good)
   })
 
+  // Codex final r1 F1: the client makes the ws:// address from this one, by case.
+  test.each(['HTTPS://api.devnet.solana.com', 'Http://10.0.2.2:8899'])(
+    '%s works when typed and when saved',
+    (typed) => {
+      const want = typed.replace(/^\w+/, (x) => x.toLowerCase())
+      const cache = disk()
+      const s = createClusterStore({ cache })
+      s.updateClusterUrl('solana:devnet', typed)
+      expect(cache.set.mock.calls[0][0].clusters[0].url).toBe(want)
+      const saved = createClusterStore({
+        cache: disk({ clusterId: 'solana:devnet', clusters: [{ id: 'solana:devnet', url: typed }] }),
+      })
+      expect([url(s), url(saved)]).toEqual([want, want])
+    },
+  )
+
   test('a wrong one saved by an earlier build is replaced at start; an emptied one stays off', () => {
     const clusters = [
       { id: 'solana:devnet', url: 'htps://example.invalid' },

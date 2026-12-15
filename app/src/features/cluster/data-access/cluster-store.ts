@@ -68,7 +68,9 @@ export function isRpcUrl(url: string) {
 }
 
 function createAppCluster(cluster: Omit<AppCluster, 'isEnabled'>): AppCluster {
-  const url = cluster.url.trim()
+  // Lower-case http(s): the Solana client makes the ws:// address from it by case, and an "HTTPS://" one stops the app
+  // at start (Codex final r1 F1).
+  const url = cluster.url.trim().replace(/^https?:/i, (scheme) => scheme.toLowerCase())
 
   return {
     ...cluster,

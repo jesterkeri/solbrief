@@ -86,7 +86,8 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const waitedCoinGecko = !brief.sample && waited?.event.evidence.source === 'coingecko'
   const ownCoinGecko = !brief.sample && e.evidence.source === 'coingecko'
   const token = e.subject.token
-  // An alert skips what was already sent, so it can be about another event than Today's one (Codex alerts r3 F6).
+  // An alert can be about another event than Today's one (Codex alerts r3 F6). The page knows that the alert came, not
+  // why that event was picked, so it only says that the two can differ (Codex final r1 F4).
   const alertAfterTodays = !item.push && brief.items.some((x) => x.push) && tapped?.eventId === JSON.stringify(e.id)
   const look = eventLook(e)
   // Purple and white for today's one and for pulled liquidity, the colour of its kind for the rest.
@@ -149,7 +150,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
               {alertAfterTodays ? (
                 <Body muted>
                   {
-                    "Today's one in your brief is another event. An alert never repeats, so this one was about the next."
+                    "You got an alert about this event. Today's one in your brief is another event now. An alert never repeats and your brief keeps changing, so the two can differ."
                   }
                 </Body>
               ) : null}

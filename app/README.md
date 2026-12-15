@@ -20,6 +20,8 @@ npm run android          # development build on a device or emulator (not Expo G
 npm test                 # node tests, then Jest screen tests
 ```
 
+For alerts, save the `google-services.json` of your own Firebase project (package `com.solbrief.app`) in this folder; on EAS it is the file variable `GOOGLE_SERVICES_JSON`. Without it a local build works with alerts unavailable, and an EAS build fails.
+
 APKs are built with EAS (`eas.json`: `development`, `preview` and `production` profiles, all `apk`).
 
 ## Network notes

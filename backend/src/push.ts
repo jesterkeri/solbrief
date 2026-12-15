@@ -339,12 +339,14 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     const reason = r.reasons[p.eventId]?.[0] ?? "";
     held.push({ ...p, title: title(r.push), body: cutText(reason, 180) || title(r.push) });
   }
+  // A claim is found by its push id, not its token: the phone may have got a new push token since, and its history
+  // moved to that one (devices.ts register).
   // A claim not sent is taken back: nothing reached the phone, so it neither blocks the window nor marks
   // the event as pushed. If this fails the claims stay, blocking as for a run that crashed after claiming.
   const takeBack = async (list: Planned[]) => {
     if (!list.length) return;
-    const unclaim = env.DB.prepare("DELETE FROM pushes WHERE token = ?1 AND event_id = ?2 AND push_id = ?3 AND status = 'claimed'");
-    try { await env.DB.batch(list.map((p) => unclaim.bind(p.token, p.eventId, p.pushId))); }
+    const unclaim = env.DB.prepare("DELETE FROM pushes WHERE event_id = ?1 AND push_id = ?2 AND status = 'claimed'");
+    try { await env.DB.batch(list.map((p) => unclaim.bind(p.eventId, p.pushId))); }
     catch (e) { console.error("[push] releasing unsent claims failed:", (e as Error)?.name); }
   };
   await takeBack(released);
@@ -371,11 +373,11 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     const doneAt = new Date(wentBack ? claimAt + MAX_RUN_MS : read).toISOString();
     latest = Math.max(latest, read);
     if (out?.some((o) => o.ok || o.usable)) answered++;
-    const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4, sent_at = ?5 WHERE token = ?1 AND event_id = ?2");
+    const update = env.DB.prepare("UPDATE pushes SET status = ?3, ticket = ?4, sent_at = ?5 WHERE event_id = ?1 AND push_id = ?2");
     const stmts = batch.map((p, j) => {
       const o = out?.[j];
       if (o?.ok) accepted++;
-      return update.bind(p.token, p.eventId, o?.ok ? "sent" : "failed", o ? (o.ok ? o.id : o.error) : "request failed", doneAt);
+      return update.bind(p.eventId, p.pushId, o?.ok ? "sent" : "failed", o ? (o.ok ? o.id : o.error) : "request failed", doneAt);
     });
     // A phone Expo says is gone is unregistered (its history stays, see unregister), unless it signed up again since
     // it was read: the answer is about the earlier sign-up (Codex alerts r3 F2).

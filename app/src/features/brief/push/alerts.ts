@@ -94,7 +94,7 @@ const NOT_SAVED = 'This phone could not save the alert setting. Free some space 
 
 const NOT_READ = 'This phone could not read the alert setting. Try again in a moment, or restart the app.'
 const NOT_DELIVERED =
-  'Our last alert may not have reached this phone. It is in your brief, and the next one is sent as usual.'
+  'Our last alert may not have reached this phone. Your brief shows what matters now, and the next alert is sent as usual.'
 
 // The backend removed this phone and this phone does not know it: its last save failed (Codex alerts r2 F3).
 class RemovedEarlier extends Error {}

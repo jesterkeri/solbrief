@@ -113,7 +113,7 @@ export async function readJson(req: Request): Promise<unknown | null> {
 
 // The app numbers its requests (x-change): each one higher than every earlier one from that phone, whatever its
 // clock says. The highest number applied is kept for each token, and a request that is not higher arrived late
-// (the app gave up on it) and changes nothing, on or off (Codex alerts r2 F1, F5).
+// (the app gave up on it) and changes nothing, on or off (Codex alerts r2 F1, F5), for as long as the number is kept.
 export function parseChange(v: string | null): number | null {
   return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : null;
 }
@@ -151,8 +151,9 @@ async function inOrder(env: Env, token: string, change: number | null, off: bool
     ).bind(token, change, mark, at, off ? 1 : 0),
     ...writes(`EXISTS (SELECT 1 FROM device_changes WHERE token = ?1 AND mark = '${mark}')`),
     env.DB.prepare(
-      `DELETE FROM device_changes WHERE token <> ?1 AND token NOT IN (SELECT token FROM devices) AND token NOT IN
-         (SELECT token FROM device_changes WHERE token NOT IN (SELECT token FROM devices) ORDER BY changed_at DESC LIMIT ?2)`,
+      // This request's own row counts as the newest, whatever its time says (Codex final r1 F3).
+      `DELETE FROM device_changes WHERE token NOT IN (SELECT token FROM devices) AND token NOT IN
+         (SELECT token FROM device_changes WHERE token NOT IN (SELECT token FROM devices) ORDER BY token = ?1 DESC, changed_at DESC LIMIT ?2)`,
     ).bind(token, CHANGES_KEPT),
     LATEST(env, token),
   ]);
@@ -173,6 +174,15 @@ export async function register(env: Env, r: Registration, now: Date, change: num
     // One phone, one place: the new token takes the old one's (Codex alerts r3 F11).
     `DELETE FROM devices WHERE token = ?2 AND ?2 <> ?1 AND ${ok}`,
   ).bind(r.token, r.replaces ?? r.token), env.DB.prepare(
+    // One phone, one history: its alerts move to the new token, the one being sent too, so the 30 minutes and "never
+    // the same event twice" hold across the change (Codex final r1 F2). Moved, not copied, so it never grows.
+    `INSERT INTO pushes (token, event_id, push_id, sent_at, status, ticket)
+     SELECT ?1, event_id, push_id, sent_at, status, ticket FROM pushes WHERE token = ?2 AND ?2 <> ?1 AND ${ok}
+     ON CONFLICT(token, event_id) DO UPDATE SET push_id = excluded.push_id, sent_at = excluded.sent_at, status = excluded.status, ticket = excluded.ticket
+     WHERE excluded.sent_at > pushes.sent_at`,
+  ).bind(r.token, r.replaces ?? r.token), env.DB.prepare(
+    `DELETE FROM pushes WHERE token = ?2 AND ?2 <> ?1 AND ${ok}`,
+  ).bind(r.token, r.replaces ?? r.token), env.DB.prepare(
     // Full: the phone unused the longest gives its place to a new one.
     `DELETE FROM devices WHERE (SELECT COUNT(*) FROM devices) >= ?2 AND NOT EXISTS (SELECT 1 FROM devices WHERE token = ?1)
        AND token = (SELECT token FROM devices WHERE updated_at < ?3 ORDER BY updated_at, token LIMIT 1) AND ${ok}`,
@@ -181,7 +191,7 @@ export async function register(env: Env, r: Registration, now: Date, change: num
      SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4) AND ${ok}
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
   ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES)]);
-  return late ?? (changes[2]! > 0 ? "registered" : "full");
+  return late ?? (changes[4]! > 0 ? "registered" : "full");
 }
 
 // The device's alert history in `pushes` stays: registering the same token again must not alert
