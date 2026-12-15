@@ -1,5 +1,5 @@
 import { cgGet } from "../coingecko";
-import { STARTER_TOKENS } from "../config";
+import { PRICE_TOKENS } from "../config";
 import { eventId } from "../id";
 import { insertEvents } from "../store";
 import type { Env, Event } from "../types";
@@ -23,7 +23,7 @@ export function moveBucket(pct: number): number {
 export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]> {
   const out: Event[] = [];
   const obj = (json && typeof json === "object" ? json : {}) as Record<string, { usd?: unknown; usd_24h_change?: unknown; last_updated_at?: unknown }>;
-  for (const t of STARTER_TOKENS) {
+  for (const t of PRICE_TOKENS) {
     const r = obj[t.coingeckoId];
     const pct = numberOrUndefined(r?.usd_24h_change);
     const usd = numberOrUndefined(r?.usd);
@@ -55,7 +55,7 @@ export async function parsePriceMoves(json: unknown, now: Date): Promise<Event[]
 
 export async function collectPrices(env: Env): Promise<number> {
   const json = await cgGet(env, "/simple/price", {
-    ids: STARTER_TOKENS.map((t) => t.coingeckoId).join(","),
+    ids: PRICE_TOKENS.map((t) => t.coingeckoId).join(","),
     vs_currencies: "usd",
     include_24hr_change: "true",
     include_last_updated_at: "true",

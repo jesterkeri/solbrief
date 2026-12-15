@@ -1,0 +1,51 @@
+import { useQuery } from '@tanstack/react-query'
+
+import { API_URL } from './brief-api'
+import { STARTER_TOKENS } from './profile'
+
+export type TokenPrice = { change24h: number | null; updatedAt: string | null; usd: number }
+export type Prices = Record<string, TokenPrice>
+
+// One request for every token the backend watches, so all phones share its one cached answer and the server
+// is not told which of them this person follows.
+const PRICES_PATH = `/coingecko/price?ids=${STARTER_TOKENS.map((t) => t.coingeckoId).join(',')}`
+
+const fin = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+// CoinGecko's /simple/price answer, keyed by our symbols. A token with no usable price is left out, and the
+// screen says so; nothing is filled in.
+export function parsePrices(body: unknown): Prices {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new Error('The prices from the server were not in the expected shape.')
+  }
+  const out: Prices = {}
+  for (const t of STARTER_TOKENS) {
+    const r = (body as Record<string, Record<string, unknown> | null | undefined>)[t.coingeckoId]
+    const usd = fin(r?.usd)
+    if (usd === null || usd <= 0) continue
+    const at = fin(r?.last_updated_at)
+    const d = at === null ? null : new Date(at * 1000)
+    out[t.symbol] = {
+      change24h: fin(r?.usd_24h_change),
+      updatedAt: d && !Number.isNaN(d.getTime()) ? d.toISOString() : null,
+      usd,
+    }
+  }
+  return out
+}
+
+export function usePrices(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryFn: async () => {
+      if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no prices.')
+      const res = await fetch(`${API_URL}${PRICES_PATH}`)
+      if (!res.ok) throw new Error(`The server answered ${res.status} for the prices.`)
+      return parsePrices(await res.json())
+    },
+    queryKey: ['prices'],
+    // The backend asks CoinGecko at most once a minute.
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  })
+}

@@ -163,7 +163,9 @@ export function BriefFeatureSetup() {
           ))}
         </View>
       ),
-      sub: 'Your brief watches them for big price moves and pulled liquidity.',
+      sub: `Your brief watches them for big price moves, and ${STARTER_TOKENS.filter((t) => t.pool)
+        .map((t) => t.symbol)
+        .join(', ')} for pulled liquidity too.`,
       title: `Pick up to ${MAX_SIGNUP_TOKENS} tokens`,
     },
     watch: {

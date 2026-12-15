@@ -6,9 +6,11 @@ import { useBrief } from '@/features/brief/data/brief-api'
 import type { Brief, BriefItem } from '@/features/brief/data/brief-types'
 import { describeEvent, observedLabel } from '@/features/brief/data/describe-event'
 import { briefQuery } from '@/features/brief/data/profile'
+import { usePrices } from '@/features/brief/data/prices-api'
 import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
 import { Body, Box, Chip, Heading, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import { TokenPrices } from '@/features/brief/ui/token-prices'
 
 function openEvent(id: string) {
   router.navigate({ params: { id }, pathname: '/event/[id]' })
@@ -65,6 +67,10 @@ export function BriefFeatureFeed() {
   const query = replay ? replay.query : briefQuery(profile)
   const brief = useBrief(query, !!replay, profile.done || !!replay)
 
+  // Live prices of the tokens this person follows; Demo replay has none (its events are samples).
+  const tokens = !replay && profile.done && profile.watch.market ? profile.tokens : []
+  const prices = usePrices(tokens.length > 0)
+
   if (!profile.done && !replay) return <BriefFeatureSetup />
 
   const b = brief.data
@@ -77,7 +83,10 @@ export function BriefFeatureFeed() {
       refreshControl={
         replay ? undefined : (
           <RefreshControl
-            onRefresh={() => void brief.refetch()}
+            onRefresh={() => {
+              void brief.refetch()
+              if (tokens.length) void prices.refetch()
+            }}
             refreshing={brief.isRefetching}
             tintColor={c.primary}
           />
@@ -119,6 +128,8 @@ export function BriefFeatureFeed() {
           </Body>
         </Box>
       ) : null}
+
+      {tokens.length ? <TokenPrices prices={prices} tokens={tokens} /> : null}
 
       {b && rest.length ? (
         <Section title={lead ? 'Also in your brief' : 'What happened'}>

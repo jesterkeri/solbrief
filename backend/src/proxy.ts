@@ -1,5 +1,5 @@
 import { cgGet } from "./coingecko";
-import { NETWORK, STARTER_TOKENS } from "./config";
+import { NETWORK, PRICE_TOKENS, STARTER_TOKENS } from "./config";
 import type { Env } from "./types";
 
 // Allowlist: the only CoinGecko routes the app can reach. Anything else is 404.
@@ -33,7 +33,7 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
   switch (route) {
     case "price": {
       allowedKeys(["ids"]);
-      const allowed = new Set(STARTER_TOKENS.map((t) => t.coingeckoId));
+      const allowed = new Set(PRICE_TOKENS.map((t) => t.coingeckoId));
       const ids = [...new Set((q.get("ids") ?? "").split(",").filter(Boolean))].sort();
       if (ids.length === 0 || ids.length > allowed.size || !ids.every((i) => allowed.has(i))) throw new BadRequest("bad ids");
       return { path: "/simple/price", params: { ids: ids.join(","), vs_currencies: "usd", include_24hr_change: "true", include_last_updated_at: "true" }, ttl: TTL.price };

@@ -24,12 +24,22 @@ export const EMPTY_PROFILE: Profile = {
   watch: { dev: false, market: false, work: false },
 }
 
-// The tokens the backend watches (backend/src/config.ts STARTER_TOKENS). Signup picks up to 3.
-export const STARTER_TOKENS = [
-  { name: 'Jupiter', symbol: 'JUP' },
-  { name: 'Bonk', symbol: 'BONK' },
-  { name: 'Solana', symbol: 'SOL' },
-] as const
+// The tokens the backend watches (backend/src/config.ts PRICE_TOKENS; profile.test.ts checks they match).
+// Signup picks up to 3. `pool`: the backend also watches a pool of this token for withdrawals.
+export const STARTER_TOKENS: readonly { coingeckoId: string; name: string; pool?: true; symbol: string }[] = [
+  { coingeckoId: 'jupiter-exchange-solana', name: 'Jupiter', pool: true, symbol: 'JUP' },
+  { coingeckoId: 'bonk', name: 'Bonk', pool: true, symbol: 'BONK' },
+  { coingeckoId: 'solana', name: 'Solana', pool: true, symbol: 'SOL' },
+  { coingeckoId: 'seeker', name: 'Seeker', symbol: 'SKR' },
+  { coingeckoId: 'pudgy-penguins', name: 'Pudgy Penguins', symbol: 'PENGU' },
+  { coingeckoId: 'dogwifcoin', name: 'dogwifhat', symbol: 'WIF' },
+  { coingeckoId: 'pyth-network', name: 'Pyth Network', symbol: 'PYTH' },
+  { coingeckoId: 'jito-governance-token', name: 'Jito', symbol: 'JTO' },
+  { coingeckoId: 'raydium', name: 'Raydium', symbol: 'RAY' },
+  { coingeckoId: 'orca', name: 'Orca', symbol: 'ORCA' },
+  { coingeckoId: 'render-token', name: 'Render', symbol: 'RENDER' },
+  { coingeckoId: 'helium', name: 'Helium', symbol: 'HNT' },
+]
 export const MAX_SIGNUP_TOKENS = 3
 
 // Skill chips as the design names them, and the Superteam skill names each one matches. Listings

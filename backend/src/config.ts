@@ -58,6 +58,23 @@ export const STARTER_TOKENS: StarterToken[] = [
   },
 ];
 
+// Tokens watched for price moves only: no tracked pool, so no withdrawals. Id and mint of each were matched
+// against CoinGecko's own list (GET /coins/list?include_platform=true, platforms.solana) on 2026-12-15.
+export type PriceToken = Pick<StarterToken, "symbol" | "coingeckoId" | "mint">;
+export const PRICE_ONLY_TOKENS: PriceToken[] = [
+  { symbol: "SKR", coingeckoId: "seeker", mint: "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3" },
+  { symbol: "PENGU", coingeckoId: "pudgy-penguins", mint: "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv" },
+  { symbol: "WIF", coingeckoId: "dogwifcoin", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" },
+  { symbol: "PYTH", coingeckoId: "pyth-network", mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3" },
+  { symbol: "JTO", coingeckoId: "jito-governance-token", mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL" },
+  { symbol: "RAY", coingeckoId: "raydium", mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R" },
+  { symbol: "ORCA", coingeckoId: "orca", mint: "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE" },
+  { symbol: "RENDER", coingeckoId: "render-token", mint: "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof" },
+  { symbol: "HNT", coingeckoId: "helium", mint: "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux" },
+];
+// Every token whose price is collected and served (the app's token list, app/src/features/brief/data/profile.ts).
+export const PRICE_TOKENS: PriceToken[] = [...STARTER_TOKENS, ...PRICE_ONLY_TOKENS];
+
 export const WATCHED_PACKAGES = [
   "@solana/kit",
   "@solana/web3.js",

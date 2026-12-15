@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { briefQuery, EMPTY_PROFILE, parseProfile } from './profile.ts'
+import { briefQuery, EMPTY_PROFILE, parseProfile, STARTER_TOKENS } from './profile.ts'
 
 test('only the groups the user ticked are sent', () => {
   const p = {
@@ -40,4 +40,12 @@ test('a stored profile is read field by field', () => {
   assert.deepEqual(p.skills, ['Video'])
   assert.deepEqual(p.tokens, ['JUP', 'SOL', 'BONK'])
   assert.deepEqual(p.watch, { dev: false, market: true, work: false })
+})
+
+test('the token list is the one the backend collects prices and withdrawals for', async () => {
+  const config = await import(new URL('../../../../../backend/src/config.ts', import.meta.url).href)
+  const ids = (xs: readonly { coingeckoId: string; symbol: string }[]) =>
+    xs.map((t) => `${t.symbol} ${t.coingeckoId}`).sort()
+  assert.deepEqual(ids(STARTER_TOKENS), ids(config.PRICE_TOKENS))
+  assert.deepEqual(ids(STARTER_TOKENS.filter((t) => t.pool)), ids(config.STARTER_TOKENS))
 })

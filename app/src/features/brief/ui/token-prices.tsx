@@ -1,0 +1,60 @@
+import { Pressable, Text, View } from 'react-native'
+
+import { observedLabel, pct, price } from '@/features/brief/data/describe-event'
+import type { usePrices } from '@/features/brief/data/prices-api'
+import { STARTER_TOKENS } from '@/features/brief/data/profile'
+import { Box, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+
+// The followed tokens now: CoinGecko's price and 24 hour move, with its credit right under them. They are
+// context for the brief, so they sit below Today's one and are not ranked.
+export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
+  const c = usePalette()
+  const { data, error, isPending, refetch } = prices
+  const shown = tokens.flatMap((t) => data?.[t] ?? [])
+  // The oldest reading shown, so the time is never newer than any price above it.
+  const oldest = shown.map((p) => p.updatedAt ?? '').sort()[0]
+  return (
+    <Section title="Your tokens now">
+      <Box>
+        {tokens.map((symbol) => {
+          const p = data?.[symbol]
+          const move = p?.change24h == null ? null : pct(p.change24h)
+          const name = STARTER_TOKENS.find((t) => t.symbol === symbol)?.name ?? symbol
+          return (
+            <View accessible key={symbol} style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.ink, fontSize: 17, fontWeight: '800' }}>{symbol}</Text>
+                <Text style={{ color: c.ink3, fontSize: 13 }}>{name}</Text>
+              </View>
+              {p ? (
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ color: c.ink, fontSize: 17, fontWeight: '800' }}>{price(p.usd)}</Text>
+                  <Text style={{ color: c.ink2, fontSize: 13 }}>{move ? `${move} in 24 h` : 'No 24 h move'}</Text>
+                </View>
+              ) : (
+                <Text style={{ color: c.ink3, fontSize: 14 }}>{isPending ? 'Loading...' : 'No price right now'}</Text>
+              )}
+            </View>
+          )
+        })}
+        {error ? (
+          <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
+            <Text accessibilityRole="alert" style={{ color: c.ink2, flex: 1, fontSize: 14, lineHeight: 20 }}>
+              {data ? 'We could not update the prices.' : 'We could not load the prices.'}
+            </Text>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => void refetch()}>
+              <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </Box>
+      {shown.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 }}>
+          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+          {oldest ? <Text style={{ color: c.ink3, fontSize: 13 }}>{`Prices at ${observedLabel(oldest)}`}</Text> : null}
+        </View>
+      ) : null}
+    </Section>
+  )
+}
