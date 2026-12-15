@@ -1,0 +1,52 @@
+{
+  "now": "2026-12-11T14:05:00.000Z",
+  "sample": false,
+  "push": "sample_bounty_video",
+  "runnerUp": "BONK's 18% rise is something you only hold and do not follow, so it was not sent as an alert and stayed in your feed.",
+  "items": [
+    {
+      "event": {
+        "id": "sample_bounty_video",
+        "type": "opportunity",
+        "observedAt": "2026-12-11T09:15:00.000Z",
+        "deadline": "2026-12-12T10:00:00.000Z",
+        "subject": {
+          "listingSlug": "sample-60-second-explainer-video"
+        },
+        "evidence": {
+          "source": "superteam",
+          "title": "60-second explainer video for a Solana wallet",
+          "listingType": "bounty",
+          "rewardAmount": 1500,
+          "rewardToken": "USDC"
+        },
+        "requirements": {
+          "skills": ["Content", "Video"],
+          "region": ["Nigeria"]
+        }
+      },
+      "reasons": [
+        "This opportunity matches your skills: Video.",
+        "It is listed for your region.",
+        "It closes in 20 hours."
+      ],
+      "push": true
+    },
+    {
+      "event": {
+        "id": "sample_bonk_up",
+        "type": "price_move",
+        "observedAt": "2026-12-11T11:40:00.000Z",
+        "subject": {
+          "token": "BONK"
+        },
+        "evidence": {
+          "source": "coingecko",
+          "pctMove": 18
+        }
+      },
+      "reasons": ["BONK rose 18% in 24 hours.", "You hold BONK, which counts a little but never wins on its own."],
+      "push": false
+    }
+  ]
+}

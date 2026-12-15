@@ -8,6 +8,7 @@ import { describeEvent, observedLabel } from '@/features/brief/data/describe-eve
 import { briefQuery } from '@/features/brief/data/profile'
 import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
 import { Body, Box, Chip, Heading, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 function openEvent(id: string) {
   router.navigate({ params: { id }, pathname: '/event/[id]' })
@@ -20,34 +21,40 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
   const label = observedLabel(item.event.observedAt)
   const today = observedLabel(brief.now).split(', ')[1]
   const time = label.endsWith(`, ${today}`) ? label.split(', ')[0] : label
+  // The credit sits under the card, outside its button: inside it, TalkBack merges the link into the card
+  // and a double tap opens the event instead (adversary cgattr r3).
+  const credit = !brief.sample && item.event.evidence.source === 'coingecko'
   return (
-    <Pressable
-      accessibilityHint="Opens the evidence for this event."
-      accessibilityRole="button"
-      onPress={() => openEvent(item.event.id)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}
-    >
-      <Box tone={lead ? 'lead' : 'surf'}>
-        <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' }}>
-          <Chip label={lead ? "Today's one" : v.kind} tone={lead ? 'lead' : 'plain'} />
-          <Text style={{ color: c.ink3, fontSize: 13 }}>{time}</Text>
-        </View>
-        <Text style={{ color: c.ink, fontSize: lead ? 24 : 19, fontWeight: '900', lineHeight: lead ? 29 : 24 }}>
-          {v.title}
-        </Text>
-        {v.chips.length ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {v.chips.map((x) => (
-              <Chip key={x} label={x} />
-            ))}
+    <View style={{ gap: 6 }}>
+      <Pressable
+        accessibilityHint="Opens the evidence for this event."
+        accessibilityRole="button"
+        onPress={() => openEvent(item.event.id)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] })}
+      >
+        <Box tone={lead ? 'lead' : 'surf'}>
+          <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' }}>
+            <Chip label={lead ? "Today's one" : v.kind} tone={lead ? 'lead' : 'plain'} />
+            <Text style={{ color: c.ink3, fontSize: 13 }}>{time}</Text>
           </View>
-        ) : null}
-        <Body>{item.reasons.join(' ')}</Body>
-        <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>
-          {lead ? 'See the evidence  →' : 'Details  →'}
-        </Text>
-      </Box>
-    </Pressable>
+          <Text style={{ color: c.ink, fontSize: lead ? 24 : 19, fontWeight: '900', lineHeight: lead ? 29 : 24 }}>
+            {v.title}
+          </Text>
+          {v.chips.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {v.chips.map((x) => (
+                <Chip key={x} label={x} />
+              ))}
+            </View>
+          ) : null}
+          <Body>{item.reasons.join(' ')}</Body>
+          <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>
+            {lead ? 'See the evidence  →' : 'Details  →'}
+          </Text>
+        </Box>
+      </Pressable>
+      {credit ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13, paddingHorizontal: 4 }} /> : null}
+    </View>
   )
 }
 
@@ -63,7 +70,6 @@ export function BriefFeatureFeed() {
   const b = brief.data
   const lead = b?.items.find((i) => i.push)
   const rest = b?.items.filter((i) => !i.push) ?? []
-  const coingecko = b?.items.some((i) => i.event.evidence.source === 'coingecko')
 
   return (
     <ScrollView
@@ -122,13 +128,7 @@ export function BriefFeatureFeed() {
         </Section>
       ) : null}
 
-      {b ? (
-        <Text style={{ color: c.ink3, fontSize: 13 }}>
-          {[b.sample ? 'Sample events.' : '', coingecko && !b.sample ? 'Data by CoinGecko API.' : '']
-            .filter(Boolean)
-            .join(' ')}
-        </Text>
-      ) : null}
+      {b?.sample ? <Text style={{ color: c.ink3, fontSize: 13 }}>Sample events.</Text> : null}
     </ScrollView>
   )
 }

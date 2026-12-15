@@ -5,6 +5,7 @@ import { Card } from 'heroui-native/card'
 import { Pressable, Text, View } from 'react-native'
 
 import { $profile, $replay, saveProfile } from '@/features/brief/data/profile-store'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
@@ -79,7 +80,8 @@ export function SettingsFeatureEntry() {
         <ShellUiThemeSwitcher />
       </View>
       <View className="gap-1 py-3">
-        <Text className="w-full text-center text-muted">Data by CoinGecko API, Superteam Earn, npm</Text>
+        <CoinGeckoCredit className="w-full text-center text-muted" />
+        <Text className="w-full text-center text-muted">Opportunities from Superteam Earn, SDK releases from npm</Text>
         <Text className="w-full text-center text-muted">{`${appName} v${appVersion}`}</Text>
       </View>
     </ShellUiPage>

@@ -1,0 +1,53 @@
+{
+  "now": "2026-12-11T14:05:00.000Z",
+  "sample": false,
+  "push": "sample_jup_withdrawal",
+  "runnerUp": "\"60-second explainer video for a Solana wallet\" also qualified, but the $1,200,000 withdrawal from the SHACK / JUP pool mattered more to you, so it stayed in your feed.",
+  "items": [
+    {
+      "event": {
+        "id": "sample_jup_withdrawal",
+        "type": "liquidity_withdrawal",
+        "observedAt": "2026-12-11T14:02:00.000Z",
+        "subject": {
+          "token": "JUP",
+          "pool": "BEsACCmWexHxALNXE66XWWm2U1BmK41p541uAPz8dKcA"
+        },
+        "evidence": {
+          "source": "coingecko",
+          "amountUsd": 1200000
+        }
+      },
+      "reasons": ["You follow JUP.", "$1,200,000 was withdrawn from the SHACK / JUP pool in one transaction."],
+      "push": true
+    },
+    {
+      "event": {
+        "id": "sample_bounty_video",
+        "type": "opportunity",
+        "observedAt": "2026-12-11T09:15:00.000Z",
+        "deadline": "2026-12-12T10:00:00.000Z",
+        "subject": {
+          "listingSlug": "sample-60-second-explainer-video"
+        },
+        "evidence": {
+          "source": "superteam",
+          "title": "60-second explainer video for a Solana wallet",
+          "listingType": "bounty",
+          "rewardAmount": 1500,
+          "rewardToken": "USDC"
+        },
+        "requirements": {
+          "skills": ["Content", "Video"],
+          "region": ["Nigeria"]
+        }
+      },
+      "reasons": [
+        "This opportunity matches your skills: Video.",
+        "It is listed for your region.",
+        "It closes in 20 hours."
+      ],
+      "push": false
+    }
+  ]
+}
