@@ -20,7 +20,7 @@ Sol Brief tells you the one thing happening on Solana right now that matters mos
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app never holds it: for its data it calls only our own backend, `GET /brief` ([brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12)), `GET /coingecko/price` ([prices-api.ts:12](app/src/features/brief/data/prices-api.ts#L12)), `GET /events?id=` for an alert's event, and `/devices` for alerts ([alerts.ts](app/src/features/brief/push/alerts.ts)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 877 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 882 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
 | **Size** | About 10,000 lines of TypeScript, plus about 17,700 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, go through the short setup (a wallet is optional there), open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
@@ -83,7 +83,7 @@ flowchart LR
   end
 ```
 
-Your profile lives on the phone and travels in the query of `GET /brief`, which stores nothing. Only if you turn on alerts does the backend keep something: this phone's push token and the answers the ranker uses, never your name ([profile.ts](app/src/features/brief/data/profile.ts), [devices.ts](backend/src/devices.ts)). Turning alerts off deletes the answers; the list of alerts already sent (push token, event id, time) stays, so none is ever sent twice, and so does the push token with the number of its last request (for 30 days), so a late request cannot turn them back on ([0004_push.sql](backend/migrations/0004_push.sql)).
+Your profile lives on the phone and travels in the query of `GET /brief`, which stores nothing. Only if you turn on alerts does the backend keep something: this phone's push token and the answers the ranker uses, never your name ([profile.ts](app/src/features/brief/data/profile.ts), [devices.ts](backend/src/devices.ts)). Turning alerts off deletes the answers; the list of alerts already sent (push token, event id, time) stays, so none is ever sent twice, and so does the push token with the number of its last request, so a late request cannot turn them back on ([0004_push.sql](backend/migrations/0004_push.sql)).
 
 | Built on | What it does here | Where |
 |---|---|---|
@@ -282,7 +282,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) (read every 15 minutes, stored once per token, 6-hour window and move bucket), and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 133 Vitest files, 499 passed and 1 skipped. App: 208 Node tests, and 170 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 134 Vitest files, 502 passed and 1 skipped. App: 208 Node tests, and 172 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
@@ -348,7 +348,7 @@ npm run android                   # local dev build on a device or emulator
 
 ## Honest limits
 
-- **Alerts have room for 100 phones.** The Free Workers plan gives each run 10 ms of CPU, so a run checks 25 phones; the app says so when it is full. An alert is sent at most once: if the push service fails, it is not retried.
+- **Alerts have room for 100 phones.** The Free Workers plan gives each run 10 ms of CPU, so a run checks 25 phones; the app says so when it is full. A phone that has not opened the app for 30 days then gives its place to a new one. Nothing proves that a registration comes from a real phone, so someone could fill the places on purpose. An alert is sent at most once: if the push service fails, it is not retried.
 - **Team responses are not verified or read back.** Anyone's wallet can sign a note, and the app does not yet read notes back onto the card; it says so on the card.
 - **Twelve tokens, and a tracked pool for three of them (JUP, BONK, SOL).** The pools are smaller ones that CoinGecko's `liquidity_events` endpoint supports, so live withdrawals over $25,000 are rare; the Demo replay shows one.
 - **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. On 15 Dec JUP fell 11.2% in 24 hours and became the first live CoinGecko event a brief ranked; no withdrawal had reached $25,000 by then. The readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).

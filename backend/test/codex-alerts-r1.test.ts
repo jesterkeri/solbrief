@@ -32,13 +32,33 @@ describe("a removed phone stays removed", () => {
     expect(held()).toEqual([A, B]);
   });
 
-  it("the numbers of removed phones are forgotten after 30 days, those of registered ones are kept", async () => {
+  it("the numbers of registered phones and of the last 500 others are kept", async () => {
     const { env, raw } = setup();
-    await call(env, "DELETE", A, 1000);
-    await call(env, "POST", C, 1000);
-    vi.setSystemTime(NOW.getTime() + 31 * 86_400_000);
-    await call(env, "DELETE", B, 1000);
-    expect(raw.prepare("SELECT token FROM device_changes ORDER BY token").all().map((r) => r.token)).toEqual([B, C]);
+    await call(env, "POST", C, 1);
+    await call(env, "DELETE", A, 1);
+    for (let i = 0; i < 500; i++) {
+      vi.setSystemTime(NOW.getTime() + (i + 1) * 1000);
+      await call(env, "DELETE", `ExponentPushToken[stranger${i}]`, 1);
+    }
+    const kept = raw.prepare("SELECT token FROM device_changes").all().map((r) => r.token);
+    expect([kept.length, kept.includes(C), kept.includes(A), kept.includes("ExponentPushToken[stranger0]")]).toEqual([501, true, false, true]);
+  });
+
+  it("when full, only a phone unused for 30 days gives its place, the oldest first, and a late request takes none", async () => {
+    const { env, held } = setup();
+    for (let i = 0; i < 100; i++) {
+      vi.setSystemTime(NOW.getTime() + i * 86_400_000);
+      await call(env, "POST", `ExponentPushToken[phone${String(i).padStart(3, "0")}]`, 1);
+    }
+    const day = (n: number) => vi.setSystemTime(NOW.getTime() + n * 86_400_000 + 1);
+    day(29);
+    expect((await call(env, "POST", A, 2)).status).toBe(503);
+    expect(held().length).toBe(100);
+    day(100);
+    expect((await call(env, "POST", A, 1)).status).toBe(409);
+    expect(held().length).toBe(100);
+    expect((await call(env, "POST", A, 3)).status).toBe(200);
+    expect([held().length, held().includes(A), held().includes("ExponentPushToken[phone000]"), held().includes("ExponentPushToken[phone001]")]).toEqual([100, true, false, true]);
   });
 
   it("a phone removed after its alert was claimed is not sent to, another claimed phone still is", async () => {
