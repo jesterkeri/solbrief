@@ -43,7 +43,7 @@ Event ids: `<pm|lw|op|sdk>_<32 hex>`, SHA-256 of the natural key (price move: co
 
 ## Starter tokens
 
-`src/config.ts` is the only place. SOL is PROVISIONAL. The liquidity-events endpoint only supports PumpSwap and Meteora DAMM v2 pools, so the tracked JUP and BONK pools are small long-tail pools; re-pick with the CoinGecko key if a better supported pool exists.
+`src/config.ts` holds the list the server uses; the app's copy is in `app/src/features/brief/data/profile.ts`, and a test keeps the two the same. SOL is PROVISIONAL. The liquidity-events endpoint only supports PumpSwap and Meteora DAMM v2 pools, so the tracked JUP and BONK pools are small long-tail pools; re-pick with the CoinGecko key if a better supported pool exists.
 
 ## Not built
 

@@ -13,11 +13,12 @@ const OLD_MS = 3_600_000
 // context for the brief, so they sit below Today's one and are not ranked.
 export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
   const c = usePalette()
-  const { data, dataUpdatedAt, error, isPending, refetch } = prices
+  const { data, dataUpdatedAt, error, errorUpdatedAt, isPending, refetch } = prices
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
   const oldest = shown.map((p) => p.updatedAt).sort()[0]
-  const old = !!oldest && dataUpdatedAt - Date.parse(oldest) > OLD_MS
+  // Judged at the last try, failed ones too, so a price kept through an outage becomes old.
+  const old = !!oldest && Math.max(dataUpdatedAt, errorUpdatedAt) - Date.parse(oldest) > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>

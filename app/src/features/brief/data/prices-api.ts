@@ -14,7 +14,7 @@ const fin = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : n
 
 // CoinGecko's /simple/price answer, keyed by our symbols. A token with no usable price, or a price with
 // no time, is left out, and the screen says so; nothing is filled in.
-export function parsePrices(body: unknown): Prices {
+export function parsePrices(body: unknown, now = Date.now()): Prices {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new Error('The prices from the server were not in the expected shape.')
   }
@@ -24,6 +24,8 @@ export function parsePrices(body: unknown): Prices {
     const usd = fin(r?.usd)
     const at = new Date((fin(r?.last_updated_at) ?? NaN) * 1000)
     if (usd === null || usd <= 0 || Number.isNaN(at.getTime())) continue
+    // A time far ahead is unreadable. A day of room, so a phone with a slow clock still gets its prices.
+    if (at.getTime() > now + 86_400_000) continue
     out[t.symbol] = {
       change24h: fin(r?.usd_24h_change),
       updatedAt: at.toISOString(),
