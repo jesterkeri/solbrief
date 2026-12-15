@@ -83,26 +83,28 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   if (route === "price") built.params.ids = PRICE_TOKENS.map((t) => t.coingeckoId).sort().join(",");
   const key = built.path + "?" + new URLSearchParams(built.params).toString();
   const now = Math.floor(Date.now() / 1000);
+  // A phone must not keep prices: an answer read again from its HTTP cache would look newer than it is (Codex prices r3 F1).
+  const ttl = route === "price" ? 0 : built.ttl;
   const hit = await cached(env, key, now);
-  if (hit !== null) return answer(hit, "HIT", built.ttl);
+  if (hit !== null) return answer(hit, "HIT", ttl);
 
   // Identical concurrent requests in this isolate share one refresh.
   const pending = inFlight.get(key);
   if (pending) {
     const { body, state } = await pending;
-    return answer(body, state === "STALE" ? state : "SHARED", built.ttl);
+    return answer(body, state === "STALE" ? state : "SHARED", ttl);
   }
   const call = refresh(env, route, built, key, now, fetchImpl);
   inFlight.set(key, call);
   try {
     const { body, state } = await call;
-    return answer(body, state, built.ttl);
+    return answer(body, state, ttl);
   } finally { inFlight.delete(key); }
 }
 
 function answer(body: string | null, state: State, ttl: number): Response {
   if (body === null || body === FAILURE_MARKER) return err(502, "upstream unavailable");
-  return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" ? "no-store" : `public, max-age=${ttl}` });
+  return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}` });
 }
 
 type State = "HIT" | "MISS" | "SHARED" | "STALE";

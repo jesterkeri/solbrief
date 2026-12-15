@@ -54,7 +54,7 @@ const contrast = (fg: RGB, bg: RGB) => {
 test("a chip on today's purple card is readable at both ends of the card's gradient", async () => {
   $replay.set(REPLAY_PERSONAS[0])
   await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } })}>
       <BriefFeatureFeed />
     </QueryClientProvider>,
   )

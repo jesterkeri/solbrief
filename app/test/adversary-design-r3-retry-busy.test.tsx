@@ -35,7 +35,7 @@ const { EMPTY_PROFILE } = require('@/features/brief/data/profile')
 test('Try again shows that its request is out', async () => {
   $replay.set(null)
   $profile.set({ ...EMPTY_PROFILE, done: true, watch: { dev: false, market: false, work: true } })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } })
   await render(
     <QueryClientProvider client={client}>
       <BriefFeatureFeed />

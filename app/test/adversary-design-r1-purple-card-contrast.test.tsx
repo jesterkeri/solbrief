@@ -63,7 +63,7 @@ function contrast(fg: string, bg: string) {
 test("text on a pulled-liquidity card that is not today's one is readable against the purple", async () => {
   $replay.set(REPLAY_PERSONAS[0])
   await render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } })}>
       <BriefFeatureFeed />
     </QueryClientProvider>,
   )

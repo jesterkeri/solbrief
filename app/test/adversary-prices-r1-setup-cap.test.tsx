@@ -19,7 +19,11 @@ const { BriefFeatureSetup } = require('@/features/brief/brief-feature-setup')
 const { $profile } = require('@/features/brief/data/profile-store')
 const { EMPTY_PROFILE, MAX_SIGNUP_TOKENS } = require('@/features/brief/data/profile')
 
-const wrap = (ui: ReactNode) => <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>
+const wrap = (ui: ReactNode) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })}>
+    {ui}
+  </QueryClientProvider>
+)
 
 test('ticking more than the allowed tokens never shows "N of 3" with N above 3, and what is saved is what was ticked', async () => {
   $profile.set(EMPTY_PROFILE)

@@ -16,7 +16,11 @@ const { BriefFeatureSetup } = require('@/features/brief/brief-feature-setup')
 const { $profile } = require('@/features/brief/data/profile-store')
 const { EMPTY_PROFILE } = require('@/features/brief/data/profile')
 
-const wrap = (ui: ReactNode) => <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>
+const wrap = (ui: ReactNode) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })}>
+    {ui}
+  </QueryClientProvider>
+)
 
 test('the "what should we watch" step does not promise pulled liquidity for every token the person picks', async () => {
   $profile.set(EMPTY_PROFILE)
