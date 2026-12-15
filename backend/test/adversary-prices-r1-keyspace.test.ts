@@ -12,7 +12,7 @@ describe("the price route's cache key space", () => {
     const rows = new Map<string, { body: string; exp: number }>();
     const db = { prepare: (sql: string) => ({ bind: (...a: unknown[]) => ({
       first: async () => { const r = rows.get(a[0] as string); return sql.startsWith("SELECT") && r && r.exp > (a[1] as number) ? { body: r.body } : null; },
-      run: async () => { rows.set(a[0] as string, { body: a[1] as string, exp: a[2] as number }); return {}; } }) }) };
+      run: async () => { rows.set(a[0] as string, { body: a[1] as string, exp: a[2] as number }); return { meta: { changes: 1 } }; } }) }) };
     const env = { DB: db as unknown as D1Database, COINGECKO_API_KEY: "SENTINEL_KEY_123" } as Env;
     let upstream = 0;
     const f = (async () => { upstream++; return new Response("{}"); }) as unknown as typeof fetch;

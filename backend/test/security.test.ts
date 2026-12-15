@@ -15,7 +15,7 @@ function fakeEnv(key?: string): Env {
     prepare(sql: string) {
       return { bind: (...a: unknown[]) => ({
         first: async () => { const r = rows.get(a[0] as string); return sql.startsWith("SELECT") && r && r.exp > (a[1] as number) ? { body: r.body } : null; },
-        run: async () => { rows.set(a[0] as string, { body: a[1] as string, exp: a[2] as number }); return {}; },
+        run: async () => { rows.set(a[0] as string, { body: a[1] as string, exp: a[2] as number }); return { meta: { changes: 1 } }; },
       }) };
     },
   };

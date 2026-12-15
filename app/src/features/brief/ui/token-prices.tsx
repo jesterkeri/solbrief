@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { AppState, Pressable, Text, View } from 'react-native'
 
 import { observedLabel, pct, price } from '@/features/brief/data/describe-event'
 import type { usePrices } from '@/features/brief/data/prices-api'
@@ -9,16 +10,32 @@ import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 // CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
 const OLD_MS = 3_600_000
 
+// The phone's clock, looked at again every half minute and when the app comes back to the front, so a price
+// grows old on screen even when no new request has finished.
+function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const look = () => setNow(Date.now())
+    const timer = setInterval(look, 30_000)
+    const sub = AppState.addEventListener('change', look)
+    return () => {
+      clearInterval(timer)
+      sub.remove()
+    }
+  }, [])
+  return now
+}
+
 // The followed tokens now: CoinGecko's price and 24 hour move, with its credit right under them. They are
 // context for the brief, so they sit below Today's one and are not ranked.
 export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
   const c = usePalette()
+  const now = useNow()
   const { data, dataUpdatedAt, error, errorUpdatedAt, isPending, refetch } = prices
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
   const oldest = shown.map((p) => p.updatedAt).sort()[0]
-  // Judged at the last try, failed ones too, so a price kept through an outage becomes old.
-  const old = !!oldest && Math.max(dataUpdatedAt, errorUpdatedAt) - Date.parse(oldest) > OLD_MS
+  const old = Math.max(now, dataUpdatedAt, errorUpdatedAt) - Math.min(...shown.map((p) => p.phoneTime)) > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>
