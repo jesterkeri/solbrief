@@ -2,6 +2,7 @@
 // Alerts on this phone, through the real offer card, Settings switch and sync hook: nothing is sent until the
 // user turns them on, the name never leaves the phone, and off means the backend was told.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
+import { AppState } from 'react-native'
 
 const mockDisk: Record<string, string> = {}
 jest.mock('react-native-mmkv', () => ({
@@ -193,4 +194,40 @@ test('a failed job does not block the next one', async () => {
   await act(async () => void (await turnOnAlerts(ME).catch(() => undefined)))
   await act(async () => void (await turnOnAlerts(ME)))
   expect($alerts.get().on).toBe(true)
+})
+
+test('a removal the server did not confirm is finished when the app is opened again', async () => {
+  const held = new Set<string>()
+  answer = async (c) => {
+    if (c.method === 'POST') held.add(c.body.token)
+    throw new TypeError('Network request failed')
+  }
+  await act(async () => void (await turnOnAlerts(ME)))
+  expect(held.size).toBe(1)
+  expect(JSON.parse(mockDisk['alerts:v1']!)).toMatchObject({ on: false, stale: ['ExponentPushToken[one]'] })
+  answer = async (c) => {
+    if (c.method === 'DELETE') held.delete(c.body.token)
+    return { ok: true, status: 200 }
+  }
+  await render(<Sync />)
+  await waitFor(() => expect($alerts.get().stale).toEqual([]))
+  expect(held.size).toBe(0)
+  expect($alerts.get().on).toBe(false)
+})
+
+test('an update that failed offline is sent when the app is opened again', async () => {
+  const listen = jest.spyOn(AppState, 'addEventListener')
+  $alerts.set(ON)
+  answer = async () => Promise.reject(new TypeError('Network request failed'))
+  await render(<Sync />)
+  await waitFor(() => expect($alerts.get().problem).toMatch(/could not reach/))
+  answer = ok
+  const change = listen.mock.calls.at(-1)![1] as (s: string) => void
+  await act(async () => change('active'))
+  await waitFor(() => expect($alerts.get().problem).toBeNull())
+  expect(calls).toHaveLength(2)
+  await act(async () => change('active'))
+  await idle()
+  expect(calls).toHaveLength(2)
+  listen.mockRestore()
 })

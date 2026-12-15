@@ -95,7 +95,7 @@ export default {
         if (!q) return J({ error: "bad request" }, 400);
         if (q.replay) return J(buildBrief(q.profile, REPLAY_EVENTS, new Date(REPLAY_NOW), true));
         const now = new Date();
-        return J(buildBrief(q.profile, await loadBriefEvents(env, now), now, false), 200, { "cache-control": "private, max-age=30" });
+        return J(buildBrief(q.profile, await loadBriefEvents(env, now, [...q.profile.followedTokens, ...Object.keys(q.profile.holdings)]), now, false), 200, { "cache-control": "private, max-age=30" });
       }
       const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
       if (m) return handleProxy(env, m[1]!, url);

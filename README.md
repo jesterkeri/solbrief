@@ -20,8 +20,8 @@ Sol Brief tells you the one thing happening on Solana right now that matters mos
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app only ever calls `GET /brief` on the backend ([brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 679 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
-| **Size** | About 6,800 lines of TypeScript, plus about 13,100 lines of tests. First commit 10 Dec 2026. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 784 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
+| **Size** | About 7,800 lines of TypeScript, plus about 15,200 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
 **Reviewing with an AI assistant?** Give it this README. Claims link to the code that does them. [Everything Sol Brief does](#everything-sol-brief-does) and [Under the hood](#under-the-hood) are the full reference, and the [code map](#code-map) says where each piece lives.
@@ -34,7 +34,7 @@ Someone active on Solana watches several things at once: the tokens they hold an
 
 Sol Brief makes that decision. Every event is scored against your profile by the same rules, and the app shows one winner with its reasons, then the rest of your brief in order, each with its own reasons. The person's job shrinks to reading one card.
 
-**One batch of events, four people, four different results.** The Demo replay ranks one fixed batch of four sample events from 11 Dec with the real engine on a fixed clock (14:05 UTC, 11 Dec), so a judge gets the same answer on any day ([brief.ts:77](backend/src/brief.ts#L77)). These results come from the live backend, in the words the app shows (the app rewords the backend's alert wording for the runner-up, [describe-event.ts:118](app/src/features/brief/data/describe-event.ts#L118)):
+**One batch of events, four people, four different results.** The Demo replay ranks one fixed batch of four sample events from 11 Dec with the real engine on a fixed clock (14:05 UTC, 11 Dec), so a judge gets the same answer on any day ([brief.ts:81](backend/src/brief.ts#L81)). These results come from the live backend, in the words the app shows (the app rewords the backend's alert wording for the runner-up, [describe-event.ts:118](app/src/features/brief/data/describe-event.ts#L118)):
 
 | Person | Today's one | Why, as the app says it | What waited, as the app says it |
 |---|---|---|---|
@@ -69,6 +69,7 @@ flowchart LR
     C --> D1[("D1: events")]
     D1 --> R["rank(): one pure function"]
     R --> B["GET /brief"]
+    R --> S["Push sender<br/>(phones with alerts on)"]
   end
   CG --> C
   ST --> C
@@ -77,11 +78,12 @@ flowchart LR
     P["Profile on the phone<br/>(MMKV)"] -->|query string| B
     B --> F["Feed: Today's one + the rest"]
     F --> E["Event card + evidence"]
+    S -->|Expo push| E
     E -->|Mobile Wallet Adapter| M["devnet SPL Memo"]
   end
 ```
 
-The profile never leaves the phone except as the query of one `GET /brief` request; the backend stores no user data ([brief.ts:26](backend/src/brief.ts#L26)).
+Your profile lives on the phone and travels in the query of `GET /brief`, which stores nothing. Only if you turn on alerts does the backend keep something: this phone's push token and the answers the ranker uses, never your name ([profile.ts](app/src/features/brief/data/profile.ts), [devices.ts](backend/src/devices.ts)). Turning alerts off deletes the answers; the list of alerts already sent (push token, event id, time) stays, so none is ever sent twice ([0004_push.sql](backend/migrations/0004_push.sql)).
 
 | Built on | What it does here | Where |
 |---|---|---|
@@ -89,7 +91,7 @@ The profile never leaves the phone except as the query of one `GET /brief` reque
 | Mobile Wallet Adapter | Connect, then sign and send the memo transaction | [app-providers.tsx:35](app/src/features/core/data-access/app-providers.tsx#L35), [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx) |
 | Solana Kit + `@solana-program/memo` | Builds the v0 memo transaction, wallet as fee payer | [execute-wallet-sign-and-send-transaction.tsx](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx) |
 | `@solana-mobile/skr-domain`, `@solana-mobile/skr-genesis-token` | `.skr` name and Seeker verified chip on the wallet screen | [wallet/data-access](app/src/features/wallet/data-access) |
-| Expo Notifications | Push token and tap-to-open-event deep link | [push](app/src/features/brief/push) |
+| Expo Notifications | The alert itself, this phone's push token, and tap-to-open-event deep link | [push](app/src/features/brief/push) |
 | Cloudflare Workers, D1, Durable Objects | Backend, storage, the 5-minute collector schedule | [index.ts](backend/src/index.ts), [ticker.ts](backend/src/ticker.ts), [migrations](backend/migrations) |
 
 ## Why it is built this way
@@ -102,7 +104,7 @@ The profile never leaves the phone except as the query of one `GET /brief` reque
 
 **Every item explains itself in words.** Scores stay inside the engine. The app shows sentences built at the moment each event was scored ("You follow JUP.", "It closes in 20 hours."), plus a short *What we don't know* on market events, because a withdrawal does not tell you who made it or why.
 
-**The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app makes one kind of request, `GET /brief`, and sends your profile as its query; the Worker stores no user data.
+**The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app talks only to that Worker: `GET /brief` for the brief, and `/devices` when you turn alerts on or off.
 
 **A response is a signed statement, not a payment.** On a market event's Team response card, the connected wallet signs a one-line SPL Memo on devnet, such as `solbrief:v1:<eventId>:planned_migration`. No tokens move, the statement is tied to the exact event, and a judge can try it for free with devnet SOL. This build does not check that the wallet belongs to the team, and the card says so.
 
@@ -124,7 +126,7 @@ CoinGecko is where every market event comes from; without it the brief has no to
 - **Connect.** `MobileWalletProvider` from `@wallet-ui/react-native-kit` with the identity *Sol Brief* ([app-providers.tsx:35](app/src/features/core/data-access/app-providers.tsx#L35)). The Wallet tab shows the account, devnet balance and recent transactions with explorer links.
 - **Sign.** The Team response card checks the cluster really is devnet by its genesis hash ([devnet.ts](app/src/features/brief/devnet.ts)), builds a v0 transaction with one SPL Memo, `solbrief:v1:<eventId>:<status>` ([solbrief-memo.ts](app/src/features/brief/memo/solbrief-memo.ts)), checks the balance covers the fee, and calls `signAndSendTransactionMessageWithSigners` ([execute-wallet-sign-and-send-transaction.tsx:60](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L60)). The signature opens in the explorer.
 - **Seeker.** On a Seeker the account card shows the wallet's `.skr` domain and a **Seeker verified** chip when it holds the Seeker Genesis Token, both read from mainnet.
-- **Built for a phone.** A brief like this belongs in a notification: the engine already picks the single event that would be sent ([ranker.ts:379](backend/src/ranker.ts#L379)), and tapping a Sol Brief notification opens that event's page, from a cold start or a running app ([use-notification-deep-link.ts](app/src/features/brief/push/use-notification-deep-link.ts)). The page finds the event in a brief already loaded or in the current `/brief` response; an event no longer in either, or a backend that cannot be reached, shows a not-found or error page ([use-brief-event.ts](app/src/features/brief/data/use-brief-event.ts)). Sending alerts is off in this build (see [Honest limits](#honest-limits)).
+- **Built for a phone.** A brief like this belongs in a notification. Turn on alerts and the backend runs the same ranking for your phone, up to three times an hour, and sends the one event it picks: at most one alert every 30 minutes, never the same event twice, and none when nothing clears the bar ([push.ts](backend/src/push.ts), [alerts.ts](app/src/features/brief/push/alerts.ts)). Tapping it opens that event's page, from a cold start or a running app ([use-notification-deep-link.ts](app/src/features/brief/push/use-notification-deep-link.ts)); an event newer than the brief on screen is fetched first, and one that is gone, or a backend that cannot be reached, shows a not-found or error page ([use-brief-event.ts](app/src/features/brief/data/use-brief-event.ts)).
 
 ## Everything Sol Brief does
 
@@ -135,12 +137,12 @@ Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Wallet**, **Setting
 
 | Screen | What you see and do | File |
 |---|---|---|
-| Setup | Intro, how it works, your name, what to watch (Tokens and assets, Work and opportunities, Developer updates), up to 3 tokens (JUP, BONK, SOL), 10 skills, 28 regions, 5 SDKs with your major version. Stored on the phone only. | [brief-feature-setup.tsx](app/src/features/brief/brief-feature-setup.tsx), [profile.ts](app/src/features/brief/data/profile.ts) |
+| Setup | Intro, how it works, your name, what to watch (Tokens and assets, Work and opportunities, Developer updates), up to 3 tokens (JUP, BONK, SOL), 10 skills, 28 regions, 5 SDKs with your major version. Stored on the phone; the server keeps the answers only while alerts are on. | [brief-feature-setup.tsx](app/src/features/brief/brief-feature-setup.tsx), [profile.ts](app/src/features/brief/data/profile.ts) |
 | Your brief | *Today's one* with **See the evidence**, then *Also in your brief* (*What happened* when nothing was picked). Loading, error with **Try again**, and empty states ("Nothing needed you today"). Live briefs refresh on pull and every 5 minutes. | [brief-feature-feed.tsx](app/src/features/brief/brief-feature-feed.tsx) |
 | Event | *Why this is your one*, *What waited*, *Details*, *What we don't know*, the Team response card, evidence links (Solscan, CoinGecko, the listing, the release). | [brief-feature-event.tsx](app/src/features/brief/brief-feature-event.tsx), [describe-event.ts](app/src/features/brief/data/describe-event.ts) |
 | Demo replay | The fixed batch (08:30 Solana Kit 3.0, 09:15 video bounty, 11:40 BONK +18%, 14:02 $1.2M pulled from a JUP pool) and four people to replay it for. | [brief-feature-replay.tsx](app/src/features/brief/brief-feature-replay.tsx) |
 | Wallet | Connect, account with `.skr` name and Seeker chip, balance, activity grouped by date with explorer links. | [wallet](app/src/features/wallet) |
-| Settings | Demo replay, start setup again, cluster and RPC URL, notification test (gets this phone's push token), theme. | [settings-feature-entry.tsx](app/src/features/settings/settings-feature-entry.tsx) |
+| Settings | Alerts on or off, Demo replay, start setup again, cluster and RPC URL, notification test (gets this phone's push token), theme. | [settings-feature-entry.tsx](app/src/features/settings/settings-feature-entry.tsx) |
 
 </details>
 
@@ -166,6 +168,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 | Route | What it returns | File |
 |---|---|---|
 | `GET /brief` | The ranked brief for the profile in the query (`token`, `hold=SYM:usd`, `skill`, `region`, `pkg=name:major`, `replay=1`): `{now, sample, push, runnerUp, items[{event, reasons, push}]}`, at most 30 items. Unknown parameters are refused. | [brief.ts](backend/src/brief.ts) |
+| `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row | [index.ts](backend/src/index.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool}` | An allowlisted, D1-cached proxy for the tracked tokens and pools only | [proxy.ts](backend/src/proxy.ts) |
@@ -190,14 +193,14 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 <details>
 <summary><b>The same answer every time</b>: Demo replay</summary>
 
-`?replay=1` ranks a fixed batch of four sample events with the real `rank()` at a fixed clock, 14:05 UTC on 11 Dec ([brief.ts:77](backend/src/brief.ts#L77)). Responses carry `sample: true`, the app labels every card "Sample event for Demo replay, not live data", and no transaction or link is invented for a sample.
+`?replay=1` ranks a fixed batch of four sample events with the real `rank()` at a fixed clock, 14:05 UTC on 11 Dec ([brief.ts:81](backend/src/brief.ts#L81)). Responses carry `sample: true`, the app labels every card "Sample event for Demo replay, not live data", and no transaction or link is invented for a sample.
 
 </details>
 
 <details>
 <summary><b>Collectors that recover</b>: the schedule</summary>
 
-The Free Workers plan had no cron slot left, so a Durable Object alarm fires every 5 minutes and [schedule.ts](backend/src/schedule.ts) picks one collector group per tick: market (prices and liquidity) at :00, :15, :30 and :45, Superteam hourly at :05, npm four times a day, discovery at :20, :40 and :55. A late alarm catches up at most an hour of ticks; a tick that fails three times is given up on; any request re-arms a stopped chain ([ticker.ts](backend/src/ticker.ts)). Each run's outcome is stored in `collector_runs`.
+The Free Workers plan had no cron slot left, so a Durable Object alarm fires every 5 minutes and [schedule.ts](backend/src/schedule.ts) picks one collector group per tick: market (prices and liquidity) at :00, :15, :30 and :45, Superteam hourly at :05, npm four times a day, discovery at :20, :40 and :55, alerts at :10, :35 and :50. A late alarm catches up at most an hour of ticks; a tick that fails three times is given up on; any request re-arms a stopped chain ([ticker.ts](backend/src/ticker.ts)). Each run's outcome is stored in `collector_runs`.
 
 </details>
 
@@ -229,7 +232,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 | ✅ | Native Android app (Expo, React Native or Kotlin); no wrapped web apps | Expo / React Native, built as an APK by EAS | [app.json](app/app.json), [eas.json](app/eas.json) |
 | ✅ | Working wallet flow: connect and sign through Mobile Wallet Adapter | Connect, then sign and send a devnet memo from a market event's Team response card | [brief-team-response.tsx](app/src/features/brief/brief-team-response.tsx) |
 | ✅ | Coingecko API at the core, attributed wherever it is shown | Every market event comes from CoinGecko prices or onchain liquidity events; see [Attribution](#how-the-coingecko-api-is-used) | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) |
-| ✅ | Keep your API key out of the APK; never commit a key | Key is a Worker secret; the app calls only `GET /brief`; the example settings files hold no keys | [coingecko.ts:19](backend/src/coingecko.ts#L19), [brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12) |
+| ✅ | Keep your API key out of the APK; never commit a key | Key is a Worker secret; the app calls only our Worker, never CoinGecko; the example settings files hold no keys | [coingecko.ts:19](backend/src/coingecko.ts#L19), [brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12) |
 | ✅ | Deployed: works against devnet or mainnet | Backend live on Cloudflare; signing on devnet | [/health](https://solbrief-backend.jesterkeri.workers.dev/health) |
 
 **Eligibility**
@@ -278,7 +281,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) (read every 15 minutes, stored once per token, 6-hour window and move bucket), and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 99 Vitest files, 393 passed and 1 skipped. App: 206 Node tests, and 68 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 126 Vitest files, 475 passed and 1 skipped. App: 207 Node tests, and 102 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
@@ -288,7 +291,7 @@ app/                        Android app (Expo, React Native)
   src/features/brief/       The brief: setup, feed, event card, replay, team response
     data/                   GET /brief client, profile, event wording
     memo/                   The solbrief:v1 memo format
-    push/                   Push token and notification deep link
+    push/                   Alerts on this phone, push token and notification deep link
   src/features/wallet/      MWA connect, balance, activity, .skr and Seeker chip, memo transaction
   src/features/cluster/     Devnet by default, custom RPC
   test/                     Jest screen and routing tests
@@ -344,10 +347,10 @@ npm run android                   # local dev build on a device or emulator
 
 ## Honest limits
 
-- **Alerts are not sent in this build.** The engine picks the event a push would carry and the app opens the event's page from a tapped notification, but the push sender was held back for review before the deadline. Settings can still get the phone's push token for testing.
+- **Alerts have room for 100 phones.** The Free Workers plan gives each run 10 ms of CPU, so a run checks 25 phones; the app says so when it is full. An alert is sent at most once: if the push service fails, it is not retried.
 - **Team responses are not verified or read back.** Anyone's wallet can sign a note, and the app does not yet read notes back onto the card; it says so on the card.
 - **Three starter tokens and one tracked pool each.** The pools are smaller ones that CoinGecko's `liquidity_events` endpoint supports, so live withdrawals over $25,000 are rare; the Demo replay shows one.
-- **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. As of 14 Dec no tracked token had moved 8% and no withdrawal had reached $25,000, so no live CoinGecko event had been ranked yet; the readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).
+- **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. On 15 Dec JUP fell 11.2% in 24 hours and became the first live CoinGecko event a brief ranked; no withdrawal had reached $25,000 by then. The readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).
 
 ## License
 

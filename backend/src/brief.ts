@@ -56,18 +56,22 @@ export function parseBriefQuery(q: URLSearchParams): BriefQuery | null {
 // Events the brief can show at `now`: market moves of the last week, SDK majors and listings with no
 // deadline of the last two weeks, and every listing whose deadline is still ahead. Newest first, capped
 // separately (one query): collectors store every price bucket and every withdrawal, most below the
-// ranker's bar, so one shared cap let a busy market week push open listings out (adversary br2).
-export async function loadBriefEvents(env: Env, now: Date): Promise<Event[]> {
+// ranker's bar, so one shared cap let a busy market week push open listings out (adversary br2). With `tokens`
+// (the followed and held ones) only their market events are read: the ranker drops every other one, and a busy
+// pool elsewhere must not push the event of an alert out of the brief it opens (adversary alert-tap).
+export async function loadBriefEvents(env: Env, now: Date, tokens?: string[]): Promise<Event[]> {
   const iso = (ms: number) => new Date(ms).toISOString();
   const t = now.getTime();
   const rows = await env.DB.prepare(
     `SELECT * FROM (SELECT * FROM events WHERE type IN ('price_move', 'liquidity_withdrawal') AND observed_at > ?2
+                       AND (?6 IS NULL OR lower(trim(CASE WHEN json_valid(subject) THEN json_extract(subject, '$.token') END)) IN (SELECT value FROM json_each(?6)))
                      ORDER BY observed_at DESC, id LIMIT ?4)
      UNION ALL
      SELECT * FROM (SELECT * FROM events WHERE (type = 'sdk_major' AND observed_at > ?3)
                        OR (type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?3) OR deadline > ?1))
                      ORDER BY observed_at DESC, id LIMIT ?5)`,
-  ).bind(iso(t), iso(t - 7 * 24 * HOUR), iso(t - 14 * 24 * HOUR), MAX_MARKET, MAX_OTHER).all();
+  ).bind(iso(t), iso(t - 7 * 24 * HOUR), iso(t - 14 * 24 * HOUR), MAX_MARKET, MAX_OTHER,
+    tokens ? JSON.stringify(tokens.map((t) => t.toLowerCase())) : null).all();
   return rows.results.map((r) => rowToEvent(r as Record<string, unknown>));
 }
 

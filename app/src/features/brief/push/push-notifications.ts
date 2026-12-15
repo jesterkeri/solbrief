@@ -4,6 +4,8 @@ import * as Notifications from 'expo-notifications'
 import { AndroidImportance } from 'expo-notifications'
 import { Platform } from 'react-native'
 
+import { within } from '@/features/brief/push/within'
+
 export const BRIEF_CHANNEL_ID = 'brief'
 
 // Show the notification even when the app is in the foreground. Guarded: this runs when the root
@@ -48,7 +50,11 @@ export async function registerForPushNotifications({ ask = true }: { ask?: boole
       return { message: 'This build has no EAS project id, so it cannot get a push token.', status: 'error' }
     }
 
-    const { data } = await Notifications.getExpoPushTokenAsync({ projectId })
+    const { data } = await within(
+      15_000,
+      'the notification service did not answer. Check your connection and try again.',
+      Notifications.getExpoPushTokenAsync({ projectId }),
+    )
     return { status: 'granted', token: data }
   } catch (error) {
     return {
