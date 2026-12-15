@@ -176,3 +176,20 @@ test('sc3 fix: every runner-up variant that names an alert is said as "today\'s 
     'X also qualified, but Y mattered more to you, so it stayed in your feed.',
   )
 })
+
+test("the What waited line names today's one instead of repeating its figure (Codex cgattr r2)", async () => {
+  const { waitedLine } = await import('./describe-event.ts')
+  assert.equal(
+    waitedLine("JUP's 9.7% fall also qualified, but JUP's 11.2% fall mattered more to you, so it stayed in your feed."),
+    "JUP's 9.7% fall also qualified, but today's one mattered more to you, so it stayed in your feed.",
+  )
+  assert.equal(
+    waitedLine('"Two\nlines" also qualified, but "A\nB" mattered more to you, so it stayed in your feed.'),
+    '"Two\nlines" also qualified, but today\'s one mattered more to you, so it stayed in your feed.',
+  )
+  // Every other variant only goes through feedOnly.
+  assert.equal(
+    waitedLine('X mattered just as much, but only one alert is sent at a time, so it stayed in your feed.'),
+    "X mattered just as much, but only one is picked as today's one.",
+  )
+})

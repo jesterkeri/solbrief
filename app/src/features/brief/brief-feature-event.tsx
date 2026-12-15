@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native'
 
 import { BriefTeamResponse } from '@/features/brief/brief-team-response'
-import { describeEvent, feedOnly, observedLabel } from '@/features/brief/data/describe-event'
+import { describeEvent, observedLabel, waitedLine } from '@/features/brief/data/describe-event'
 import { useBriefEvent } from '@/features/brief/data/use-brief-event'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import { Body, Box, Chip, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
@@ -106,7 +106,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
         <Section title="What waited">
           <View testID="what-waited">
             <Box>
-              <Body>{feedOnly(brief.runnerUp)}</Body>
+              <Body>{waitedLine(brief.runnerUp)}</Body>
               {waitedCoinGecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
             </Box>
           </View>

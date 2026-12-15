@@ -129,6 +129,17 @@ export function feedOnly(text: string): string {
   return out
 }
 
+// The "What waited" line as the event page prints it. The backend's last template also repeats the winner's
+// own figure ("but JUP's 11.2% fall mattered more to you"); the winner is the page itself, so it is said as
+// "today's one". The box then carries one event's data only, the runner-up's, and one credit is enough
+// (Codex cgattr r2).
+export function waitedLine(text: string): string {
+  return feedOnly(text).replace(
+    / also qualified, but .+ mattered more to you, so it stayed in your feed\.$/s,
+    " also qualified, but today's one mattered more to you, so it stayed in your feed.",
+  )
+}
+
 // The credit CoinGecko's attribution guide lists for price and onchain data, and where it links.
 export const COINGECKO_CREDIT = 'Powered by CoinGecko API'
 export const COINGECKO_CREDIT_URL = 'https://www.coingecko.com/en/api/'

@@ -111,3 +111,24 @@ test('a runner-up line about a non-CoinGecko event gets no CoinGecko credit, eve
   expect(screen.getByText('Source: Superteam Earn.')).toBeTruthy()
   expect(screen.queryByText('Powered by CoinGecko API')).toBeNull()
 })
+
+test("a CoinGecko winner's figure is not repeated, uncredited, in a non-CoinGecko runner-up line (Codex cgattr r2)", async () => {
+  // The live backend's GET /brief?replay=1&token=JUP&skill=Video&region=Nigeria on 2026-12-15, with sample set
+  // to false: the JUP withdrawal is the pick and the Superteam bounty is the runner-up.
+  live = require('./fixtures/brief-live-jup-work.json')
+  expect(live.runnerUp).toMatch(/\$1,200,000/)
+  $replay.set(null)
+  await render(
+    <QueryClientProvider client={qc}>
+      <BriefFeatureEvent eventId={live.push} />
+    </QueryClientProvider>,
+  )
+  const box = within(await screen.findByTestId('what-waited'))
+  expect(
+    box.getByText(/ also qualified, but today's one mattered more to you, so it stayed in your feed\.$/),
+  ).toBeTruthy()
+  expect(box.queryByText(/1,200,000|JUP/)).toBeNull()
+  expect(box.queryByText('Powered by CoinGecko API')).toBeNull()
+  // The pick's own data keeps its credit, under its details.
+  expect(screen.getAllByText('Powered by CoinGecko API')).toHaveLength(1)
+})
