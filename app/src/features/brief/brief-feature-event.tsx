@@ -1,14 +1,33 @@
-import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Linking from 'expo-linking'
 import { router } from 'expo-router'
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, ScrollView, View } from 'react-native'
 
 import { BriefTeamResponse } from '@/features/brief/brief-team-response'
 import { describeEvent, observedLabel, waitedLine } from '@/features/brief/data/describe-event'
 import { useBriefEvent } from '@/features/brief/data/use-brief-event'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
-import { Body, Box, Chip, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import {
+  BackButton,
+  Backdrop,
+  Body,
+  Box,
+  CARD,
+  Chip,
+  gradient,
+  INK,
+  LILAC,
+  MainButton,
+  Notice,
+  Section,
+  Sticker,
+  T,
+  TokenLogo,
+  useInsets,
+  usePalette,
+} from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import { eventArt, eventLook } from '@/features/brief/ui/event-look'
+import { Motif } from '@/features/brief/ui/icons'
 
 const UNKNOWN: Record<string, string> = {
   liquidity_withdrawal: 'Who owns the wallet, or why it withdrew. Whether more withdrawals will follow.',
@@ -24,29 +43,20 @@ function open(url: string) {
 // The event page: what was observed, why it is in your brief, what waited, and the team response.
 export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) {
   const c = usePalette()
+  const insets = useInsets()
   const valid = isValidEventId(eventId)
   const { item, brief, loading, error } = useBriefEvent(valid ? eventId : undefined)
-
-  const back = (
-    <Pressable
-      accessibilityLabel="Back"
-      accessibilityRole="button"
-      hitSlop={12}
-      onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
-      style={{ alignSelf: 'flex-start', paddingVertical: 6 }}
-    >
-      <Ionicons color={c.ink} name="arrow-back" size={26} />
-    </Pressable>
-  )
+  const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'))
+  const top = Math.max(insets.top, 24) + 8
 
   const page = (children: React.ReactNode) => (
-    <ScrollView
-      contentContainerStyle={{ gap: 22, padding: 20, paddingBottom: 48, paddingTop: 52 }}
-      style={{ backgroundColor: c.bg, flex: 1 }}
-    >
-      {back}
-      {children}
-    </ScrollView>
+    <View style={{ backgroundColor: c.bg, flex: 1 }}>
+      <Backdrop />
+      <ScrollView contentContainerStyle={{ gap: 22, padding: 20, paddingTop: top }}>
+        <BackButton color={c.ink} fill={c.chip} onPress={goBack} />
+        {children}
+      </ScrollView>
+    </View>
   )
 
   if (!valid) return page(<Notice body="This link does not name a valid event." title="Event not found" tone="bad" />)
@@ -77,77 +87,157 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const waitedCoinGecko = !brief.sample && waited?.event.evidence.source === 'coingecko'
   const ownCoinGecko = !brief.sample && e.evidence.source === 'coingecko'
   const token = e.subject.token
-  return page(
-    <>
-      <View style={{ gap: 12 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {brief.sample ? <Chip label="Sample" /> : null}
-          <Chip label={item.push ? "Today's one" : v.kind} tone={item.push ? 'lead' : 'plain'} />
-          {v.chips.map((x) => (
-            <Chip key={x} label={x} />
-          ))}
-        </View>
-        <Text style={{ color: c.ink3, fontSize: 14 }}>{`Observed ${observedLabel(e.observedAt)}`}</Text>
-        <Text
-          accessibilityRole="header"
-          style={{ color: c.ink, fontSize: 30, fontWeight: '900', letterSpacing: -0.4, lineHeight: 34 }}
+  const look = eventLook(e)
+  // Purple and white for today's one and for pulled liquidity, the colour of its kind for the rest.
+  const purple = item.push || look.colour === 'purple'
+  const ink = purple ? '#FFFFFF' : INK
+  const onCard = purple ? 'dark' : 'light'
+  const action = v.link ?? v.proof
+  return (
+    <View style={{ backgroundColor: c.bg, flex: 1 }}>
+      <Backdrop />
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: (action ? 110 : 40) + insets.bottom }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            gradient(180, CARD[purple ? 'purple' : look.colour]),
+            {
+              borderBottomLeftRadius: 34,
+              borderBottomRightRadius: 34,
+              gap: 14,
+              overflow: 'hidden',
+              paddingBottom: 46,
+              paddingHorizontal: 20,
+              paddingTop: top,
+            },
+          ]}
         >
-          {v.title}
-        </Text>
-      </View>
-
-      <Section title={item.push ? 'Why this is your one' : 'Why it is in your brief'}>
-        {item.reasons.map((r) => (
-          <Body key={r}>{r}</Body>
-        ))}
-      </Section>
-
-      {item.push && brief.runnerUp ? (
-        <Section title="What waited">
-          <View testID="what-waited">
-            <Box>
-              <Body>{waitedLine(brief.runnerUp)}</Body>
-              {waitedCoinGecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
-            </Box>
+          <Motif color={ink} name={look.motif} opacity={purple ? 0.35 : 0.16} />
+          <View style={{ alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }}>
+            <BackButton color={ink} fill={purple ? 'rgba(255,255,255,0.18)' : 'rgba(14,11,20,0.14)'} onPress={goBack} />
+            {brief.sample ? <Sticker label="Sample" style={{ alignSelf: 'center' }} turn={3} /> : null}
           </View>
-        </Section>
-      ) : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Chip label={item.push ? "Today's one" : v.kind} onCard={onCard} tone={item.push ? 'lead' : 'plain'} />
+            <Chip label={`Observed ${observedLabel(e.observedAt)}`} onCard={onCard} />
+            {v.chips.map((x) => (
+              <Chip key={x} label={x} onCard={onCard} />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            <T accessibilityRole="header" color={ink} f="big" lh={35} size={32} style={{ flex: 1 }}>
+              {v.title}
+            </T>
+            {v.market && token ? (
+              <TokenLogo ring size={74} symbol={token} />
+            ) : (
+              <Image accessible={false} source={eventArt(e)} style={{ height: 84, width: 84 }} />
+            )}
+          </View>
+        </View>
 
-      <Section title="Details">
-        <Box>
-          {v.details.map((d) => (
-            <View key={d.label} style={{ flexDirection: 'row', gap: 12, justifyContent: 'space-between' }}>
-              <Text style={{ color: c.ink3, flexShrink: 0, fontSize: 14 }}>{d.label}</Text>
-              <Text
-                selectable
-                style={{ color: c.ink, flexShrink: 1, fontSize: 14, fontWeight: '700', textAlign: 'right' }}
-              >
-                {d.value}
-              </Text>
+        <View style={{ gap: 28, paddingHorizontal: 20, paddingTop: 26 }}>
+          <Section title={item.push ? 'Why this is your one' : 'Why it is in your brief'}>
+            {item.reasons.map((r) => (
+              <Body key={r}>{r}</Body>
+            ))}
+          </Section>
+
+          {item.push && brief.runnerUp ? (
+            <Section title="What waited">
+              <View testID="what-waited">
+                <Box>
+                  <Body>{waitedLine(brief.runnerUp)}</Body>
+                  {waitedCoinGecko ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} /> : null}
+                </Box>
+              </View>
+            </Section>
+          ) : null}
+
+          <Section title="Details">
+            <View>
+              {v.details.map((d, n) => (
+                <View
+                  key={d.label}
+                  style={{
+                    borderTopColor: c.line,
+                    borderTopWidth: n ? 1 : 0,
+                    flexDirection: 'row',
+                    gap: 14,
+                    justifyContent: 'space-between',
+                    paddingVertical: 14,
+                  }}
+                >
+                  <T color={c.ink2} f="semi" lh={20} size={14} style={{ flexShrink: 0 }}>
+                    {d.label}
+                  </T>
+                  <T f="bold" lh={20} selectable size={15} style={{ flexShrink: 1, textAlign: 'right' }}>
+                    {d.value}
+                  </T>
+                </View>
+              ))}
             </View>
-          ))}
-        </Box>
-        {ownCoinGecko ? (
-          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-        ) : (
-          <Text style={{ color: c.ink3, fontSize: 13 }}>
-            {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
-          </Text>
-        )}
-      </Section>
+            {ownCoinGecko ? (
+              <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+            ) : (
+              <T color={c.ink3} size={13}>
+                {brief.sample ? 'Sample event for Demo replay, not live data.' : `${v.source}.`}
+              </T>
+            )}
+          </Section>
 
-      {UNKNOWN[e.type] ? (
-        <Section title="What we don't know">
-          <Body muted>{UNKNOWN[e.type]}</Body>
-        </Section>
+          {UNKNOWN[e.type] ? (
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: LILAC,
+                  borderRadius: 13,
+                  height: 26,
+                  justifyContent: 'center',
+                  width: 26,
+                }}
+              >
+                <T color={INK} f="bold" size={14}>
+                  ?
+                </T>
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <T accessibilityRole="header" f="bold" lh={24} size={15}>
+                  {"What we don't know"}
+                </T>
+                <Body>{UNKNOWN[e.type]}</Body>
+              </View>
+            </View>
+          ) : null}
+
+          {v.market ? <BriefTeamResponse eventId={e.id} team={token} /> : null}
+          {v.link && v.proof ? (
+            <MainButton icon="external" kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} />
+          ) : null}
+        </View>
+      </ScrollView>
+      {action ? (
+        <View
+          pointerEvents="box-none"
+          style={{
+            backgroundImage: `linear-gradient(180deg, ${c.bg}00, ${c.bg} 55%)`,
+            bottom: 0,
+            left: 0,
+            paddingBottom: Math.max(insets.bottom, 12) + 10,
+            paddingHorizontal: 20,
+            paddingTop: 26,
+            position: 'absolute',
+            right: 0,
+          }}
+        >
+          <MainButton kind="light" label={action.label} onPress={() => open(action.url)} />
+        </View>
       ) : null}
-
-      {v.market ? <BriefTeamResponse eventId={e.id} team={token} /> : null}
-
-      <View style={{ gap: 10 }}>
-        {v.proof ? <MainButton kind="quiet" label={v.proof.label} onPress={() => open(v.proof!.url)} /> : null}
-        {v.link ? <MainButton label={v.link.label} onPress={() => open(v.link!.url)} /> : null}
-      </View>
-    </>,
+    </View>
   )
 }

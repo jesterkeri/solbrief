@@ -1,11 +1,9 @@
 import * as Clipboard from 'expo-clipboard'
-import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
 import { useState } from 'react'
-import { Text } from 'react-native'
 
 import { useLastTap } from '@/features/brief/push/last-tap'
 import { registerForPushNotifications, type PushRegistration } from '@/features/brief/push/push-notifications'
+import { Body, Box, MainButton, Section, T } from '@/features/brief/ui/brief-ui'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ToolsUiStatusAlert } from '@/features/tools/ui/tools-ui-status-alert'
 
@@ -18,13 +16,11 @@ export function BriefFeaturePushTest() {
 
   return (
     <ShellUiPage>
-      <Card className="gap-4 p-5">
-        <Card.Title className="text-xl font-bold">Notification test</Card.Title>
-        <Card.Description className="leading-relaxed">
-          Turn on notifications and copy this phone&apos;s push token.
-        </Card.Description>
-        <Button
-          isDisabled={busy}
+      <Box>
+        <Body>{"Turn on notifications and copy this phone's push token."}</Body>
+        <MainButton
+          busy={busy}
+          label={busy ? 'Working...' : 'Turn on notifications'}
           onPress={async () => {
             setBusy(true)
             try {
@@ -34,26 +30,22 @@ export function BriefFeaturePushTest() {
               setBusy(false)
             }
           }}
-          variant="outline"
-        >
-          {busy ? 'Working...' : 'Turn on notifications'}
-        </Button>
+        />
         {registration?.status === 'granted' ? (
           <>
-            <Text selectable className="font-mono text-sm text-neutral-700 dark:text-neutral-300">
+            <T lh={20} selectable size={14}>
               {registration.token}
-            </Text>
-            <Button
+            </T>
+            <MainButton
+              kind="light"
+              label={copy?.ok ? 'Copied' : 'Copy token'}
               onPress={() =>
                 Clipboard.setStringAsync(registration.token).then(
                   () => setCopy({ ok: true }),
                   (error: unknown) => setCopy({ message: String(error), ok: false }),
                 )
               }
-              variant="secondary"
-            >
-              {copy?.ok ? 'Copied' : 'Copy token'}
-            </Button>
+            />
             {copy && !copy.ok ? (
               <ToolsUiStatusAlert
                 description={`${copy.message}. Long-press the token above to select it instead.`}
@@ -66,24 +58,25 @@ export function BriefFeaturePushTest() {
         {registration?.status === 'error' ? (
           <ToolsUiStatusAlert description={registration.message} status="danger" title="No push token" />
         ) : null}
-      </Card>
-      <Card className="gap-2 p-5">
-        <Card.Title className="text-lg font-bold">Last notification tap</Card.Title>
-        {lastTap ? (
-          <Text selectable className="font-mono text-xs leading-5 text-neutral-700 dark:text-neutral-300">
-            {[
-              `result: ${lastTap.result}`,
-              `event id: ${lastTap.eventId} (from ${lastTap.source})`,
-              `action: ${lastTap.action}`,
-              `data keys: ${lastTap.contentKeys.join(', ') || 'none'}`,
-              `android data keys: ${lastTap.remoteKeys.join(', ') || 'none'}`,
-              `at: ${lastTap.at}`,
-            ].join('\n')}
-          </Text>
-        ) : (
-          <Card.Description>No notification tapped since the app started.</Card.Description>
-        )}
-      </Card>
+      </Box>
+      <Section title="Last notification tap">
+        <Box>
+          {lastTap ? (
+            <T lh={20} selectable size={13}>
+              {[
+                `result: ${lastTap.result}`,
+                `event id: ${lastTap.eventId} (from ${lastTap.source})`,
+                `action: ${lastTap.action}`,
+                `data keys: ${lastTap.contentKeys.join(', ') || 'none'}`,
+                `android data keys: ${lastTap.remoteKeys.join(', ') || 'none'}`,
+                `at: ${lastTap.at}`,
+              ].join('\n')}
+            </T>
+          ) : (
+            <Body>No notification tapped since the app started.</Body>
+          )}
+        </Box>
+      </Section>
     </ShellUiPage>
   )
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ScrollView, Text, TextInput, View } from 'react-native'
+import { Image, ScrollView, TextInput, View } from 'react-native'
 
+import { BriefConnect } from '@/features/brief/brief-connect'
 import {
   EMPTY_PROFILE,
   MAX_SIGNUP_TOKENS,
@@ -10,8 +11,23 @@ import {
   STARTER_TOKENS,
   type Profile,
 } from '@/features/brief/data/profile'
-import { saveProfile, useProfile } from '@/features/brief/data/profile-store'
-import { Body, Box, Heading, MainButton, Toggle, usePalette } from '@/features/brief/ui/brief-ui'
+import { saveProfile, useHideTabBar, useProfile } from '@/features/brief/data/profile-store'
+import { ART } from '@/features/brief/ui/art'
+import {
+  Backdrop,
+  BackButton,
+  Body,
+  Box,
+  FONT,
+  Heading,
+  INK,
+  MainButton,
+  SOLANA_PURPLE,
+  T,
+  Toggle,
+  useInsets,
+  usePalette,
+} from '@/features/brief/ui/brief-ui'
 
 type Step = 'intro' | 'how' | 'name' | 'watch' | 'tokens' | 'skills' | 'where' | 'repo'
 
@@ -30,10 +46,22 @@ function stepsFor(p: Profile): Step[] {
   ]
 }
 
-const toggle = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x])
+const HOW = [
+  { art: ART.eye, sub: 'Your tokens, work and code.', tag: 'We watch', turn: -5 },
+  { art: ART.bell, sub: 'Only the one that matters.', tag: 'We pick one', turn: 4 },
+  { art: ART.bubble, sub: 'And what waited.', tag: 'We say why', turn: -4 },
+]
+
+// The tilt of the tags in the design, repeated along a list.
+const TILT = [-3, 2, -2, 3, -1, 2]
+const tilt = (i: number) => TILT[i % TILT.length]!
+
+const toggle = <X,>(list: X[], x: X) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x])
 
 export function BriefFeatureSetup() {
   const c = usePalette()
+  const insets = useInsets()
+  useHideTabBar()
   const saved = useProfile()
   // Start setup again keeps the earlier answers, so editing one thing is quick.
   const [p, setP] = useState<Profile>({ ...EMPTY_PROFILE, ...saved, done: false })
@@ -45,44 +73,72 @@ export function BriefFeatureSetup() {
   const finish = () => saveProfile({ ...p, done: true })
 
   const nothingPicked = !p.watch.market && !p.watch.work && !p.watch.dev
-  const body: Record<Step, { title: string; sub?: string; content?: React.ReactNode; can?: boolean }> = {
+  const body: Record<
+    Exclude<Step, 'intro'>,
+    { title: string; sub?: string; content?: React.ReactNode; can?: boolean }
+  > = {
     how: {
       content: (
-        <View style={{ gap: 12 }}>
-          {[
-            ['We watch', 'Your tokens, work and code.'],
-            ['We pick one', 'Only the one that matters.'],
-            ['We say why', 'And what waited.'],
-          ].map(([t, s]) => (
-            <Box key={t}>
-              <Text style={{ color: c.ink, fontSize: 20, fontWeight: '900' }}>{t}</Text>
-              <Body>{s}</Body>
-            </Box>
+        <View style={{ gap: 26, paddingTop: 8 }}>
+          {HOW.map((h, n) => (
+            <View
+              key={h.tag}
+              style={{ alignItems: 'center', flexDirection: n % 2 ? 'row-reverse' : 'row', gap: 16, minHeight: 104 }}
+            >
+              <Image
+                accessible={false}
+                source={h.art}
+                style={{ height: 104, transform: [{ rotate: n % 2 ? '8deg' : '-8deg' }], width: 104 }}
+              />
+              <View style={{ alignItems: n % 2 ? 'flex-end' : 'flex-start', flexShrink: 1, gap: 10 }}>
+                <View
+                  style={{
+                    backgroundColor: c.tag,
+                    borderRadius: 999,
+                    elevation: 4,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    transform: [{ rotate: `${h.turn}deg` }],
+                  }}
+                >
+                  <T color={c.tagInk} f="tag" size={17} style={{ letterSpacing: 0.3, textTransform: 'uppercase' }}>
+                    {h.tag}
+                  </T>
+                </View>
+                <T lh={21} size={15} style={{ maxWidth: 200, textAlign: n % 2 ? 'right' : 'left' }}>
+                  {h.sub}
+                </T>
+              </View>
+            </View>
           ))}
         </View>
       ),
       title: "Here's how it works",
     },
-    intro: {
-      content: (
-        <View style={{ gap: 8 }}>
-          <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>DEVNET</Text>
-          <Body>One thing at a time that matters to you, and why. Only Solana.</Body>
-        </View>
-      ),
-      title: 'Sol Brief',
-    },
     name: {
       content: (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
+          <T f="semi" size={14}>
+            Your name
+          </T>
           <TextInput
             accessibilityLabel="Your name"
             autoCapitalize="words"
             maxLength={40}
             onChangeText={(name) => setP({ ...p, name })}
-            placeholder="Your name"
+            placeholder="First name or nickname"
             placeholderTextColor={c.ink3}
-            style={{ borderColor: c.line, borderRadius: 16, borderWidth: 1, color: c.ink, fontSize: 18, padding: 16 }}
+            style={{
+              backgroundColor: c.bg,
+              borderColor: c.outline,
+              borderRadius: 14,
+              borderWidth: 1,
+              color: c.ink,
+              fontFamily: FONT.body,
+              fontSize: 16,
+              minHeight: 56,
+              paddingHorizontal: 18,
+            }}
             value={p.name}
           />
           <Body muted>Stays on this phone. Change it any time in Settings.</Body>
@@ -94,13 +150,15 @@ export function BriefFeatureSetup() {
     repo: {
       can: Object.keys(p.packages).length > 0,
       content: (
-        <View style={{ gap: 10 }}>
-          {SDK_CHIPS.map((s) => {
-            const on = p.packages[s.pkg] !== undefined
-            return (
-              <View key={s.pkg} style={{ gap: 6 }}>
+        <View style={{ gap: 18 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {SDK_CHIPS.map((s, n) => {
+              const on = p.packages[s.pkg] !== undefined
+              return (
                 <Toggle
+                  key={s.pkg}
                   label={s.label}
+                  look="tag"
                   on={on}
                   onPress={() => {
                     const packages = { ...p.packages }
@@ -108,23 +166,29 @@ export function BriefFeatureSetup() {
                     else packages[s.pkg] = s.major
                     setP({ ...p, packages })
                   }}
-                  sub={on ? `Your repo is on ${s.pkg} ${p.packages[s.pkg]}.x` : s.pkg}
+                  turn={tilt(n)}
                 />
-                {on ? (
-                  <View style={{ flexDirection: 'row', gap: 8, paddingLeft: 8 }}>
-                    {[0, 1, 2, 3].map((m) => (
-                      <Toggle
-                        key={m}
-                        label={`${m}.x`}
-                        on={p.packages[s.pkg] === m}
-                        onPress={() => setP({ ...p, packages: { ...p.packages, [s.pkg]: m } })}
-                      />
-                    ))}
-                  </View>
-                ) : null}
+              )
+            })}
+          </View>
+          {SDK_CHIPS.filter((s) => p.packages[s.pkg] !== undefined).map((s) => (
+            <Box key={s.pkg}>
+              <View style={{ gap: 2 }}>
+                <T f="bold" size={15}>{`Which ${s.label} is your repo on?`}</T>
+                <T color={c.ink3} size={13}>{`${s.pkg} ${p.packages[s.pkg]}.x`}</T>
               </View>
-            )
-          })}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {[0, 1, 2, 3].map((m) => (
+                  <Toggle
+                    key={m}
+                    label={`${m}.x`}
+                    on={p.packages[s.pkg] === m}
+                    onPress={() => setP({ ...p, packages: { ...p.packages, [s.pkg]: m } })}
+                  />
+                ))}
+              </View>
+            </Box>
+          ))}
         </View>
       ),
       sub: 'Your brief tells you when one gets a new major version.',
@@ -133,11 +197,13 @@ export function BriefFeatureSetup() {
     skills: {
       can: p.skills.length > 0,
       content: (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {SKILL_CHIPS.map((s) => (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          {SKILL_CHIPS.map((s, n) => (
             <Toggle
               key={s.label}
               label={s.label}
+              look="tag"
+              turn={tilt(n)}
               on={p.skills.includes(s.label)}
               onPress={() => setP({ ...p, skills: toggle(p.skills, s.label) })}
             />
@@ -150,20 +216,27 @@ export function BriefFeatureSetup() {
     tokens: {
       can: p.tokens.length > 0,
       content: (
-        <View style={{ gap: 10 }}>
-          <Text
-            style={{ color: c.ink3, fontSize: 14 }}
-          >{`${p.tokens.length} of ${MAX_SIGNUP_TOKENS}${p.tokens.length >= MAX_SIGNUP_TOKENS ? '. Untick one to pick another.' : ''}`}</Text>
-          {STARTER_TOKENS.map((t) => (
-            <Toggle
-              disabled={p.tokens.length >= MAX_SIGNUP_TOKENS && !p.tokens.includes(t.symbol)}
-              key={t.symbol}
-              label={t.symbol}
-              on={p.tokens.includes(t.symbol)}
-              onPress={() => setP({ ...p, tokens: toggle(p.tokens, t.symbol) })}
-              sub={t.name}
-            />
-          ))}
+        <View style={{ gap: 14 }}>
+          <T
+            color={c.ink2}
+            f="semi"
+            size={14}
+          >{`${p.tokens.length} of ${MAX_SIGNUP_TOKENS}${p.tokens.length >= MAX_SIGNUP_TOKENS ? '. Untick one to pick another.' : ''}`}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 }}>
+            {STARTER_TOKENS.map((t) => (
+              <View key={t.symbol} style={{ width: '31.5%' }}>
+                <Toggle
+                  disabled={p.tokens.length >= MAX_SIGNUP_TOKENS && !p.tokens.includes(t.symbol)}
+                  label={t.symbol}
+                  look="tile"
+                  on={p.tokens.includes(t.symbol)}
+                  onPress={() => setP({ ...p, tokens: toggle(p.tokens, t.symbol) })}
+                  sub={t.name}
+                  token={t.symbol}
+                />
+              </View>
+            ))}
+          </View>
         </View>
       ),
       sub: `Your brief watches them for big price moves, and ${STARTER_TOKENS.filter((t) => t.pool)
@@ -176,19 +249,25 @@ export function BriefFeatureSetup() {
       content: (
         <View style={{ gap: 10 }}>
           <Toggle
+            art={ART.coin}
             label="Tokens and assets"
+            look="card"
             on={p.watch.market}
             onPress={() => setP({ ...p, watch: { ...p.watch, market: !p.watch.market } })}
             sub="Big price moves, and pulled liquidity where we track a pool"
           />
           <Toggle
+            art={ART.case}
             label="Work and opportunities"
+            look="card"
             on={p.watch.work}
             onPress={() => setP({ ...p, watch: { ...p.watch, work: !p.watch.work } })}
             sub="Bounties, projects and hackathons that fit you"
           />
           <Toggle
+            art={ART.laptop}
             label="Developer updates"
+            look="card"
             on={p.watch.dev}
             onPress={() => setP({ ...p, watch: { ...p.watch, dev: !p.watch.dev } })}
             sub="New major versions of Solana SDKs your repo uses"
@@ -216,22 +295,85 @@ export function BriefFeatureSetup() {
     },
   }
 
+  if (step === 'intro') return <BriefConnect onNext={next} />
+
   const b = body[step]
+  const last = i === steps.length - 1
   return (
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
-      <ScrollView contentContainerStyle={{ gap: 24, padding: 24, paddingTop: 64 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ color: c.ink3, fontSize: 13 }}>{`Step ${i + 1} of ${steps.length}`}</Text>
+      <Backdrop flat />
+      <View
+        style={{
+          alignItems: 'center',
+          flexDirection: 'row',
+          gap: 8,
+          paddingHorizontal: 12,
+          paddingTop: Math.max(insets.top, 24) + 8,
+        }}
+      >
+        <BackButton color={c.ink} onPress={back} />
+        <Progress at={i} of={steps.length - 1} />
+        <View style={{ width: 48 }} />
+      </View>
+      <ScrollView
+        contentContainerStyle={{ gap: 22, padding: 24, paddingTop: 20 }}
+        key={step}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <Heading sub={b.sub} title={b.title} />
         {b.content}
       </ScrollView>
-      <View style={{ gap: 10, padding: 24, paddingBottom: 32 }}>
+      <View style={{ paddingBottom: Math.max(insets.bottom, 12) + 16, paddingHorizontal: 24, paddingTop: 10 }}>
         <MainButton
           disabled={b.can === false}
-          label={i === steps.length - 1 ? 'See my brief' : 'Continue'}
-          onPress={i === steps.length - 1 ? finish : next}
+          label={last ? 'See my brief' : 'Continue'}
+          onPress={last ? finish : next}
         />
-        {i > 0 ? <MainButton kind="quiet" label="Back" onPress={back} /> : null}
       </View>
+    </View>
+  )
+}
+
+// Where the person is: filled segments, a dot on the current one, and the count.
+function Progress({ at, of }: { at: number; of: number }) {
+  const c = usePalette()
+  return (
+    <View
+      accessibilityLabel={`Step ${at} of ${of}`}
+      accessible
+      style={{ alignItems: 'center', flex: 1, flexDirection: 'row', gap: 12, justifyContent: 'center' }}
+    >
+      <View style={{ flexDirection: 'row', flexShrink: 1, gap: 5, maxWidth: 190, width: '70%' }}>
+        {Array.from({ length: of }, (_, n) => (
+          <View
+            key={n}
+            style={{
+              backgroundColor: n < at ? SOLANA_PURPLE : c.track,
+              borderRadius: 4,
+              flex: 1,
+              height: 8,
+              justifyContent: 'center',
+            }}
+          >
+            {n === at - 1 ? (
+              <View
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderColor: INK,
+                  borderRadius: 7,
+                  borderWidth: 2.5,
+                  height: 14,
+                  position: 'absolute',
+                  right: -5,
+                  width: 14,
+                }}
+              />
+            ) : null}
+          </View>
+        ))}
+      </View>
+      <T color={c.ink2} f="semi" size={14}>{`${at}/${of}`}</T>
     </View>
   )
 }

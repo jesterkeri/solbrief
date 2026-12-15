@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { createMMKV, type MMKV } from 'react-native-mmkv'
 
 import { EMPTY_PROFILE, parseProfile, type Profile, type ReplayPersona } from './profile'
@@ -51,3 +51,13 @@ export const useProfile = (): Profile => useSyncExternalStore($profile.subscribe
 // Demo replay is a mode of the Brief tab, not saved: restarting the app returns to the user's own brief.
 export const $replay = store<ReplayPersona | null>(null)
 export const useReplay = () => useSyncExternalStore($replay.subscribe, $replay.get)
+
+// True while the setup is on the Brief tab, which then hides the tab bar.
+const $inSetup = store(false)
+export const useInSetup = () => useSyncExternalStore($inSetup.subscribe, $inSetup.get)
+export function useHideTabBar() {
+  useEffect(() => {
+    $inSetup.set(true)
+    return () => $inSetup.set(false)
+  }, [])
+}

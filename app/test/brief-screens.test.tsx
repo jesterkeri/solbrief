@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 
 const mockNavigate = jest.fn()
 const mockParams = { id: 'sample_jup_withdrawal' }
+jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), canGoBack: () => true, navigate: (...a: unknown[]) => mockNavigate(...a) },

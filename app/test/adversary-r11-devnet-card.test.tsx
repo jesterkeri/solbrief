@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 
 const mockGenesis = jest.fn()
 const mockSign = jest.fn()
+jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 jest.mock('@wallet-ui/react-native-kit', () => ({
   getExplorerUrl: () => 'x',
   useMobileWallet: () => ({ account: { address: 'A' }, connect: jest.fn(), getTransactionSigner: jest.fn() }),

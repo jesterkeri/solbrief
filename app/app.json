@@ -42,15 +42,30 @@
             "image": "./assets/images/splash-icon.png",
             "imageWidth": 76
           },
-          "backgroundColor": "#208AEF"
+          "backgroundColor": "#0B0710"
         }
       ],
       "expo-status-bar",
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/GoogleSansFlex-400.ttf",
+            "./assets/fonts/GoogleSansFlex-600.ttf",
+            "./assets/fonts/GoogleSansFlex-700.ttf",
+            "./assets/fonts/SBDisplay-W100-800.ttf",
+            "./assets/fonts/SBDisplay-W72-850.ttf",
+            "./assets/fonts/SBDisplay-W72-950.ttf",
+            "./assets/fonts/SBDisplay-W76-880.ttf",
+            "./assets/fonts/SBDisplay-W80-800.ttf",
+            "./assets/fonts/SBDisplay-W88-700.ttf"
+          ]
+        }
+      ],
       [
         "expo-notifications",
         {
-          "color": "#208AEF",
+          "color": "#9945FF",
           "defaultChannel": "brief"
         }
       ]

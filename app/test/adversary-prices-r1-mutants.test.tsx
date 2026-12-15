@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 
+jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-linking', () => ({ openURL: async () => true }))
 jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }))

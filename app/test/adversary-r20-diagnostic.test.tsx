@@ -5,6 +5,7 @@
 import { render, screen } from '@testing-library/react-native'
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }))
+jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({}) }))
 jest.mock('@/features/brief/push/push-notifications', () => ({ registerForPushNotifications: jest.fn() }))
 jest.mock('@/features/shell/ui/shell-ui-page', () => ({

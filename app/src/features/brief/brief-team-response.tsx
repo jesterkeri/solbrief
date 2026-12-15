@@ -1,9 +1,7 @@
 import { getExplorerUrl, useMobileWallet } from '@wallet-ui/react-native-kit'
 import * as Linking from 'expo-linking'
-import { Button } from 'heroui-native/button'
-import { Card } from 'heroui-native/card'
 import { useState } from 'react'
-import { Alert, Pressable, Text, View } from 'react-native'
+import { Alert, Pressable, View } from 'react-native'
 
 import { assertDevnetGenesis } from '@/features/brief/devnet'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
@@ -13,6 +11,7 @@ import {
   MAINTAINER_STATUSES,
   type MaintainerStatus,
 } from '@/features/brief/memo/solbrief-memo'
+import { Body, Box, Section, T, usePalette } from '@/features/brief/ui/brief-ui'
 import { ToolsUiStatusAlert } from '@/features/tools/ui/tools-ui-status-alert'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
@@ -28,6 +27,7 @@ type SignState =
 // Team response (the required Solana feature): the team behind a token signs a short status for this
 // event into a devnet SPL Memo through Mobile Wallet Adapter. Shown on the event page under the evidence.
 export function BriefTeamResponse({ eventId, team }: { eventId: string | undefined; team?: string }) {
+  const c = usePalette()
   const wallet = useMobileWallet()
   const { client, cluster } = useAppCluster()
   const [sign, setSign] = useState<SignState>({ kind: 'idle' })
@@ -79,57 +79,76 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
 
   const who = team ? `the ${team} team` : 'the team'
   return (
-    <Card className="gap-4 p-5">
-      <View className="gap-1">
-        <Card.Title className="text-xl font-bold">Team response</Card.Title>
-        <Card.Description className="leading-relaxed">
+    <Section title="Team response">
+      <Box>
+        <Body>
           {signed
             ? // Codex screens r2 F1: any wallet can sign, so the note is the user's own demo note, never a team's word.
               `You signed: ${MAINTAINER_STATUSES[signed.status]}. Signed with your own wallet on Solana devnet as a demo, not as proof you are ${who}.`
             : `Sign a short note about this event from your wallet on Solana devnet. This build does not check who signed a note and does not read notes back yet.`}
-        </Card.Description>
-        <Text className="pt-2 text-sm font-bold text-muted">{`DEMO: try it as ${who}. Your wallet signs a short note on Solana devnet, linked to this event. No tokens are transferred; your wallet pays the devnet network fee.`}</Text>
-      </View>
+        </Body>
+        <T
+          color={c.ink3}
+          lh={19}
+          size={13}
+        >{`DEMO: try it as ${who}. Your wallet signs a short note on Solana devnet, linked to this event. No tokens are transferred; your wallet pays the devnet network fee.`}</T>
 
-      {!isDevnet ? (
-        <ToolsUiStatusAlert
-          description="Switch the cluster to Devnet in Settings before signing."
-          status="danger"
-          title="Not on devnet"
-        />
-      ) : !wallet.account ? (
-        <WalletUiConnectButton connect={wallet.connect} size="lg">
-          Connect wallet
-        </WalletUiConnectButton>
-      ) : (
-        (Object.keys(MAINTAINER_STATUSES) as MaintainerStatus[]).map((status) => (
-          <Button
-            isDisabled={sign.kind === 'signing'}
-            key={status}
-            onPress={() => void signUpdate(status)}
-            variant="outline"
-          >
-            {sign.kind === 'signing' && sign.status === status ? 'Waiting for wallet...' : MAINTAINER_STATUSES[status]}
-          </Button>
-        ))
-      )}
-
-      {signed ? (
-        <Pressable
-          accessibilityHint="Opens this transaction in Solana Explorer."
-          accessibilityRole="link"
-          onPress={() => openExplorer(signed.signature)}
-        >
+        {!isDevnet ? (
           <ToolsUiStatusAlert
-            description={`${MAINTAINER_STATUSES[signed.status]}. Memo tx ${ellipsify(signed.signature)} (tap to open)`}
-            status="success"
-            title="Update signed"
+            description="Switch the cluster to Devnet in Settings before signing."
+            status="danger"
+            title="Not on devnet"
           />
-        </Pressable>
-      ) : null}
-      {sign.kind === 'failed' ? (
-        <ToolsUiStatusAlert description={sign.message} status="danger" title="Signing failed" />
-      ) : null}
-    </Card>
+        ) : !wallet.account ? (
+          <WalletUiConnectButton connect={wallet.connect}>Connect wallet</WalletUiConnectButton>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {(Object.keys(MAINTAINER_STATUSES) as MaintainerStatus[]).map((status) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: sign.kind === 'signing' }}
+                disabled={sign.kind === 'signing'}
+                key={status}
+                onPress={() => void signUpdate(status)}
+                style={({ pressed }) => ({
+                  alignItems: 'center',
+                  backgroundColor: c.chip,
+                  borderColor: c.outline,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  justifyContent: 'center',
+                  minHeight: 50,
+                  opacity: sign.kind === 'signing' ? 0.5 : pressed ? 0.8 : 1,
+                  paddingHorizontal: 18,
+                })}
+              >
+                <T f="button" size={15}>
+                  {sign.kind === 'signing' && sign.status === status
+                    ? 'Waiting for wallet...'
+                    : MAINTAINER_STATUSES[status]}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {signed ? (
+          <Pressable
+            accessibilityHint="Opens this transaction in Solana Explorer."
+            accessibilityRole="link"
+            onPress={() => openExplorer(signed.signature)}
+          >
+            <ToolsUiStatusAlert
+              description={`${MAINTAINER_STATUSES[signed.status]}. Memo tx ${ellipsify(signed.signature)} (tap to open)`}
+              status="success"
+              title="Update signed"
+            />
+          </Pressable>
+        ) : null}
+        {sign.kind === 'failed' ? (
+          <ToolsUiStatusAlert description={sign.message} status="danger" title="Signing failed" />
+        ) : null}
+      </Box>
+    </Section>
   )
 }

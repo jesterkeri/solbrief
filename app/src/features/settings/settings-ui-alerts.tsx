@@ -1,14 +1,12 @@
-import Ionicons from '@expo/vector-icons/Ionicons'
-import { Card } from 'heroui-native/card'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
 import { useProfile } from '@/features/brief/data/profile-store'
 import { removalPending, syncAlerts, turnOffAlerts, turnOnAlerts, useAlerts } from '@/features/brief/push/alerts'
-import { useTheme } from '@/features/shell/data-access/use-theme'
+import { Box, Row, SwitchLook, T, usePalette } from '@/features/brief/ui/brief-ui'
 
 export function SettingsUiAlerts() {
-  const { tintColor } = useTheme()
+  const c = usePalette()
   const profile = useProfile()
   const alerts = useAlerts()
   const { on, problem } = alerts
@@ -31,7 +29,7 @@ export function SettingsUiAlerts() {
 
   const trouble = failed ?? (on && !pending ? problem : null)
   return (
-    <Card className="gap-2 p-5">
+    <Box style={{ gap: 8, paddingHorizontal: 14, paddingVertical: 4 }}>
       <Pressable
         accessibilityLabel="Alerts"
         accessibilityRole="switch"
@@ -39,14 +37,20 @@ export function SettingsUiAlerts() {
         disabled={busy || locked}
         onPress={() => void run(on || pending ? turnOffAlerts : () => turnOnAlerts(profile))}
       >
-        <View className="flex-row items-center gap-2">
-          <Ionicons color={tintColor} name={on || pending ? 'notifications' : 'notifications-off-outline'} size={22} />
-          <Card.Title className="flex-1 text-xl font-bold">Alerts</Card.Title>
-          <Text className="text-base font-bold text-muted">
-            {busy ? 'Working...' : on ? 'On' : pending ? 'Not off yet' : 'Off'}
-          </Text>
-        </View>
-        <Card.Description className="pt-2 leading-relaxed">
+        <Row
+          icon="bell"
+          last
+          right={
+            <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
+              <T color={c.ink2} f="semi" size={14}>
+                {busy ? 'Working...' : on ? 'On' : pending ? 'Not off yet' : 'Off'}
+              </T>
+              <SwitchLook on={on || pending} />
+            </View>
+          }
+          title="Alerts"
+        />
+        <T color={c.ink2} lh={20} size={14} style={{ paddingBottom: 12 }}>
           {locked
             ? 'Finish setup on the Brief tab first, so there is something to alert you about.'
             : pending
@@ -54,20 +58,22 @@ export function SettingsUiAlerts() {
               : on
                 ? 'You get the one that matters most, at most one every 30 minutes. Tap to turn off and delete your answers from our server; an alert already on its way can still arrive.'
                 : 'Tap to get the one that matters most, at most one every 30 minutes. Your answers, not your name, are kept on our server until you turn this off.'}
-        </Card.Description>
+        </T>
       </Pressable>
       {trouble ? (
-        <Text accessibilityRole="alert" className="text-sm text-danger">
-          {trouble}
-        </Text>
+        <View style={{ paddingBottom: 12 }}>
+          <T accessibilityRole="alert" color={c.bad} lh={20} size={14}>
+            {trouble}
+          </T>
+        </View>
       ) : null}
       {on && problem && !pending && !busy ? (
         <Pressable accessibilityRole="button" hitSlop={8} onPress={() => void run(syncAlerts)}>
-          <Text className="text-base font-bold" style={{ color: tintColor }}>
+          <T color={c.primary} f="button" size={15} style={{ paddingBottom: 14 }}>
             Try again
-          </Text>
+          </T>
         </Pressable>
       ) : null}
-    </Card>
+    </Box>
   )
 }

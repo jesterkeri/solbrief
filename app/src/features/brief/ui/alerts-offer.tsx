@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { Image, View } from 'react-native'
 
 import { useProfile } from '@/features/brief/data/profile-store'
 import { declineAlerts, removalPending, turnOffAlerts, turnOnAlerts, useAlerts } from '@/features/brief/push/alerts'
-import { Body, Box, MainButton, Notice, usePalette } from '@/features/brief/ui/brief-ui'
+import { ART } from '@/features/brief/ui/art'
+import { Body, Box, MainButton, Notice, T } from '@/features/brief/ui/brief-ui'
 
 // Shown once on the user's own brief, after setup: the moment they can see what an alert would carry.
 export function AlertsOffer() {
-  const c = usePalette()
   const profile = useProfile()
   const alerts = useAlerts()
   const { asked, on } = alerts
@@ -18,7 +18,15 @@ export function AlertsOffer() {
   if (asked || on) return null
   return (
     <Box>
-      <Text style={{ color: c.ink, fontSize: 19, fontWeight: '900' }}>Get an alert when yours lands</Text>
+      <Image
+        accessible={false}
+        resizeMode="contain"
+        source={ART.bell3d}
+        style={{ alignSelf: 'center', height: 170, marginBottom: -6, marginTop: -4, width: 190 }}
+      />
+      <T accessibilityRole="header" f="button" lh={26} size={21}>
+        Get an alert when yours lands
+      </T>
       <Body>
         Only the one that matters most to you, at most one every 30 minutes, and none when nothing does. Your answers,
         not your name, are kept on our server until you turn alerts off in Settings.

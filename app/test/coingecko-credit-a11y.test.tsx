@@ -18,6 +18,7 @@ const mockProfile = JSON.stringify({
   tokens: ['JUP'],
   watch: { dev: false, market: true, work: false },
 })
+jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
 jest.mock('react-native-mmkv', () => ({
   createMMKV: () => ({
     getString: (k: string) => (k === 'profile:v1' ? mockProfile : undefined),

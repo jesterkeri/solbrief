@@ -1,10 +1,10 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { View } from 'react-native'
 
 import { REPLAY_PERSONAS, type ReplayPersona } from '@/features/brief/data/profile'
 import { $replay } from '@/features/brief/data/profile-store'
-import { Body, Box, Heading, MainButton, Section, Toggle, usePalette } from '@/features/brief/ui/brief-ui'
+import { Body, Box, Heading, MainButton, Screen, Section, T, Toggle, usePalette } from '@/features/brief/ui/brief-ui'
 
 const BATCH = [
   ['08:30', 'Solana Kit 3.0 is out'],
@@ -19,10 +19,7 @@ export function BriefFeatureReplay() {
   const c = usePalette()
   const [who, setWho] = useState<ReplayPersona>(REPLAY_PERSONAS[0])
   return (
-    <ScrollView
-      contentContainerStyle={{ gap: 22, padding: 20, paddingBottom: 48 }}
-      style={{ backgroundColor: c.bg, flex: 1 }}
-    >
+    <Screen contentStyle={{ paddingTop: 12 }}>
       <Heading
         sub="Replays the same four sample events from 11 Dec on a fixed clock, so you get the same result on any day."
         title="Demo replay"
@@ -31,15 +28,19 @@ export function BriefFeatureReplay() {
         <Box>
           {BATCH.map(([t, s]) => (
             <View key={t} style={{ flexDirection: 'row', gap: 12 }}>
-              <Text style={{ color: c.ink3, fontSize: 14, fontVariant: ['tabular-nums'] }}>{t}</Text>
-              <Text style={{ color: c.ink, flexShrink: 1, fontSize: 14, fontWeight: '700' }}>{s}</Text>
+              <T color={c.ink3} size={14} style={{ fontVariant: ['tabular-nums'] }}>
+                {t}
+              </T>
+              <T f="semi" lh={20} size={14} style={{ flexShrink: 1 }}>
+                {s}
+              </T>
             </View>
           ))}
         </Box>
       </Section>
       <Section title="Replay for someone who watches">
         {REPLAY_PERSONAS.map((p) => (
-          <Toggle key={p.id} label={p.title} on={who.id === p.id} onPress={() => setWho(p)} sub={p.sub} />
+          <Toggle key={p.id} look="card" label={p.title} on={who.id === p.id} onPress={() => setWho(p)} sub={p.sub} />
         ))}
       </Section>
       <Body muted>Sample events, not live data. Your own brief is not changed.</Body>
@@ -50,6 +51,6 @@ export function BriefFeatureReplay() {
           router.navigate('/')
         }}
       />
-    </ScrollView>
+    </Screen>
   )
 }

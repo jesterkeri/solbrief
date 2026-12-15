@@ -8,10 +8,13 @@ import type { PropsWithChildren, ReactNode } from 'react'
 
 import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
+import { setTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
 const identity: AppIdentity = { name: 'Sol Brief', uri: 'solbrief://' }
 const queryClient = new QueryClient()
+// The design is dark first; Settings switches it.
+setTheme('dark')
 const clusterConfig = createClusterProps()
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -33,7 +36,7 @@ function AppWalletProviders({ children }: PropsWithChildren) {
 
   return (
     <MobileWalletProvider cluster={cluster} identity={identity}>
-      <View className="flex-1 bg-white dark:bg-black">
+      <View style={{ flex: 1 }}>
         {children}
         <ShellUiThemeStatusBar />
       </View>

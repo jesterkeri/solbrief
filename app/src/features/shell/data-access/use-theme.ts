@@ -5,13 +5,15 @@ import { Uniwind, useUniwind } from 'uniwind'
 export type Theme = 'dark' | 'light' | 'system'
 export type ThemeOption = { label: string; name: Theme }
 
-const ACTIVE_TINT = '#208AEF'
-const BG_DARK = '#000000'
-const BG_LIGHT = '#FFFFFF'
-const FG_DARK = '#FAFAFA'
-const FG_LIGHT = '#111827'
-const MUTED_DARK = '#A3A3A3'
-const MUTED_LIGHT = '#6B7280'
+// The design's colours (features/brief/ui/brief-ui.tsx has the rest).
+const TINT_DARK = '#D4BBFF'
+const TINT_LIGHT = '#7A2FDE'
+const BG_DARK = '#0B0710'
+const BG_LIGHT = '#F4F1FA'
+const FG_DARK = '#F5F2FA'
+const FG_LIGHT = '#120C1C'
+const MUTED_DARK = '#A29DB5'
+const MUTED_LIGHT = '#6B6478'
 
 const themes: ThemeOption[] = [
   { label: 'Dark', name: 'dark' },
@@ -50,6 +52,7 @@ export function useTheme(): UseThemeResult {
   const isLight = theme === 'light'
   const backgroundColor = isLight ? BG_LIGHT : BG_DARK
   const foregroundColor = isLight ? FG_LIGHT : FG_DARK
+  const tintColor = isLight ? TINT_LIGHT : TINT_DARK
   const mutedColor = isLight ? MUTED_LIGHT : MUTED_DARK
 
   useEffect(() => {
@@ -60,8 +63,8 @@ export function useTheme(): UseThemeResult {
     activeTheme: hasAdaptiveThemes ? 'system' : theme,
     backgroundColor,
     foregroundColor,
-    iconColor: { default: mutedColor, selected: ACTIVE_TINT },
-    indicatorColor: isLight ? '#E6F4FE' : '#102A43',
+    iconColor: { default: mutedColor, selected: tintColor },
+    indicatorColor: isLight ? '#E6DAFF' : '#33205C',
     isDark,
     isLight,
     mutedColor,
@@ -69,11 +72,11 @@ export function useTheme(): UseThemeResult {
       headerShadowVisible: false,
       headerStyle: { backgroundColor },
       headerTitleAlign: 'left',
-      headerTintColor: ACTIVE_TINT,
+      headerTintColor: tintColor,
       headerTitleStyle: { color: foregroundColor },
     },
     theme,
     themes,
-    tintColor: ACTIVE_TINT,
+    tintColor,
   }
 }

@@ -1,9 +1,9 @@
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
 import { observedLabel, pct, price } from '@/features/brief/data/describe-event'
 import type { usePrices } from '@/features/brief/data/prices-api'
 import { STARTER_TOKENS } from '@/features/brief/data/profile'
-import { Box, Section, usePalette } from '@/features/brief/ui/brief-ui'
+import { Box, LIME, LIME_INK, Section, T, TokenLogo, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 // CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
@@ -21,35 +21,69 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
   const old = !!oldest && Math.max(dataUpdatedAt, errorUpdatedAt) - Date.parse(oldest) > OLD_MS
   return (
     <Section title="Your tokens now">
-      <Box>
-        {tokens.map((symbol) => {
+      <Box style={{ gap: 0, paddingVertical: 6 }}>
+        {tokens.map((symbol, n) => {
           const p = data?.[symbol]
           const move = p?.change24h == null ? null : pct(p.change24h)
+          const up = !!move?.startsWith('+')
           const name = STARTER_TOKENS.find((t) => t.symbol === symbol)?.name ?? symbol
           return (
-            <View accessible key={symbol} style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: c.ink, fontSize: 17, fontWeight: '800' }}>{symbol}</Text>
-                <Text style={{ color: c.ink3, fontSize: 13 }}>{name}</Text>
+            <View
+              accessible
+              key={symbol}
+              style={{
+                alignItems: 'center',
+                borderTopColor: c.line,
+                borderTopWidth: n ? 1 : 0,
+                flexDirection: 'row',
+                gap: 14,
+                paddingVertical: 14,
+              }}
+            >
+              <TokenLogo size={44} symbol={symbol} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <T f="button" size={16}>
+                  {symbol}
+                </T>
+                <T color={c.ink3} size={13}>
+                  {name}
+                </T>
               </View>
               {p ? (
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={{ color: c.ink, fontSize: 17, fontWeight: '800' }}>{price(p.usd)}</Text>
-                  <Text style={{ color: c.ink2, fontSize: 13 }}>{move ? `${move} in 24 h` : 'No 24 h move'}</Text>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <T f="button" size={17} style={{ fontVariant: ['tabular-nums'] }}>
+                    {price(p.usd)}
+                  </T>
+                  <View
+                    style={{
+                      backgroundColor: up ? LIME : c.chip,
+                      borderRadius: 999,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                    }}
+                  >
+                    <T color={up ? LIME_INK : c.ink2} f="semi" size={12}>
+                      {move ? `${move} in 24 h` : 'No 24 h move'}
+                    </T>
+                  </View>
                 </View>
               ) : (
-                <Text style={{ color: c.ink3, fontSize: 14 }}>{isPending ? 'Loading...' : 'No price right now'}</Text>
+                <T color={c.ink3} size={14}>
+                  {isPending ? 'Loading...' : 'No price right now'}
+                </T>
               )}
             </View>
           )
         })}
         {error ? (
-          <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
-            <Text accessibilityRole="alert" style={{ color: c.ink2, flex: 1, fontSize: 14, lineHeight: 20 }}>
+          <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10, paddingVertical: 12 }}>
+            <T accessibilityRole="alert" color={c.ink2} lh={20} size={14} style={{ flex: 1 }}>
               {data ? 'We could not update the prices.' : 'We could not load the prices.'}
-            </Text>
+            </T>
             <Pressable accessibilityRole="button" hitSlop={10} onPress={() => void refetch()}>
-              <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>Try again</Text>
+              <T color={c.primary} f="button" size={15}>
+                Try again
+              </T>
             </Pressable>
           </View>
         ) : null}
@@ -57,8 +91,12 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
       {shown.length ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 }}>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-          {oldest ? <Text style={{ color: c.ink3, fontSize: 13 }}>{`Prices at ${observedLabel(oldest)}`}</Text> : null}
-          {old ? <Text style={{ color: c.ink2, fontSize: 13 }}>These prices are over an hour old.</Text> : null}
+          {oldest ? <T color={c.ink3} size={13}>{`Prices at ${observedLabel(oldest)}`}</T> : null}
+          {old ? (
+            <T color={c.ink2} size={13}>
+              These prices are over an hour old.
+            </T>
+          ) : null}
         </View>
       ) : null}
     </Section>
