@@ -149,10 +149,14 @@ function inOrder<T>(job: () => Promise<T>): Promise<T> {
   return run
 }
 
+// Expo writes one phone's token in two ways; the backend keeps one of them, so the app does too and never takes the
+// other for a replaced token.
 const pushToken = (ms: number, asked: ReturnType<typeof registerForPushNotifications>) =>
-  within(ms, 'The notification service did not answer. Check your connection and try again.', asked).catch(
-    (e: unknown) => ({ message: messageOf(e), status: 'error' as const }),
-  )
+  within(ms, 'The notification service did not answer. Check your connection and try again.', asked)
+    .then((r) =>
+      r.status === 'error' ? r : { ...r, token: r.token.replace(/^ExpoPushToken\[/, 'ExponentPushToken[') },
+    )
+    .catch((e: unknown) => ({ message: messageOf(e), status: 'error' as const }))
 
 // Each returns null when it worked, or what to tell the user.
 export const turnOnAlerts = (profile: Profile): Promise<string | null> =>

@@ -10,7 +10,7 @@ CREATE TABLE devices (
 );
 
 -- The last change each phone asked for (on, off, new answers), so one that arrives late (a request the app gave up
--- on) changes nothing. Rows of phones that are not registered are deleted after 30 days, at the next removal.
+-- on) changes nothing. Kept for registered phones and for the last 500 others (devices.ts CHANGES_KEPT).
 CREATE TABLE device_changes (
   token      TEXT PRIMARY KEY,
   change     INTEGER NOT NULL,            -- the app's own count of its requests

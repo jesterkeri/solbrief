@@ -114,8 +114,12 @@ export async function readJson(req: Request): Promise<unknown | null> {
 export function parseChange(v: string | null): number | null {
   return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : null;
 }
-// Kept far longer than any request can live, then forgotten unless the phone is registered, so storage stays bounded.
-const CHANGE_KEPT_MS = 30 * 24 * 60 * 60_000;
+// Kept for every registered phone and for the last this many others, so strangers cannot grow storage (adversary
+// alerts r5).
+const CHANGES_KEPT = 500;
+// The app renews its registration on every start, so one this old belongs to a phone that no longer opens the app.
+// It keeps its place until a new phone needs it.
+const UNUSED_MS = 30 * 24 * 60 * 60_000;
 
 // A late request's answer: the highest number applied, and whether this phone is registered now. A phone that
 // lost its count (a reinstall) goes on from there.
@@ -134,6 +138,10 @@ async function inOrder(env: Env, token: string, change: number | null, at: strin
        WHERE excluded.change > device_changes.change`,
     ).bind(token, change, mark, at),
     ...writes(`EXISTS (SELECT 1 FROM device_changes WHERE token = ?1 AND mark = '${mark}')`),
+    env.DB.prepare(
+      `DELETE FROM device_changes WHERE token <> ?1 AND token NOT IN (SELECT token FROM devices) AND token NOT IN
+         (SELECT token FROM device_changes WHERE token NOT IN (SELECT token FROM devices) ORDER BY changed_at DESC LIMIT ?2)`,
+    ).bind(token, CHANGES_KEPT),
     env.DB.prepare("SELECT change, mark, EXISTS (SELECT 1 FROM devices WHERE token = ?1) AS registered FROM device_changes WHERE token = ?1").bind(token),
   ]);
   const now = rest.pop()!.results[0] as { change: number; mark: string; registered: number };
@@ -146,11 +154,15 @@ export async function register(env: Env, r: Registration, now: Date, change: num
   // One statement, so the cap cannot be raced past: a new token is inserted only while fewer than
   // MAX_DEVICES rows exist; an existing token is always updated.
   const { late, changes } = await inOrder(env, r.token, change, at, (ok) => [env.DB.prepare(
+    // Full: the phone unused the longest gives its place to a new one.
+    `DELETE FROM devices WHERE (SELECT COUNT(*) FROM devices) >= ?2 AND NOT EXISTS (SELECT 1 FROM devices WHERE token = ?1)
+       AND token = (SELECT token FROM devices WHERE updated_at < ?3 ORDER BY updated_at, token LIMIT 1) AND ${ok}`,
+  ).bind(r.token, MAX_DEVICES, new Date(now.getTime() - UNUSED_MS).toISOString()), env.DB.prepare(
     `INSERT INTO devices (token, profile, registered_at, updated_at)
      SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4) AND ${ok}
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
   ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES)]);
-  return late ?? (changes[0]! > 0 ? "registered" : "full");
+  return late ?? (changes[1]! > 0 ? "registered" : "full");
 }
 
 // The device's alert history in `pushes` stays: registering the same token again must not alert
@@ -158,8 +170,6 @@ export async function register(env: Env, r: Registration, now: Date, change: num
 export async function unregister(env: Env, token: string, now = new Date(), change: number | null = null): Promise<Late | null> {
   const { late } = await inOrder(env, token, change, now.toISOString(), (ok) => [
     env.DB.prepare(`DELETE FROM devices WHERE token = ?1 AND ${ok}`).bind(token),
-    env.DB.prepare("DELETE FROM device_changes WHERE changed_at < ?1 AND token NOT IN (SELECT token FROM devices)")
-      .bind(new Date(now.getTime() - CHANGE_KEPT_MS).toISOString()),
   ]);
   return late;
 }
