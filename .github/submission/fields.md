@@ -6,6 +6,10 @@ Listing: Long Tail: Seeker Mobile Apps with Coingecko Data. The form adds `https
 
 https://github.com/jesterkeri/solbrief
 
+## Tweet link
+
+https://x.com/solbrief/status/2132928941094564286
+
 ## Link to your installable APK
 
 https://github.com/jesterkeri/solbrief/releases/latest
@@ -28,7 +32,7 @@ Through Mobile Wallet Adapter, starting from the official expo-kit-wallet templa
 
 ## Team members' X handles
 
-@jester_keri
+@jester_keri, @solbrief
 
 ## Any feedback on building with Coingecko API?
 
