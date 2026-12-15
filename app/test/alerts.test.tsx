@@ -121,14 +121,15 @@ test('a refused Android permission sends nothing and says why', async () => {
   expect(calls).toEqual([])
 })
 
-test('the Settings switch deletes this phone from the server, and stays on when that fails', async () => {
+// Since Codex alerts r3 F7 a removal that failed is named, and not shown as On.
+test('the Settings switch deletes this phone from the server, and does not say Off when that fails', async () => {
   $alerts.set(ON)
   answer = async () => Promise.reject(new TypeError('Network request failed'))
   await render(<SettingsUiAlerts />)
   await fireEvent.press(screen.getByRole('switch'))
   expect(await screen.findByText(/could not reach the server/)).toBeTruthy()
   expect($alerts.get().on).toBe(true)
-  expect(screen.getByText('On')).toBeTruthy()
+  expect(screen.getByText('Not off yet')).toBeTruthy()
 
   answer = ok
   await fireEvent.press(screen.getByRole('switch'))

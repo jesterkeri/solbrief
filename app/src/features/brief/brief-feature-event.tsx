@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Image, ScrollView, View } from 'react-native'
 import { BriefTeamResponse } from '@/features/brief/brief-team-response'
 import { describeEvent, observedLabel, waitedLine } from '@/features/brief/data/describe-event'
 import { useBriefEvent } from '@/features/brief/data/use-brief-event'
+import { useLastTap } from '@/features/brief/push/last-tap'
 import { isValidEventId } from '@/features/brief/memo/solbrief-memo'
 import {
   BackButton,
@@ -45,7 +46,8 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const c = usePalette()
   const insets = useInsets()
   const valid = isValidEventId(eventId)
-  const { item, brief, loading, error, retry } = useBriefEvent(valid ? eventId : undefined)
+  const { item, brief, briefState, loading, error, retry } = useBriefEvent(valid ? eventId : undefined)
+  const tapped = useLastTap()
   const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'))
   const top = Math.max(insets.top, 24) + 8
 
@@ -84,6 +86,8 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const waitedCoinGecko = !brief.sample && waited?.event.evidence.source === 'coingecko'
   const ownCoinGecko = !brief.sample && e.evidence.source === 'coingecko'
   const token = e.subject.token
+  // An alert skips what was already sent, so it can be about another event than Today's one (Codex alerts r3 F6).
+  const alertAfterTodays = !item.push && brief.items.some((x) => x.push) && tapped?.eventId === JSON.stringify(e.id)
   const look = eventLook(e)
   // Purple and white for today's one and for pulled liquidity, the colour of its kind for the rest.
   const purple = item.push || look.colour === 'purple'
@@ -142,6 +146,22 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
               {item.reasons.map((r) => (
                 <Body key={r}>{r}</Body>
               ))}
+              {alertAfterTodays ? (
+                <Body muted>
+                  {
+                    "Today's one in your brief is another event. An alert never repeats, so this one was about the next."
+                  }
+                </Body>
+              ) : null}
+            </Section>
+          ) : briefState === 'loading' ? (
+            <Section title="Checking your brief">
+              <Body>This is the event itself. Why it matters to you shows here once your brief has loaded.</Body>
+            </Section>
+          ) : briefState === 'failed' ? (
+            <Section title="We could not load your brief">
+              <Body>This is the event itself. We cannot say now whether it is still in your brief.</Body>
+              {retry ? <MainButton kind="quiet" label="Try again" onPress={retry} /> : null}
             </Section>
           ) : (
             <Section title="No longer in your brief">

@@ -6,13 +6,16 @@ import type { Brief, BriefItem } from './brief-types'
 import { briefQuery } from './profile'
 import { useProfile, useReplay } from './profile-store'
 
-// The event page reads the event from a brief already loaded (live or replay). An alert can name an event
-// newer than every loaded brief (a cold start, an event page left open, Demo replay running), so when none
-// has it the live brief is fetched once more for that id. If that has no such event either, the stored event itself
-// is read (Codex alerts r2 F6), and only then does the page say it cannot be found.
+// The event page reads the event, and why it matters, only from the brief of the current answers (or the Demo replay
+// that is running): a brief loaded for earlier answers would give reasons that are no longer true (Codex alerts r3 F4).
+// An alert can name an event newer than that brief, so when it lacks one it is fetched once more. An event it does not
+// have is read by itself at the same time, so a slow brief holds nothing up (r3 F5); then there are no reasons, and
+// `briefState` says whether that is because the brief is still loading, could not be loaded, or no longer has it.
+export type BriefState = 'failed' | 'has it' | 'left' | 'loading'
 export function useBriefEvent(id: string | undefined): {
   item?: BriefItem
   brief?: Brief
+  briefState?: BriefState
   loading: boolean
   error?: Error
   retry?: () => void
@@ -23,12 +26,14 @@ export function useBriefEvent(id: string | undefined): {
   const sample = useBrief(replay ? replay.query : '', true, !!id && !!replay)
   const hit = (b: Brief | undefined) => b?.items.find((i) => i.event.id === id)
   // A replay event never needs the live brief.
-  const live = useBrief(briefQuery(profile), false, !!id && !(replay && (sample.isPending || hit(sample.data))))
+  const replayFirst = !!replay && (sample.isPending || !!hit(sample.data))
+  const live = useBrief(briefQuery(profile), false, !!id && !replayFirst)
   const [asked, setAsked] = useState<string>()
 
   let found: { brief: Brief; item: BriefItem } | undefined
-  const loaded = id ? qc.getQueriesData<Brief>({ queryKey: ['brief'] }).map(([, data]) => data) : []
-  for (const b of [replay ? sample.data : live.data, live.data, ...loaded]) {
+  // A sample's page can stay open after its replay was left: the server has no such event, so it keeps its brief.
+  const samples = id ? qc.getQueriesData<Brief>({ queryKey: ['brief', 'replay'] }).map(([, data]) => data) : []
+  for (const b of [replay ? sample.data : live.data, live.data, ...samples]) {
     const item = hit(b)
     if (b && item) {
       found = { brief: b, item }
@@ -37,7 +42,7 @@ export function useBriefEvent(id: string | undefined): {
   }
 
   // Fetched, and the event is not in it: ask once per id for a newer one.
-  const missing = !!id && !found && live.isFetched && !live.isFetching
+  const missing = !!id && !found && live.isSuccess && !live.isFetching
   const { refetch } = live
   useEffect(() => {
     if (!missing || asked === id) return
@@ -47,20 +52,27 @@ export function useBriefEvent(id: string | undefined): {
   }, [asked, id, missing, refetch])
 
   const stored = useQuery({
-    enabled: missing && asked === id,
+    enabled: !!id && !found && !replayFirst,
     queryFn: () => fetchEvent(id!),
     queryKey: ['event', id],
   })
 
   if (!id) return { loading: false }
-  if (found) return { ...found, loading: false }
-  if (stored.data?.items[0]) return { brief: stored.data, item: stored.data.items[0], loading: false }
-  return {
-    error: stored.error ?? undefined,
-    loading: live.isPending || live.isFetching || asked !== id || stored.isPending || stored.isFetching,
-    retry: () => {
-      void refetch()
-      void stored.refetch()
-    },
+  if (found) return { ...found, briefState: 'has it', loading: false }
+  const retry = () => {
+    void refetch()
+    void stored.refetch()
   }
+  const briefState: BriefState = live.isFetching
+    ? 'loading'
+    : live.isError
+      ? 'failed'
+      : asked === id
+        ? 'left'
+        : 'loading'
+  const item = stored.data?.items[0]
+  if (stored.data && item) return { brief: stored.data, briefState, item, loading: false, retry }
+  // Not stored, or that could not be read: the brief can still have it while it is loading, unless the read failed.
+  const error = stored.error ?? (briefState === 'failed' ? live.error : null) ?? undefined
+  return { error, loading: stored.isFetching || (!error && briefState === 'loading'), retry }
 }

@@ -16,7 +16,7 @@ export function SettingsUiAlerts() {
   const c = usePalette()
   const profile = useProfile()
   const alerts = useAlerts()
-  const { on, problem, unread } = alerts
+  const { damaged, on, problem, unread } = alerts
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   // Nothing to rank for before setup is finished; alerts already on can always be turned off.
@@ -34,7 +34,7 @@ export function SettingsUiAlerts() {
     }
   }
 
-  const trouble = failed ?? (on && !pending ? problem : null)
+  const trouble = failed ?? (on || pending ? problem : null)
   return (
     <Box style={{ gap: 8, paddingHorizontal: 14, paddingVertical: 4 }}>
       <Pressable
@@ -50,7 +50,7 @@ export function SettingsUiAlerts() {
           right={
             <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
               <T color={c.ink2} f="semi" size={14}>
-                {busy ? 'Working...' : unread ? 'Not known' : on ? 'On' : pending ? 'Not off yet' : 'Off'}
+                {busy ? 'Working...' : unread ? 'Not known' : pending ? 'Not off yet' : on ? 'On' : 'Off'}
               </T>
               <SwitchLook on={on || pending} />
             </View>
@@ -58,15 +58,17 @@ export function SettingsUiAlerts() {
           title="Alerts"
         />
         <T color={c.ink2} lh={20} size={14} style={{ paddingBottom: 12 }}>
-          {unread
-            ? 'This phone could not read whether alerts are on. Tap to try again.'
-            : locked
-              ? 'Finish setup on the Brief tab first, so there is something to alert you about.'
-              : pending
-                ? 'Our server has not confirmed that it removed this phone, so an alert could still come. We try again each time you open the app. Tap to try now.'
-                : on
-                  ? 'You get the one that matters most, at most one every 30 minutes. Tap to turn off and delete your answers from our server; an alert already on its way can still arrive.'
-                  : 'Tap to get the one that matters most, at most one every 30 minutes. Your answers, not your name, are kept on our server until you turn this off.'}
+          {damaged
+            ? 'The alert setting saved on this phone is damaged, so alerts may be on or off. Tap to turn them off and start again.'
+            : unread
+              ? 'This phone could not read whether alerts are on. Tap to try again.'
+              : locked
+                ? 'Finish setup on the Brief tab first, so there is something to alert you about.'
+                : pending
+                  ? 'Our server has not confirmed that it removed this phone, so an alert could still come. We try again each time you open the app. Tap to try now.'
+                  : on
+                    ? 'You get the one that matters most, at most one every 30 minutes. Tap to turn off and delete your answers from our server; an alert already on its way can still arrive.'
+                    : 'Tap to get the one that matters most, at most one every 30 minutes. Your answers, not your name, are kept on our server until you turn this off.'}
         </T>
       </Pressable>
       {trouble ? (

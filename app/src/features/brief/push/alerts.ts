@@ -27,6 +27,8 @@ export type Alerts = {
   change?: number
   // The setting on disk could not be read, so nobody knows yet whether alerts are on (Codex alerts r2 F4).
   unread?: boolean
+  // It was read and makes no sense, so reading it again will not help: only a removal settles it (Codex alerts r3 F9).
+  damaged?: boolean
   // Why the backend may hold older answers, or why Android will not show alerts; null when all is well.
   problem: string | null
 }
@@ -44,14 +46,16 @@ function load(): Alerts {
     return { ...OFF, unread: true }
   }
   try {
-    const o = s ? (JSON.parse(s) as Partial<Alerts> | null) : null
-    const token = typeof o?.token === 'string' ? o.token : null
-    const stale = Array.isArray(o?.stale) ? o.stale.filter((t) => typeof t === 'string') : []
-    const on = o?.on === true && !!token
-    const change = Number.isSafeInteger(o?.change) ? o?.change : 0
-    return { asked: o?.asked === true, change, leaving: o?.leaving === true, on, problem: null, stale, token }
+    if (s === undefined) return OFF
+    const o = JSON.parse(s) as Partial<Alerts> | null
+    if (typeof o !== 'object' || o === null || Array.isArray(o)) throw new Error('not a record')
+    const token = typeof o.token === 'string' ? o.token : null
+    const stale = Array.isArray(o.stale) ? o.stale.filter((t) => typeof t === 'string') : []
+    const on = o.on === true && !!token
+    const change = Number.isSafeInteger(o.change) ? o.change : 0
+    return { asked: o.asked === true, change, leaving: o.leaving === true, on, problem: null, stale, token }
   } catch {
-    return OFF
+    return { ...OFF, damaged: true, unread: true }
   }
 }
 
@@ -190,7 +194,9 @@ async function register(profile: Profile, token: string, result: Partial<Alerts>
     save({ stale: before })
     throw new Error(NOT_SAVED)
   }
-  const answer = await devices('POST', { profile: rankerProfile(profile), token }, update)
+  // The server refuses a new token of a phone it was told to turn off (Codex alerts r3 F3).
+  const replaces = update && replaced && replaced !== token ? replaced : undefined
+  const answer = await devices('POST', { profile: rankerProfile(profile), replaces, token }, update)
   const problem = answer?.lastAlertFailed === true ? NOT_DELIVERED : null
   const stale = [...new Set([...withoutStale(token), ...(replaced && replaced !== token ? [replaced] : [])])]
   if (!save({ ...result, problem, stale })) {
@@ -232,7 +238,16 @@ export const turnOffAlerts = async (): Promise<string | null> => {
 
 export const readAlertsAgain = async (): Promise<string | null> => {
   await syncAlerts()
+  if ($alerts.get().damaged) return inOrder(startOver)
   return $alerts.get().unread ? NOT_READ : null
+}
+
+// The saved setting is damaged, so this phone may be registered or not: it is removed, and then alerts are Off.
+async function startOver(): Promise<string | null> {
+  const r = await pushToken(TIMEOUT_MS * 2, registerForPushNotifications({ ask: false }))
+  if (r.status === 'error') return r.message
+  $alerts.set({ ...OFF, asked: true, leaving: true, token: r.token })
+  return finishOff()
 }
 
 export function declineAlerts() {
@@ -244,14 +259,23 @@ export function declineAlerts() {
 // prompt. While alerts are off it only finishes a removal the backend has not confirmed.
 let lastSync = 0
 const SYNC_AGAIN_MS = 30 * 60_000
+// How often an app left open asks, so a refused alert is said without leaving it (Codex alerts r3 F8).
+const WHILE_OPEN_MS = 10 * 60_000
 export const syncAlerts = (): Promise<void> =>
   inOrder(async () => {
     if (!readable()) return
     lastSync = Date.now()
     const before = $alerts.get()
     const profile = $profile.get()
-    if (before.leaving) return void (await finishOff())
-    if (!before.on) return removeStale().catch(() => undefined)
+    // A removal that fails again says why in Settings (Codex alerts r3 F7).
+    if (before.leaving) {
+      const failed = await finishOff()
+      return void (failed && save({ problem: failed }))
+    }
+    if (!before.on) {
+      const failed = await removeStale().then(() => null, messageOf)
+      return void (failed !== before.problem && save({ problem: failed }))
+    }
     if (!profile.done) return
     const r = await pushToken(TIMEOUT_MS * 2, registerForPushNotifications({ ask: false }))
     // Asked to turn off meanwhile: that removal is next in the queue, so nothing is registered before it.
@@ -280,6 +304,12 @@ export function useAlertsSync() {
       const due = on && Math.abs(Date.now() - lastSync) > SYNC_AGAIN_MS
       if (state === 'active' && (problem || leaving || unread || due || staleTokens().length)) void syncAlerts()
     })
-    return () => sub.remove()
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active' && ($alerts.get().on || removalPending($alerts.get()))) void syncAlerts()
+    }, WHILE_OPEN_MS)
+    return () => {
+      sub.remove()
+      clearInterval(timer)
+    }
   }, [])
 }
