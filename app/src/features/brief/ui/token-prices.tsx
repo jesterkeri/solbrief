@@ -33,7 +33,7 @@ function useNow(results: string) {
 // context for the brief, so they sit below Today's one and are not ranked.
 export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
   const c = usePalette()
-  const { data, dataUpdatedAt, error, errorUpdatedAt, isPending, refetch } = prices
+  const { data, dataUpdatedAt, error, errorUpdatedAt, isFetching, isPending, refetch } = prices
   const now = useNow(`${dataUpdatedAt} ${errorUpdatedAt}`)
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
@@ -104,9 +104,15 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
             <T accessibilityRole="alert" color={c.ink2} lh={20} size={14} style={{ flex: 1 }}>
               {data ? 'We could not update the prices.' : 'We could not load the prices.'}
             </T>
-            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => void refetch()}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ busy: isFetching, disabled: isFetching }}
+              disabled={isFetching}
+              hitSlop={10}
+              onPress={() => void refetch()}
+            >
               <T color={c.primary} f="button" size={15}>
-                Try again
+                {isFetching ? 'Trying...' : 'Try again'}
               </T>
             </Pressable>
           </View>

@@ -225,7 +225,7 @@ export function BriefFeatureFeed() {
       {brief.error ? (
         <View style={{ gap: 10 }}>
           <Notice body={brief.error.message} title="We could not load your brief" tone="bad" />
-          <MainButton kind="quiet" label="Try again" onPress={() => void brief.refetch()} />
+          <MainButton busy={brief.isFetching} kind="quiet" label="Try again" onPress={() => void brief.refetch()} />
         </View>
       ) : null}
 

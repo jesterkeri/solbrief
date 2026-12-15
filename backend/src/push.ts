@@ -1,4 +1,4 @@
-import { parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
+import { MAX_RUN_MS, parseProfile, parseToken, PHONES_PER_RUN, type Profile } from "./devices";
 import { boundedFetch, UpstreamError } from "./http";
 import { PartialRunError } from "./runner";
 import { changePoints, CLOCK_SKEW_MS, FIT_MAX_POINTS, FRESH_WINDOW_HOURS, MAX_PUSH_AGE_HOURS, NO_DEADLINE_POINTS, OPP_MATCH_POINTS, OPP_PUSH_BAR, pushHolds, rank, SDK_MAX_PUSH_AGE_HOURS } from "./ranker";
@@ -19,11 +19,7 @@ import { cutText } from "./values";
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 export const WINDOW_MS = 30 * 60_000;
-// The longest a push run can last: Cloudflare stops a Cron Trigger invocation after 15 minutes of wall
-// time (stated assumption, from Cloudflare's Workers limits). A claim still in flight (its run crashed
-// or is still sending) blocks its phone until claim + WINDOW_MS + MAX_RUN_MS, since any send it made
-// happened before its run ended (Codex push r3 F1).
-export const MAX_RUN_MS = 15 * 60_000;
+export { MAX_RUN_MS };
 // A phone is blocked when it has a push recorded inside the window: a finished one (sent or failed) by
 // the time recorded after its Expo request returned, never earlier than the real send; one still claimed
 // by its claim time plus the longest a run can last. ?A is the window start, ?B the in-flight start.
@@ -354,13 +350,14 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   await takeBack(released);
   if (won.length === released.length) return 0;
 
-  // A phone removed since its claim is not sent to: once DELETE /devices has answered, only an alert already
-  // handed to Expo can still arrive (Codex alerts r1 F3). Read last, right before the request.
+  // A phone removed since its claim is not sent to (Codex alerts r1 F3). One removed after this read is sent to,
+  // and its DELETE /devices answers only once that claim is settled (devices.ts sending, Codex alerts r2 F2).
   const still = new Set((await env.DB.prepare("SELECT token FROM devices WHERE token IN (SELECT value FROM json_each(?1))")
     .bind(JSON.stringify(held.map((p) => p.token))).all()).results.map((d) => d.token as string));
   const toSend = held.filter((p) => still.has(p.token));
   const gone = held.filter((p) => !still.has(p.token));
-  if (toSend.length === 0) { await takeBack(gone); return 0; }
+  await takeBack(gone);
+  if (toSend.length === 0) return 0;
 
   let accepted = 0, answered = 0;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
@@ -386,7 +383,6 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     }
     await env.DB.batch(stmts);
   }
-  await takeBack(gone);
   // Expo gave no usable reply to any batch: the claims are already recorded as failed (never retried), and
   // the run is an error run, not "nothing to send" (adversary ps5; a reply with no valid ticket, Codex r1 F3).
   if (answered === 0) throw new UpstreamError("status");

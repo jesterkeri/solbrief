@@ -257,7 +257,7 @@ export function Chip({
         backgroundColor: lead
           ? '#FFFFFF'
           : onCard === 'dark'
-            ? 'rgba(255,255,255,0.2)'
+            ? 'rgba(14,11,20,0.28)'
             : onCard === 'light'
               ? 'rgba(255,255,255,0.62)'
               : c.chip,

@@ -7,11 +7,11 @@ import { makeD1 } from "./support/d1";
 
 // Codex push alerts r1, F1 and F3: what DELETE /devices promises once it has answered.
 const NOW = new Date("2026-12-14T12:00:00.000Z");
-const A = "ExponentPushToken[aaaaaaaaaaaa]", B = "ExponentPushToken[bbbbbbbbbbbb]";
+const A = "ExponentPushToken[aaaaaaaaaaaa]", B = "ExponentPushToken[bbbbbbbbbbbb]", C = "ExponentPushToken[cccccccccccc]";
 const profile = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: [], declaredPackages: {} };
-const call = (env: Env, method: string, token: string, sentAt?: number) =>
+const call = (env: Env, method: string, token: string, change?: number) =>
   worker.fetch(new Request("https://x/devices", { method, body: JSON.stringify(method === "POST" ? { token, profile } : { token }),
-    headers: { "content-type": "application/json", ...(sentAt === undefined ? {} : { "x-sent-at": String(sentAt) }) } }), env);
+    headers: { "content-type": "application/json", ...(change === undefined ? {} : { "x-change": String(change) }) } }), env);
 
 describe("a removed phone stays removed", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
@@ -32,12 +32,13 @@ describe("a removed phone stays removed", () => {
     expect(held()).toEqual([A, B]);
   });
 
-  it("removals are forgotten after ten minutes", async () => {
+  it("the numbers of removed phones are forgotten after 30 days, those of registered ones are kept", async () => {
     const { env, raw } = setup();
     await call(env, "DELETE", A, 1000);
-    vi.setSystemTime(NOW.getTime() + 11 * 60_000);
+    await call(env, "POST", C, 1000);
+    vi.setSystemTime(NOW.getTime() + 31 * 86_400_000);
     await call(env, "DELETE", B, 1000);
-    expect(raw.prepare("SELECT token FROM removals").all().map((r) => r.token)).toEqual([B]);
+    expect(raw.prepare("SELECT token FROM device_changes ORDER BY token").all().map((r) => r.token)).toEqual([B, C]);
   });
 
   it("a phone removed after its alert was claimed is not sent to, another claimed phone still is", async () => {

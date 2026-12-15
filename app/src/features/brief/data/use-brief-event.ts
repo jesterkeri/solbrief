@@ -1,19 +1,21 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { useBrief } from './brief-api'
+import { fetchEvent, useBrief } from './brief-api'
 import type { Brief, BriefItem } from './brief-types'
 import { briefQuery } from './profile'
 import { useProfile, useReplay } from './profile-store'
 
 // The event page reads the event from a brief already loaded (live or replay). An alert can name an event
 // newer than every loaded brief (a cold start, an event page left open, Demo replay running), so when none
-// has it the live brief is fetched once more for that id before the page says it cannot be found.
+// has it the live brief is fetched once more for that id. If that has no such event either, the stored event itself
+// is read (Codex alerts r2 F6), and only then does the page say it cannot be found.
 export function useBriefEvent(id: string | undefined): {
   item?: BriefItem
   brief?: Brief
   loading: boolean
   error?: Error
+  retry?: () => void
 } {
   const qc = useQueryClient()
   const profile = useProfile()
@@ -44,7 +46,21 @@ export function useBriefEvent(id: string | undefined): {
     void refetch().finally(() => setAsked(id))
   }, [asked, id, missing, refetch])
 
+  const stored = useQuery({
+    enabled: missing && asked === id,
+    queryFn: () => fetchEvent(id!),
+    queryKey: ['event', id],
+  })
+
   if (!id) return { loading: false }
   if (found) return { ...found, loading: false }
-  return { error: live.error ?? undefined, loading: live.isPending || live.isFetching || asked !== id }
+  if (stored.data?.items[0]) return { brief: stored.data, item: stored.data.items[0], loading: false }
+  return {
+    error: stored.error ?? undefined,
+    loading: live.isPending || live.isFetching || asked !== id || stored.isPending || stored.isFetching,
+    retry: () => {
+      void refetch()
+      void stored.refetch()
+    },
+  }
 }

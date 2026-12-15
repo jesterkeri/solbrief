@@ -1,6 +1,6 @@
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
-import { parseRegistration, parseSentAt, parseToken, readJson, register, unregister } from "./devices";
+import { lastAlertFailed, parseChange, parseRegistration, parseToken, readJson, register, sending, unregister } from "./devices";
 import { handleProxy } from "./proxy";
 import { rowToEvent } from "./store";
 import { ensureTicker } from "./ticker";
@@ -11,6 +11,8 @@ const J = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
 
 const MAX_LIMIT = 100, DEFAULT_LIMIT = 50;
+// DELETE /devices waits up to 8 s for an alert being sent; the app gives a request 15 s.
+const SEND_WAITS = 16, SEND_WAIT_MS = 500;
 
 export function parseEventsQuery(q: URLSearchParams): { since?: string; type?: string; limit: number; after?: number } | null {
   for (const k of q.keys()) if (!["since", "type", "limit", "after"].includes(k) || q.getAll(k).length > 1) return null;
@@ -54,17 +56,25 @@ export default {
       if (req.method !== "POST" && req.method !== "DELETE") return J({ error: "method not allowed" }, 405, { allow: "POST, DELETE" });
       try {
         const body = await readJson(req);
-        const sentAt = parseSentAt(req.headers.get("x-sent-at"));
+        const change = parseChange(req.headers.get("x-change"));
         if (req.method === "DELETE") {
           const token = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 ? parseToken((body as { token?: unknown }).token) : null;
           if (!token) return J({ error: "bad request" }, 400);
-          await unregister(env, token, new Date(), sentAt);
+          const late = await unregister(env, token, new Date(), change);
+          if (late) return J({ error: "late", ...late }, 409);
+          // An alert being sent right now is waited for; 202 means removed, but that alert may still go out.
+          for (let i = 0; await sending(env, token, new Date()); i++) {
+            if (i === SEND_WAITS) return J({ sending: true }, 202);
+            await new Promise((r) => setTimeout(r, SEND_WAIT_MS));
+          }
           return J({ ok: true });
         }
         const r = parseRegistration(body);
         if (!r) return J({ error: "bad request" }, 400);
-        const done = await register(env, r, new Date(), sentAt);
-        return done === "registered" ? J({ ok: true }) : J({ error: done }, done === "full" ? 503 : 409);
+        const done = await register(env, r, new Date(), change);
+        if (done === "full") return J({ error: done }, 503);
+        if (done !== "registered") return J({ error: "late", ...done }, 409);
+        return J({ ok: true, lastAlertFailed: await lastAlertFailed(env, r.token, new Date()) });
       } catch (e) {
         console.error("[devices] failed:", (e as Error)?.name);
         return J({ error: "internal error" }, 500);
@@ -76,6 +86,13 @@ export default {
         await env.DB.prepare("SELECT 1").first();
         // /health also arms the collector ticker and reports when it next runs (null: not reachable).
         return J({ ok: true, time: new Date().toISOString(), coingeckoKeyConfigured: !!env.COINGECKO_API_KEY, nextCollectorRun: await ensureTicker(env) });
+      }
+      // One stored event, whether or not a brief still shows it: an alert names it (Codex alerts r2 F6).
+      if (url.pathname === "/events" && url.searchParams.has("id")) {
+        const id = url.searchParams.get("id")!;
+        if ([...url.searchParams].length > 1 || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return J({ error: "bad request" }, 400);
+        const row = await env.DB.prepare("SELECT * FROM events WHERE id = ?1").bind(id).first();
+        return row ? J({ event: rowToEvent(row), now: new Date().toISOString() }) : J({ error: "not found" }, 404);
       }
       if (url.pathname === "/events") {
         const p = parseEventsQuery(url.searchParams);

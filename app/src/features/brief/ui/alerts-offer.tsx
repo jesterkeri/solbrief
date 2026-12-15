@@ -10,12 +10,12 @@ import { Body, Box, MainButton, Notice, T } from '@/features/brief/ui/brief-ui'
 export function AlertsOffer() {
   const profile = useProfile()
   const alerts = useAlerts()
-  const { asked, on } = alerts
+  const { asked, on, unread } = alerts
   const [busy, setBusy] = useState(false)
   // The turn on failed and the server may have kept this phone anyway.
   const pending = !busy && removalPending(alerts)
   const [problem, setProblem] = useState<string | null>(null)
-  if (asked || on) return null
+  if (asked || on || unread) return null
   return (
     <Box>
       <Image
