@@ -1,6 +1,6 @@
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
-import { parseRegistration, parseToken, readJson, register, unregister } from "./devices";
+import { parseRegistration, parseSentAt, parseToken, readJson, register, unregister } from "./devices";
 import { handleProxy } from "./proxy";
 import { rowToEvent } from "./store";
 import { ensureTicker } from "./ticker";
@@ -54,15 +54,17 @@ export default {
       if (req.method !== "POST" && req.method !== "DELETE") return J({ error: "method not allowed" }, 405, { allow: "POST, DELETE" });
       try {
         const body = await readJson(req);
+        const sentAt = parseSentAt(req.headers.get("x-sent-at"));
         if (req.method === "DELETE") {
           const token = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 ? parseToken((body as { token?: unknown }).token) : null;
           if (!token) return J({ error: "bad request" }, 400);
-          await unregister(env, token);
+          await unregister(env, token, new Date(), sentAt);
           return J({ ok: true });
         }
         const r = parseRegistration(body);
         if (!r) return J({ error: "bad request" }, 400);
-        return (await register(env, r, new Date())) === "registered" ? J({ ok: true }) : J({ error: "full" }, 503);
+        const done = await register(env, r, new Date(), sentAt);
+        return done === "registered" ? J({ ok: true }) : J({ error: done }, done === "full" ? 503 : 409);
       } catch (e) {
         console.error("[devices] failed:", (e as Error)?.name);
         return J({ error: "internal error" }, 500);

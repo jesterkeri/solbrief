@@ -114,7 +114,10 @@ function wellFormed(e: Event): boolean {
 
 export function title(e: Event): string {
   switch (e.type) {
-    case "price_move": return `${e.subject.token ?? "A token"} moved`;
+    case "price_move": {
+      const t = e.subject.token ?? "A token", p = e.evidence.pctMove;
+      return typeof p === "number" && Number.isFinite(p) ? `${t} is ${p < 0 ? "down" : "up"} ${Math.abs(p).toFixed(1)}% in 24 h` : `${t} moved`;
+    }
     // Never "a pool you follow": a phone may follow only the token (adversary ps21).
     case "liquidity_withdrawal": return e.subject.token ? `Liquidity left a ${e.subject.token} pool` : "Liquidity left a pool";
     case "sdk_major": return `New major: ${e.subject.pkg ?? "a package you use"}`;
@@ -285,7 +288,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // can hold the front of the queue, adversary ps14). Limit: other events are taken as loaded; one that arrives or changes after
   // the load (which could have ranked above the chosen one) is ranked at the phone's next run, and the
   // push sent is still one the ranker picks for the stored profile and event. A change after the claim
-  // does not stop the send (like DELETE after the claim).
+  // does not stop the send; a removal does, until right before the request (below).
   // The claim's clock (read above, before ranking) is checked against the window. The time stored while
   // the push is in flight is never earlier than the run's start; once the Expo request returns, the time
   // read then replaces it (Codex push r3 F1). A claim reading earlier than the start shows the clock
@@ -324,7 +327,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   wentBack ||= check < latest;
   latest = Math.max(latest, check);
   const checkAt = new Date(latest);
-  const toSend: Planned[] = [];
+  const held: Planned[] = [];
   const released: Planned[] = [];
   // Each event's change points, computed once per run and only when some time lies between the two
   // readings (adversary ps21c, CPU).
@@ -338,16 +341,26 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     } catch { r = undefined; }
     if (!r || r.push?.id !== p.eventId) { released.push(p); continue; }
     const reason = r.reasons[p.eventId]?.[0] ?? "";
-    toSend.push({ ...p, title: title(r.push), body: cutText(reason, 180) || title(r.push) });
+    held.push({ ...p, title: title(r.push), body: cutText(reason, 180) || title(r.push) });
   }
   // A claim not sent is taken back: nothing reached the phone, so it neither blocks the window nor marks
   // the event as pushed. If this fails the claims stay, blocking as for a run that crashed after claiming.
-  if (released.length) {
+  const takeBack = async (list: Planned[]) => {
+    if (!list.length) return;
     const unclaim = env.DB.prepare("DELETE FROM pushes WHERE token = ?1 AND event_id = ?2 AND push_id = ?3 AND status = 'claimed'");
-    try { await env.DB.batch(released.map((p) => unclaim.bind(p.token, p.eventId, p.pushId))); }
+    try { await env.DB.batch(list.map((p) => unclaim.bind(p.token, p.eventId, p.pushId))); }
     catch (e) { console.error("[push] releasing unsent claims failed:", (e as Error)?.name); }
-  }
-  if (toSend.length === 0) return 0;
+  };
+  await takeBack(released);
+  if (won.length === released.length) return 0;
+
+  // A phone removed since its claim is not sent to: once DELETE /devices has answered, only an alert already
+  // handed to Expo can still arrive (Codex alerts r1 F3). Read last, right before the request.
+  const still = new Set((await env.DB.prepare("SELECT token FROM devices WHERE token IN (SELECT value FROM json_each(?1))")
+    .bind(JSON.stringify(held.map((p) => p.token))).all()).results.map((d) => d.token as string));
+  const toSend = held.filter((p) => still.has(p.token));
+  const gone = held.filter((p) => !still.has(p.token));
+  if (toSend.length === 0) { await takeBack(gone); return 0; }
 
   let accepted = 0, answered = 0;
   for (let i = 0; i < toSend.length; i += EXPO_BATCH) {
@@ -373,6 +386,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     }
     await env.DB.batch(stmts);
   }
+  await takeBack(gone);
   // Expo gave no usable reply to any batch: the claims are already recorded as failed (never retried), and
   // the run is an error run, not "nothing to send" (adversary ps5; a reply with no valid ticket, Codex r1 F3).
   if (answered === 0) throw new UpstreamError("status");

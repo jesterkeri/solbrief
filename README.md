@@ -20,8 +20,8 @@ Sol Brief tells you the one thing happening on Solana right now that matters mos
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app never holds it: it calls only our own backend, `GET /brief` ([brief-api.ts:12](app/src/features/brief/data/brief-api.ts#L12)) and, when alerts are turned on or off, `/devices` ([alerts.ts](app/src/features/brief/push/alerts.ts)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 787 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
-| **Size** | About 7,800 lines of TypeScript, plus about 15,200 lines of tests. First commit 10 Dec 2026. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 794 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
+| **Size** | About 8,000 lines of TypeScript, plus about 15,500 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
 **Reviewing with an AI assistant?** Give it this README. Claims link to the code that does them. [Everything Sol Brief does](#everything-sol-brief-does) and [Under the hood](#under-the-hood) are the full reference, and the [code map](#code-map) says where each piece lives.
@@ -168,7 +168,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 | Route | What it returns | File |
 |---|---|---|
 | `GET /brief` | The ranked brief for the profile in the query (`token`, `hold=SYM:usd`, `skill`, `region`, `pkg=name:major`, `replay=1`): `{now, sample, push, runnerUp, items[{event, reasons, push}]}`, at most 30 items. Unknown parameters are refused. | [brief.ts](backend/src/brief.ts) |
-| `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
+| `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. Once it answers that a phone is removed, only an alert already handed to Expo can still arrive, and a late sign-up request cannot bring the phone back. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row | [index.ts](backend/src/index.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool}` | An allowlisted, D1-cached proxy for the tracked tokens and pools only | [proxy.ts](backend/src/proxy.ts) |
@@ -281,7 +281,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) (read every 15 minutes, stored once per token, 6-hour window and move bucket), and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 126 Vitest files, 475 passed and 1 skipped. App: 207 Node tests, and 105 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 127 Vitest files, 478 passed and 1 skipped. App: 207 Node tests, and 109 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
