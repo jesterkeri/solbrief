@@ -541,10 +541,16 @@ export function TokenLogo({ ring, size = 44, symbol }: { ring?: boolean; size?: 
   )
 }
 
-export function Notice({ title, body, tone = 'plain' }: { title: string; body?: string; tone?: 'plain' | 'bad' }) {
+type NoticeProps = { body?: string; inLink?: boolean; title: string; tone?: 'plain' | 'bad' }
+
+// Read out when it appears. `inLink`: the link around it is the one thing to focus, not the notice too.
+export function Notice({ body, inLink = false, title, tone = 'plain' }: NoticeProps) {
   const c = usePalette()
   return (
     <View
+      accessibilityLiveRegion="polite"
+      accessibilityRole="alert"
+      accessible={!inLink}
       style={{
         backgroundColor: tone === 'bad' ? 'rgba(255,110,92,0.14)' : c.glass,
         borderColor: tone === 'bad' ? 'rgba(255,110,92,0.4)' : c.line,

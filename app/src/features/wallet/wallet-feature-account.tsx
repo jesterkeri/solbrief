@@ -45,7 +45,7 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
   return (
     <View
       style={[
-        gradient(150, ['#A259FF', '#6424C4']),
+        gradient(150, ['#9945FF', '#6424C4']),
         { borderRadius: 28, gap: 14, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 20 },
       ]}
     >

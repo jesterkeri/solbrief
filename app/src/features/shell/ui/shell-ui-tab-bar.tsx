@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
-import { Pressable, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Keyboard, Pressable, View } from 'react-native'
 import type { Tabs } from 'expo-router/js-tabs'
 
 import { Icon, type IconName } from '@/features/brief/ui/icons'
@@ -14,14 +15,28 @@ const TABS: Record<string, { icon: IconName; label: string }> = {
   wallet: { icon: 'wallet', label: 'Wallet' },
 }
 
+// The bar goes away while the keyboard is open, so it does not ride up over the field being typed in.
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', () => setOpen(true)),
+      Keyboard.addListener('keyboardDidHide', () => setOpen(false)),
+    ]
+    return () => subs.forEach((s) => s.remove())
+  }, [])
+  return open
+}
+
 // The design's floating tab bar: a white pill with the open tab's name, purple circles for the others.
 // The event page is not a tab, and setup is one path to its end: each has its own buttons, so no bar there.
 export function ShellUiTabBar({ emitter, navigateToTab, state }: Props) {
   const c = usePalette()
   const insets = useInsets()
   const inSetup = useInSetup()
+  const typing = useKeyboardOpen()
   const open = state.routes[state.index]
-  if (!open || !(open.name in TABS) || (inSetup && open.name === 'index')) return null
+  if (typing || !open || !(open.name in TABS) || (inSetup && open.name === 'index')) return null
   return (
     <View
       accessibilityRole="tablist"

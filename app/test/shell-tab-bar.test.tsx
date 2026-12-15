@@ -1,6 +1,6 @@
 // The floating tab bar, and Android's back button while the setup has no bar.
 import { act, fireEvent, render } from '@testing-library/react-native'
-import { BackHandler } from 'react-native'
+import { BackHandler, Keyboard } from 'react-native'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => {} }) }))
 jest.mock('@/features/brief/brief-connect', () => require('./mock-connect'))
@@ -54,6 +54,19 @@ test('a screen that stops the tap keeps the person where they are', async () => 
 test('no bar on the event page', async () => {
   const s = await render(bar('event/[id]').ui)
   expect(s.queryAllByRole('tab')).toHaveLength(0)
+})
+
+test('no bar over the keyboard', async () => {
+  const heard: Record<string, () => void> = {}
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, f) => {
+    heard[name] = f as () => void
+    return { remove: () => {} } as ReturnType<typeof Keyboard.addListener>
+  })
+  const s = await render(bar('settings').ui)
+  await act(async () => heard.keyboardDidShow!())
+  expect(s.queryAllByRole('tab')).toHaveLength(0)
+  await act(async () => heard.keyboardDidHide!())
+  expect(s.getAllByRole('tab')).toHaveLength(3)
 })
 
 test('no bar during setup on the Brief tab, and it is back when setup ends', async () => {

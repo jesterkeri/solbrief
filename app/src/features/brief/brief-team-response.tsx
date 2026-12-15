@@ -143,6 +143,7 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
           >
             <ToolsUiStatusAlert
               description={`${MAINTAINER_STATUSES[signed.status]}. Memo tx ${ellipsify(signed.signature)} (tap to open)`}
+              inLink
               status="success"
               title="Update signed"
             />
