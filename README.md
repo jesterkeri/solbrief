@@ -5,7 +5,7 @@
 <p align="center"><b>Your Solana day, ranked for you: one thing that matters, with the evidence.</b><br>
 A native Android app that reads CoinGecko market and liquidity data, Superteam Earn opportunities and Solana SDK releases, ranks them against the tokens you follow, the work you do and the SDKs you use, and lets you sign a response on Solana devnet with Mobile Wallet Adapter.</p>
 
-<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases/latest">Download the APK</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
+<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases/latest">Download the APK</a> · <a href="https://youtu.be/aicA2ZQJ6ps">Demo video</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
 
 Sol Brief tells you the one thing happening on Solana right now that matters most to you. In setup you say which tokens you follow, what work you do, your region and which SDKs your repo uses; a ranking engine reads what [CoinGecko](#how-the-coingecko-api-is-used) observed (price moves and liquidity pulled from pools you care about), new [Superteam Earn](https://superteam.fun/earn) bounties, projects and hackathons, and new major releases of five Solana SDKs. Each time your brief refreshes it picks at most one event as **Today's one**, says in plain words why it won and what waited, and keeps the rest in your feed. The engine also weighs token holdings: the backend API takes them (`hold=SYM:usd`) and the Demo replay shows them at work, but app setup does not ask for them yet. On any market event you can sign a short note from your wallet through [Mobile Wallet Adapter](#how-solana-mobile-is-used), sent as an SPL Memo on devnet.
 
@@ -64,6 +64,22 @@ Check it yourself: [JUP and BONK](https://solbrief-backend.jesterkeri.workers.de
 The newest reading did not win just for being new, and the app said why: "JUP fell 11.2% in 24 hours." The stored event is [public](https://solbrief-backend.jesterkeri.workers.dev/events?id=pm_7f673968921bc47e03ba875ccf2b083a).
 
 The liquidity withdrawal is the deepest card. CoinGecko's onchain `liquidity_events` endpoint gives the amount and the original transaction, so the card shows **what CoinGecko observed**, a link to the transaction on Solscan ([describe-event.ts:220](app/src/features/brief/data/describe-event.ts#L220)), **what we don't know** (who withdrew, and why), and a **Team response** card where you sign a note from your wallet on devnet.
+
+## Demo video
+
+<a href="https://youtu.be/aicA2ZQJ6ps"><img src=".github/assets/demo-cover.jpg" alt="Play the Sol Brief demo video, 1 minute 26 seconds" width="640"></a>
+
+[Watch it on YouTube](https://youtu.be/aicA2ZQJ6ps) (1:26), recorded on an Android phone on 15 Dec 2026 with version 1.0.0. Some waits are cut. The home card swipe came after it, in 1.0.1.
+
+| Time | What you see |
+|---|---|
+| [0:09](https://youtu.be/aicA2ZQJ6ps?t=9) | Connecting Phantom through Mobile Wallet Adapter, then choosing tokens, work and SDKs |
+| [0:19](https://youtu.be/aicA2ZQJ6ps?t=19) | The live brief: WIF's 12.1% fall is Today's one, with live CoinGecko prices under it |
+| [0:29](https://youtu.be/aicA2ZQJ6ps?t=29) | Why it won, what waited, and the same token on CoinGecko |
+| [0:41](https://youtu.be/aicA2ZQJ6ps?t=41) | Superteam Earn bounties that match the skills |
+| [0:49](https://youtu.be/aicA2ZQJ6ps?t=49) | Where a note is signed, and the wallet's devnet activity. The signing itself is described, not shown; step 4 below does it |
+| [1:01](https://youtu.be/aicA2ZQJ6ps?t=61) | Demo replay for a developer, then for a quiet day |
+| [1:16](https://youtu.be/aicA2ZQJ6ps?t=76) | A real alert that reached the phone at 20:10 |
 
 ## Try it in five minutes
 
@@ -301,7 +317,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 |---|---|---|---|
 | ✅ | A public GitHub repo | This repo | |
 | ✅ | An installable APK, linked from the README (a GitHub release works) | EAS build of this code, on GitHub Releases | [Latest release](https://github.com/jesterkeri/solbrief/releases/latest) |
-| ⬜ | A demo video of up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link, showing the wallet flow on a Seeker, an Android device or an emulator with the Fake Wallet | To be recorded on an Android phone | |
+| ✅ | A demo video of up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link, showing the wallet flow on a Seeker, an Android device or an emulator with the Fake Wallet | 1:26, on an Android phone, unlisted on YouTube | [Demo video](#demo-video) |
 | ✅ | README: setup steps | [Try it in five minutes](#try-it-in-five-minutes), [Run it locally](#run-it-locally) | |
 | ✅ | README: an `.env.example` with no real keys | [`app/.env.example`](app/.env.example), [`backend/.dev.vars.example`](backend/.dev.vars.example) | |
 | ✅ | README: a short "How Coingecko API is used" section | [How the CoinGecko API is used](#how-the-coingecko-api-is-used) | |
@@ -319,7 +335,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 | ✅ | Coingecko data at work: the data drives the product, and it's used well | Liquidity withdrawals (with their transaction, on live events) outrank bigger price headlines when you follow the pool's token | [Demo replay result](https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500) |
 | ✅ | Execution: it works end to end. Judges install the APK and run the connect and sign flow themselves | The five-minute path; connect and sign run on the Demo replay's market event, since a live market event appears only when a threshold is crossed | [Try it](#try-it-in-five-minutes) |
 | ✅ | Solana integration: meaningful use of Solana through Mobile Wallet Adapter or Seeker Connect | MWA connect and sign, SPL Memo, devnet check by genesis hash, wallet balance and activity | [How Solana Mobile is used](#how-solana-mobile-is-used) |
-| 🟡 | Design and demo: clear mobile UX and a clear 3-minute story | Screens are built and tested; the video is still to be recorded | [Everything Sol Brief does](#everything-sol-brief-does) |
+| ✅ | Design and demo: clear mobile UX and a clear 3-minute story | Screens are built and tested, and the video walks one real day in 1:26 | [Demo video](#demo-video) · [Everything Sol Brief does](#everything-sol-brief-does) |
 | ✅ | Does it only make sense on a phone? | The wallet signs on the phone through MWA, the Seeker features read the device's wallet, and a tapped notification opens its event page | [How Solana Mobile is used](#how-solana-mobile-is-used) |
 
 **Bonus**

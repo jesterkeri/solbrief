@@ -12,7 +12,7 @@ https://github.com/jesterkeri/solbrief/releases/latest
 
 ## Demo video (up to 3 minutes, showing the wallet flow)
 
-(not recorded yet)
+https://youtu.be/aicA2ZQJ6ps
 
 ## Project name and one-line pitch
 
