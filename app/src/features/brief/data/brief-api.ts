@@ -13,7 +13,8 @@ const TIMEOUT_MS = 15_000
 export async function getJson(path: string, what: string): Promise<{ body: unknown; res: Response }> {
   const stop = new AbortController()
   const job = async () => {
-    const res = await fetch(`${API_URL}${path}`, { signal: stop.signal })
+    // Never from the phone's HTTP cache: the age of what it holds is not known here (Codex prices r3 F1).
+    const res = await fetch(`${API_URL}${path}`, { headers: { 'cache-control': 'no-cache' }, signal: stop.signal })
     if (!res.ok) throw new Error(`The server answered ${res.status} for ${what}.`)
     return { body: await res.json(), res }
   }

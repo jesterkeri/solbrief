@@ -56,6 +56,16 @@ describe('F2: the age of a reading', () => {
     expect(ageOf(p, { mono: 1000 + 5 * MIN, wall: T0 + 90 * MIN })).toBe(91 * MIN)
   })
 
+  // Codex prices r3 F1: an answer from the phone's own HTTP cache has an age nobody knows.
+  test('is never read from the HTTP cache of the phone', async () => {
+    priceAnswer = async () => reply(bonk(T0 - MIN))
+    await render(wrap(<BriefFeatureFeed />))
+    await pass(100)
+    const asked = jest.mocked(global.fetch).mock.calls.filter(([url]) => String(url).includes('/coingecko/'))
+    expect(asked.length).toBeGreaterThan(0)
+    for (const [, init] of asked) expect(init?.headers).toEqual({ 'cache-control': 'no-cache' })
+  })
+
   test('includes the time an answer took to arrive', async () => {
     let arrive = (_: unknown) => {}
     priceAnswer = () => new Promise((r) => (arrive = r))
