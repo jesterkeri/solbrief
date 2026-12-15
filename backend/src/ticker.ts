@@ -3,6 +3,7 @@ import { collectLiquidity } from "./collectors/liquidity";
 import { collectNpm } from "./collectors/npm";
 import { collectPrices } from "./collectors/prices";
 import { collectSuperteam } from "./collectors/superteam";
+import { sendPushes } from "./push";
 import { runCollector } from "./runner";
 import { groupAt, type Group } from "./schedule";
 import type { Env } from "./types";
@@ -41,6 +42,11 @@ export async function runGroup(env: Env, group: Group | null): Promise<void> {
       break;
     case "discovery":
       await runCollector(env, "discovery", () => collectDiscovery(env));
+      break;
+    case "push":
+      // The real clock, never the tick: a late or repeated tick checks each phone's 30-minute window against
+      // the time it really sends, and an event already sent to a phone is never sent to it again (push.ts).
+      await runCollector(env, "push", () => sendPushes(env, () => new Date()));
       break;
   }
 }
