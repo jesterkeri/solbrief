@@ -11,7 +11,7 @@ vi.mock("../src/schedule", async (orig) => {
   return { ...m, groupAt: (t: number) => { currentDue = t; return m.groupAt(t); } };
 });
 vi.mock("../src/runner", () => ({
-  runCollector: async (_e: unknown, name: string) => { if (name === "prices" || name === "superteam" || name === "npm" || name === "discovery") { started.push(currentDue); } await onGroupStart(); },
+  runCollector: async (_e: unknown, name: string) => { if (name === "prices" || name === "superteam" || name === "npm" || name === "discovery" || name === "push") { started.push(currentDue); } await onGroupStart(); },
 }));
 const { Ticker, TICK_MS, MAX_TRIES, catchUpFrom } = await import("../src/ticker");
 const { groupAt } = await import("../src/schedule");

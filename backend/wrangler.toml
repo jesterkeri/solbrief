@@ -4,8 +4,8 @@ compatibility_date = "2026-12-01"
 
 # No cron triggers: the account's 5 Free-plan slots are used by other Workers. The Ticker Durable Object
 # (src/ticker.ts) sets an alarm every 5 minutes instead, and src/schedule.ts picks one collector group per
-# tick: CoinGecko prices + pool liquidity every 15 min, Superteam Earn hourly, npm every 6 h, discovery 3
-# times an hour. Each alarm is its own invocation. GET /health arms it and reports nextCollectorRun.
+# tick: CoinGecko prices + pool liquidity every 15 min, Superteam Earn hourly, npm every 6 h, discovery and
+# the push sender 3 times an hour each. Each alarm is its own invocation. GET /health arms it and reports nextCollectorRun.
 [triggers]
 crons = []
 

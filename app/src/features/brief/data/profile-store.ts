@@ -4,7 +4,7 @@ import { createMMKV, type MMKV } from 'react-native-mmkv'
 import { EMPTY_PROFILE, parseProfile, type Profile, type ReplayPersona } from './profile'
 
 // A tiny store (no nanostores: it is ESM-only, which the jest routing tests cannot load).
-function store<T>(initial: T) {
+export function store<T>(initial: T) {
   let value = initial
   const subs = new Set<() => void>()
   return {

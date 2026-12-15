@@ -1,5 +1,6 @@
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
+import { parseRegistration, parseToken, readJson, register, unregister } from "./devices";
 import { handleProxy } from "./proxy";
 import { rowToEvent } from "./store";
 import { ensureTicker } from "./ticker";
@@ -49,6 +50,24 @@ export default {
     // Every request other than /health (which waits for it) re-arms the collector ticker in the background if
     // its alarm chain was ever broken, including requests answered 405 (adversary ticker).
     if (req.method !== "GET" || url.pathname !== "/health") ctx?.waitUntil(ensureTicker(env));
+    if (url.pathname === "/devices") {
+      if (req.method !== "POST" && req.method !== "DELETE") return J({ error: "method not allowed" }, 405, { allow: "POST, DELETE" });
+      try {
+        const body = await readJson(req);
+        if (req.method === "DELETE") {
+          const token = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 ? parseToken((body as { token?: unknown }).token) : null;
+          if (!token) return J({ error: "bad request" }, 400);
+          await unregister(env, token);
+          return J({ ok: true });
+        }
+        const r = parseRegistration(body);
+        if (!r) return J({ error: "bad request" }, 400);
+        return (await register(env, r, new Date())) === "registered" ? J({ ok: true }) : J({ error: "full" }, 503);
+      } catch (e) {
+        console.error("[devices] failed:", (e as Error)?.name);
+        return J({ error: "internal error" }, 500);
+      }
+    }
     if (req.method !== "GET") return J({ error: "method not allowed" }, 405, { allow: "GET" });
     try {
       if (url.pathname === "/health") {
@@ -76,7 +95,7 @@ export default {
         if (!q) return J({ error: "bad request" }, 400);
         if (q.replay) return J(buildBrief(q.profile, REPLAY_EVENTS, new Date(REPLAY_NOW), true));
         const now = new Date();
-        return J(buildBrief(q.profile, await loadBriefEvents(env, now), now, false), 200, { "cache-control": "private, max-age=30" });
+        return J(buildBrief(q.profile, await loadBriefEvents(env, now, [...q.profile.followedTokens, ...Object.keys(q.profile.holdings)]), now, false), 200, { "cache-control": "private, max-age=30" });
       }
       const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
       if (m) return handleProxy(env, m[1]!, url);

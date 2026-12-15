@@ -8,6 +8,7 @@ import { describeEvent, observedLabel } from '@/features/brief/data/describe-eve
 import { briefQuery } from '@/features/brief/data/profile'
 import { usePrices } from '@/features/brief/data/prices-api'
 import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
+import { AlertsOffer } from '@/features/brief/ui/alerts-offer'
 import { Body, Box, Chip, Heading, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import { TokenPrices } from '@/features/brief/ui/token-prices'
@@ -130,6 +131,8 @@ export function BriefFeatureFeed() {
       ) : null}
 
       {tokens.length ? <TokenPrices prices={prices} tokens={tokens} /> : null}
+
+      {b && !replay ? <AlertsOffer /> : null}
 
       {b && rest.length ? (
         <Section title={lead ? 'Also in your brief' : 'What happened'}>

@@ -68,6 +68,8 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   try { built = buildUpstream(route, url.searchParams); }
   catch (e) { return e instanceof BadRequest && e.message === "not found" ? err(404, "not found") : err(400, "bad request"); }
 
+  // Any allowed ids are answered from the one full list, so all phones together cost one call a minute.
+  if (route === "price") built.params.ids = PRICE_TOKENS.map((t) => t.coingeckoId).sort().join(",");
   const key = built.path + "?" + new URLSearchParams(built.params).toString();
   const now = Math.floor(Date.now() / 1000);
   const hit = await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, now).first<{ body: string }>();

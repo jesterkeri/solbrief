@@ -6,14 +6,18 @@ import { STARTER_TOKENS } from '@/features/brief/data/profile'
 import { Box, Section, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
+// CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
+const OLD_MS = 3_600_000
+
 // The followed tokens now: CoinGecko's price and 24 hour move, with its credit right under them. They are
 // context for the brief, so they sit below Today's one and are not ranked.
 export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof usePrices>; tokens: string[] }) {
   const c = usePalette()
-  const { data, error, isPending, refetch } = prices
+  const { data, dataUpdatedAt, error, isPending, refetch } = prices
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
-  const oldest = shown.map((p) => p.updatedAt ?? '').sort()[0]
+  const oldest = shown.map((p) => p.updatedAt).sort()[0]
+  const old = !!oldest && dataUpdatedAt - Date.parse(oldest) > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>
@@ -53,6 +57,7 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 }}>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
           {oldest ? <Text style={{ color: c.ink3, fontSize: 13 }}>{`Prices at ${observedLabel(oldest)}`}</Text> : null}
+          {old ? <Text style={{ color: c.ink2, fontSize: 13 }}>These prices are over an hour old.</Text> : null}
         </View>
       ) : null}
     </Section>

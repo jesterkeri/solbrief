@@ -67,7 +67,7 @@ describe("Ticker alarm chain", () => {
       await t.alarm();
       for (const c of calls) n[c] = (n[c] ?? 0) + 1;
     }
-    expect(n).toEqual({ prices: 96, liquidity: 96, superteam: 24, npm: 4, discovery: 72 });
+    expect(n).toEqual({ prices: 96, liquidity: 96, superteam: 24, npm: 4, discovery: 72, push: 72 });
   });
 
   it("fetch arms the alarm only when none is set", async () => {
@@ -93,7 +93,7 @@ describe("Ticker alarm chain", () => {
     calls.length = 0;
     vi.setSystemTime(T + 10 * MIN - 500); // the 00:10 alarm, 500 ms early
     await t.alarm();
-    expect(calls).toEqual([]); // 00:10 has no group
+    expect(calls).toEqual(["push"]); // 00:10 was idle until the push sender took it
     expect(f.alarm()).toBe(T + 15 * MIN);
     calls.length = 0;
     vi.setSystemTime(T + 15 * MIN);
@@ -132,7 +132,7 @@ describe("Ticker alarm chain", () => {
       vi.advanceTimersByTime(500);
     }
     // 00:00 .. 00:40, nine ticks, each group in its own invocation
-    expect(ran).toEqual(["prices+liquidity", "superteam", "-", "prices+liquidity", "discovery", "npm", "prices+liquidity", "-", "discovery"]);
+    expect(ran).toEqual(["prices+liquidity", "superteam", "push", "prices+liquidity", "discovery", "npm", "prices+liquidity", "push", "discovery"]);
     expect(f.alarm()).toBe(T + 45 * MIN);
   });
 
@@ -210,7 +210,7 @@ describe("an interrupted alarm invocation", () => {
     expect(f.alarm()).toBe(T + 10 * MIN); // already due, so it fires at once
     calls.length = 0;
     await t.alarm();
-    expect(calls).toEqual([]); // 00:10 has no group
+    expect(calls).toEqual(["push"]); // 00:10 was idle until the push sender took it
     expect(f.alarm()).toBe(T + 15 * MIN);
   });
 
@@ -230,7 +230,7 @@ describe("an interrupted alarm invocation", () => {
     const t = killingTicker(f);
     await t.alarm();
     await t.alarm();
-    expect(calls).toEqual(["superteam", "superteam"]);
+    expect(calls).toEqual(["superteam", "superteam", "push"]); // then 00:10, the push sender's tick
     expect(f.alarm()).toBe(T + 15 * MIN);
   });
 });

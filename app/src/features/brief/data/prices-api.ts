@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { API_URL } from './brief-api'
 import { STARTER_TOKENS } from './profile'
 
-export type TokenPrice = { change24h: number | null; updatedAt: string | null; usd: number }
+export type TokenPrice = { change24h: number | null; updatedAt: string; usd: number }
 export type Prices = Record<string, TokenPrice>
 
 // One request for every token the backend watches, so all phones share its one cached answer and the server
@@ -12,8 +12,8 @@ const PRICES_PATH = `/coingecko/price?ids=${STARTER_TOKENS.map((t) => t.coingeck
 
 const fin = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
-// CoinGecko's /simple/price answer, keyed by our symbols. A token with no usable price is left out, and the
-// screen says so; nothing is filled in.
+// CoinGecko's /simple/price answer, keyed by our symbols. A token with no usable price, or a price with
+// no time, is left out, and the screen says so; nothing is filled in.
 export function parsePrices(body: unknown): Prices {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new Error('The prices from the server were not in the expected shape.')
@@ -22,12 +22,11 @@ export function parsePrices(body: unknown): Prices {
   for (const t of STARTER_TOKENS) {
     const r = (body as Record<string, Record<string, unknown> | null | undefined>)[t.coingeckoId]
     const usd = fin(r?.usd)
-    if (usd === null || usd <= 0) continue
-    const at = fin(r?.last_updated_at)
-    const d = at === null ? null : new Date(at * 1000)
+    const at = new Date((fin(r?.last_updated_at) ?? NaN) * 1000)
+    if (usd === null || usd <= 0 || Number.isNaN(at.getTime())) continue
     out[t.symbol] = {
       change24h: fin(r?.usd_24h_change),
-      updatedAt: d && !Number.isNaN(d.getTime()) ? d.toISOString() : null,
+      updatedAt: at.toISOString(),
       usd,
     }
   }

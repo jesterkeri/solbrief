@@ -14,7 +14,7 @@ Cloudflare Worker + D1 + a Durable Object alarm (no cron trigger). Collects Coin
 
 `GET /health` arms the ticker (`src/ticker.ts`): a Durable Object alarm every 5 minutes. `src/schedule.ts`
 picks one collector group per tick: market (CoinGecko prices + liquidity, needs the key) at :00/:15/:30/:45,
-Superteam at :05 hourly, npm at :25 four times a day, discovery at :20/:40/:55.
+Superteam at :05 hourly, npm at :25 four times a day, discovery at :20/:40/:55, the push sender at :10/:35/:50.
 
 `npm test` and `npm run typecheck` need no network.
 
@@ -35,8 +35,9 @@ Free plan: CPU is 10 ms per invocation. Parsing is small, but if a collector eve
 - `GET /health`
 - `GET /brief?token=..&hold=SYM:usd&skill=..&region=..&pkg=name:major[&replay=1]`: the ranked brief for that profile (`src/brief.ts`, ranking in `src/ranker.ts`). Unknown parameters, or a repeated `region` or `replay`, get 400; `token`, `hold`, `skill` and `pkg` may repeat. `replay=1` ranks a fixed sample batch at 14:05 UTC on 11 Dec.
 - `GET /events?after=<seq>&since=<iso, stored at or after>&type=<price_move|liquidity_withdrawal|opportunity|sdk_major>&limit=<1..100, default 50>`. Every row carries `seq` and `storedAt`. To poll, pass the largest `seq` you have as `after`: rows come oldest first and none is ever skipped or repeated (seq is assigned in commit order). Without `after`: newest observed first.
+- `POST /devices` `{token, profile}` and `DELETE /devices` `{token}`: turns alerts on for a phone, or off (`src/devices.ts`). Full at 100 phones (503). `src/push.ts` sends each phone the one event the ranker picks, at most one per 30 minutes and never the same event twice.
 - Known limit: the Superteam collector reads at most 3 pages of 50 open listings per run (7 were open on 2026-12-10).
-- `GET /coingecko/price?ids=bonk,jupiter-exchange-solana`, `/coingecko/ohlcv?pool=<tracked>&timeframe=hour&aggregate=1` (100 candles), `/coingecko/pool?pool=<tracked>`. Allowlist only, tracked pools/ids only, cached in D1 (60 s / 300 s / 60 s); a failed upstream call is cached for 30 s.
+- `GET /coingecko/price?ids=bonk,jupiter-exchange-solana`, `/coingecko/ohlcv?pool=<tracked>&timeframe=hour&aggregate=1` (100 candles), `/coingecko/pool?pool=<tracked>`. Allowlist only, tracked pools/ids only, and any allowed `ids` get the full list of watched tokens, cached in D1 (60 s / 300 s / 60 s); a failed upstream call is cached for 30 s.
 
 Event ids: `<pm|lw|op|sdk>_<32 hex>`, SHA-256 of the natural key (price move: coingecko id + 6 h UTC window + move bucket; withdrawal: pool + tx signature; opportunity: listing slug, or `web` + page URL for a web find; sdk: package + major).
 

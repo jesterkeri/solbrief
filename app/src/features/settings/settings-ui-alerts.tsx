@@ -1,0 +1,66 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { Card } from 'heroui-native/card'
+import { useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+
+import { useProfile } from '@/features/brief/data/profile-store'
+import { syncAlerts, turnOffAlerts, turnOnAlerts, useAlerts } from '@/features/brief/push/alerts'
+import { useTheme } from '@/features/shell/data-access/use-theme'
+
+export function SettingsUiAlerts() {
+  const { tintColor } = useTheme()
+  const profile = useProfile()
+  const { on, problem } = useAlerts()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  // Nothing to rank for before setup is finished; alerts already on can always be turned off.
+  const locked = !on && !profile.done
+
+  async function run(job: () => Promise<string | null | void>) {
+    setBusy(true)
+    setFailed(null)
+    try {
+      setFailed((await job()) ?? null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const trouble = failed ?? (on ? problem : null)
+  return (
+    <Card className="gap-2 p-5">
+      <Pressable
+        accessibilityLabel="Alerts"
+        accessibilityRole="switch"
+        accessibilityState={{ busy, checked: on, disabled: busy || locked }}
+        disabled={busy || locked}
+        onPress={() => void run(on ? turnOffAlerts : () => turnOnAlerts(profile))}
+      >
+        <View className="flex-row items-center gap-2">
+          <Ionicons color={tintColor} name={on ? 'notifications' : 'notifications-off-outline'} size={22} />
+          <Card.Title className="flex-1 text-xl font-bold">Alerts</Card.Title>
+          <Text className="text-base font-bold text-muted">{busy ? 'Working...' : on ? 'On' : 'Off'}</Text>
+        </View>
+        <Card.Description className="pt-2 leading-relaxed">
+          {locked
+            ? 'Finish setup on the Brief tab first, so there is something to alert you about.'
+            : on
+              ? 'You get the one that matters most, at most one every 30 minutes. Tap to turn off and delete your answers from our server.'
+              : 'Tap to get the one that matters most, at most one every 30 minutes. Your answers, not your name, are kept on our server until you turn this off.'}
+        </Card.Description>
+      </Pressable>
+      {trouble ? (
+        <Text accessibilityRole="alert" className="text-sm text-danger">
+          {trouble}
+        </Text>
+      ) : null}
+      {on && problem && !busy ? (
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => void run(syncAlerts)}>
+          <Text className="text-base font-bold" style={{ color: tintColor }}>
+            Try again
+          </Text>
+        </Pressable>
+      ) : null}
+    </Card>
+  )
+}

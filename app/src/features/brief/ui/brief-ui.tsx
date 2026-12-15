@@ -166,12 +166,15 @@ export function MainButton({
 }
 
 // A tappable pill for multi-select steps (skills, SDKs, groups).
-export function Toggle({ label, on, onPress, sub }: { label: string; on: boolean; onPress: () => void; sub?: string }) {
+type ToggleProps = { disabled?: boolean; label: string; on: boolean; onPress: () => void; sub?: string }
+
+export function Toggle({ disabled = false, label, on, onPress, sub }: ToggleProps) {
   const c = usePalette()
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: on }}
+      accessibilityState={{ checked: on, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
         backgroundColor: on ? c.sel : c.chip,
@@ -179,7 +182,7 @@ export function Toggle({ label, on, onPress, sub }: { label: string; on: boolean
         borderRadius: sub ? 20 : 999,
         borderWidth: 1,
         gap: 2,
-        opacity: pressed ? 0.8 : 1,
+        opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
         paddingHorizontal: 16,
         paddingVertical: sub ? 14 : 10,
       })}

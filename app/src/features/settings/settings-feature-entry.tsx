@@ -6,6 +6,7 @@ import { Pressable, Text, View } from 'react-native'
 
 import { $profile, $replay, saveProfile } from '@/features/brief/data/profile-store'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import { SettingsUiAlerts } from '@/features/settings/settings-ui-alerts'
 import { useTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiPage } from '@/features/shell/ui/shell-ui-page'
 import { ShellUiThemeSwitcher } from '@/features/shell/ui/shell-ui-theme-switcher'
@@ -51,6 +52,7 @@ export function SettingsFeatureEntry() {
             </Card.Description>
           </Card>
         </Pressable>
+        <SettingsUiAlerts />
         <Link asChild href="/settings/cluster">
           <Pressable accessibilityRole="button">
             <Card className="gap-2 p-5">
@@ -72,7 +74,7 @@ export function SettingsFeatureEntry() {
                 <Ionicons color={tintColor} name="chevron-forward" size={18} />
               </View>
               <Card.Description className="leading-relaxed">
-                For developers: gets this phone&apos;s push token. Alerts are off in this build.
+                For developers: gets this phone&apos;s push token and shows the last alert tapped.
               </Card.Description>
             </Card>
           </Pressable>
