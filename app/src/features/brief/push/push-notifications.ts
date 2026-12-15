@@ -23,7 +23,8 @@ try {
 
 export type PushRegistration = { status: 'granted'; token: string } | { status: 'error'; message: string }
 
-export async function registerForPushNotifications(): Promise<PushRegistration> {
+// `ask: false` never shows Android's permission prompt (used when the app starts).
+export async function registerForPushNotifications({ ask = true }: { ask?: boolean } = {}): Promise<PushRegistration> {
   if (!Device.isDevice) {
     return { message: 'Push notifications need a physical Android device.', status: 'error' }
   }
@@ -37,7 +38,7 @@ export async function registerForPushNotifications(): Promise<PushRegistration> 
     }
 
     const current = await Notifications.getPermissionsAsync()
-    const permission = current.granted ? current : await Notifications.requestPermissionsAsync()
+    const permission = current.granted || !ask ? current : await Notifications.requestPermissionsAsync()
     if (!permission.granted) {
       return { message: 'Notifications are turned off for Sol Brief in Android settings.', status: 'error' }
     }

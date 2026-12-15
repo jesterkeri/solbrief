@@ -111,9 +111,9 @@ export function timeLeft(deadline: string, now: Date): string | undefined {
   return `${days} ${days === 1 ? 'day' : 'days'} left`
 }
 
-// The backend's runner-up line (backend/src/ranker.ts, rank()) names the push "an alert". This build sends
-// none (the push sender is paused), and the push is shown as "Today's one", so each phrase that names an
-// alert is said that way (adversary sc3). Any other text is returned unchanged.
+// The backend's runner-up line (backend/src/ranker.ts, rank()) names the push "an alert". GET /brief
+// does not know which alerts this phone got, and the push is shown as "Today's one", so each phrase that
+// names an alert is said that way (adversary sc3). Any other text is returned unchanged.
 const FEED_ONLY: [string, string][] = [
   ['so it was not sent as an alert and stayed in your feed.', "so it was not picked as today's one."],
   ['too old to send as an alert, so it stayed in your feed.', "too old to be today's one."],

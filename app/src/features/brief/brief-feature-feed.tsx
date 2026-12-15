@@ -7,6 +7,7 @@ import type { Brief, BriefItem } from '@/features/brief/data/brief-types'
 import { describeEvent, observedLabel } from '@/features/brief/data/describe-event'
 import { briefQuery } from '@/features/brief/data/profile'
 import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
+import { AlertsOffer } from '@/features/brief/ui/alerts-offer'
 import { Body, Box, Chip, Heading, MainButton, Notice, Section, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
@@ -119,6 +120,8 @@ export function BriefFeatureFeed() {
           </Body>
         </Box>
       ) : null}
+
+      {b && !replay ? <AlertsOffer /> : null}
 
       {b && rest.length ? (
         <Section title={lead ? 'Also in your brief' : 'What happened'}>

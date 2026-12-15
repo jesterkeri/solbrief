@@ -1,5 +1,5 @@
 // What the user told us at setup. It stays on this phone (MMKV) and travels to GET /brief in the
-// query; the backend stores none of it. Pure helpers here are tested on node; the store is in
+// query; the backend stores it only while alerts are on (push/alerts.ts). Pure helpers here are tested on node; the store is in
 // profile-store.ts.
 
 export type Watch = { market: boolean; work: boolean; dev: boolean }
@@ -88,18 +88,37 @@ export const SDK_CHIPS: { pkg: string; label: string; major: number }[] = [
   { label: 'SPL Token', major: 0, pkg: '@solana/spl-token' },
 ]
 
-// The query GET /brief reads. Only what a ticked group asked for is sent, so a group the user left
-// out can never win their notification.
-export function briefQuery(p: Profile): string {
-  const q = new URLSearchParams()
-  if (p.watch.market) for (const t of p.tokens) q.append('token', t)
+// What the ranker reads, and all that ever leaves this phone: the name is not in it. Only what a ticked
+// group asked for is included, so a group the user left out can never win their notification.
+export type RankerProfile = {
+  followedTokens: string[]
+  skills: string[]
+  region?: string
+  declaredPackages: Record<string, number>
+}
+
+export function rankerProfile(p: Profile): RankerProfile {
+  const skills = new Set<string>()
   if (p.watch.work) {
-    const names = new Set<string>()
-    for (const label of p.skills) for (const s of SKILL_CHIPS.find((c) => c.label === label)?.skills ?? []) names.add(s)
-    for (const s of names) q.append('skill', s)
-    if (p.region && p.region !== 'Other') q.set('region', p.region)
+    for (const label of p.skills)
+      for (const s of SKILL_CHIPS.find((c) => c.label === label)?.skills ?? []) skills.add(s)
   }
-  if (p.watch.dev) for (const [pkg, major] of Object.entries(p.packages)) q.append('pkg', `${pkg}:${major}`)
+  return {
+    declaredPackages: p.watch.dev ? { ...p.packages } : {},
+    followedTokens: p.watch.market ? [...p.tokens] : [],
+    skills: [...skills],
+    ...(p.watch.work && p.region && p.region !== 'Other' ? { region: p.region } : {}),
+  }
+}
+
+// The query GET /brief reads: the same profile an alert is ranked with (push/alerts.ts).
+export function briefQuery(p: Profile): string {
+  const r = rankerProfile(p)
+  const q = new URLSearchParams()
+  for (const t of r.followedTokens) q.append('token', t)
+  for (const s of r.skills) q.append('skill', s)
+  if (r.region) q.set('region', r.region)
+  for (const [pkg, major] of Object.entries(r.declaredPackages)) q.append('pkg', `${pkg}:${major}`)
   return q.toString()
 }
 

@@ -16,8 +16,8 @@ import { Body, Box, Heading, MainButton, Toggle, usePalette } from '@/features/b
 type Step = 'intro' | 'how' | 'name' | 'watch' | 'tokens' | 'skills' | 'where' | 'repo'
 
 // The order of ONBOARDING_FLOW.md v4: steps for a group show only if that group was ticked. The notify
-// step is left out: this build shows the brief in the app only (the push sender is paused), so it must
-// not ask for notifications or promise them (Codex screens r1 F3).
+// step is left out: alerts are offered on the first brief instead (ui/alerts-offer.tsx), where the user can
+// see what one would carry.
 function stepsFor(p: Profile): Step[] {
   return [
     'intro',
@@ -67,7 +67,7 @@ export function BriefFeatureSetup() {
       content: (
         <View style={{ gap: 8 }}>
           <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>DEVNET</Text>
-          <Body>One thing a day that matters to you, and why. Only Solana.</Body>
+          <Body>One thing at a time that matters to you, and why. Only Solana.</Body>
         </View>
       ),
       title: 'Sol Brief',
