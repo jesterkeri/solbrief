@@ -20,7 +20,8 @@ const SYMBOL = /^[A-Za-z0-9]{1,20}$/;
 const POOL = /^[A-Za-z0-9]{20,64}$/;
 
 export type Profile = Omit<UserProfile, "pushedEventIds">;
-export type Registration = { token: string; profile: Profile };
+// `replaces`: this phone's earlier token, when Expo gave it a new one.
+export type Registration = { token: string; profile: Profile; replaces?: string };
 
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
@@ -77,10 +78,12 @@ export function parseProfile(v: unknown): Profile | null {
 }
 
 export function parseRegistration(v: unknown): Registration | null {
-  if (!isPlain(v) || Object.keys(v).some((k) => k !== "token" && k !== "profile")) return null;
+  if (!isPlain(v) || Object.keys(v).some((k) => !["token", "profile", "replaces"].includes(k))) return null;
   const token = parseToken(v.token);
   const profile = parseProfile(v.profile);
-  return token && profile ? { token, profile } : null;
+  const replaces = v.replaces === undefined ? undefined : parseToken(v.replaces);
+  if (!token || !profile || replaces === null) return null;
+  return { token, profile, ...(replaces && replaces !== token ? { replaces } : {}) };
 }
 
 // The body as JSON, or null when it is too large, not JSON, or not declared as JSON.
@@ -125,35 +128,51 @@ const UNUSED_MS = 30 * 24 * 60 * 60_000;
 // lost its count (a reinstall) goes on from there.
 export type Late = { after: number; registered: boolean };
 
+type Latest = { change: number; mark: string; registered: number };
+const LATEST = (env: Env, token: string) =>
+  env.DB.prepare("SELECT change, mark, EXISTS (SELECT 1 FROM devices WHERE token = ?1) AS registered FROM device_changes WHERE token = ?1").bind(token);
+
 // Applies `writes` only if `change` is the highest number yet for this token, all in one transaction. Null: applied.
-// A request without a number (not from the app) is applied as it comes.
-async function inOrder(env: Env, token: string, change: number | null, at: string, writes: (ok: string) => D1PreparedStatement[]): Promise<{ late: Late | null; changes: number[] }> {
-  if (change === null) return { late: null, changes: (await env.DB.batch(writes("?1 = ?1"))).map((r) => r.meta.changes ?? 0) };
+// A request without a number (not from the app) is applied as it comes, but never to a phone that numbers its
+// requests: nothing says which of its changes it is older than (Codex alerts r3 F1).
+async function inOrder(env: Env, token: string, change: number | null, off: boolean, at: string, writes: (ok: string) => D1PreparedStatement[]): Promise<{ late: Late | null; changes: number[] }> {
+  if (change === null) {
+    const rs = await env.DB.batch([...writes("NOT EXISTS (SELECT 1 FROM device_changes WHERE token = ?1)"), LATEST(env, token)]);
+    const row = rs.pop()!.results[0] as Latest | undefined;
+    return { late: row ? { after: row.change, registered: row.registered === 1 } : null, changes: rs.map((r) => r.meta.changes ?? 0) };
+  }
   // `mark` is this request's own: two requests with the same number are not both applied.
   const mark = crypto.randomUUID();
   const [, ...rest] = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO device_changes (token, change, mark, changed_at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(token) DO UPDATE SET change = excluded.change, mark = excluded.mark, changed_at = excluded.changed_at
+      `INSERT INTO device_changes (token, change, mark, off, changed_at) VALUES (?1, ?2, ?3, ?5, ?4)
+       ON CONFLICT(token) DO UPDATE SET change = excluded.change, mark = excluded.mark, off = excluded.off, changed_at = excluded.changed_at
        WHERE excluded.change > device_changes.change`,
-    ).bind(token, change, mark, at),
+    ).bind(token, change, mark, at, off ? 1 : 0),
     ...writes(`EXISTS (SELECT 1 FROM device_changes WHERE token = ?1 AND mark = '${mark}')`),
     env.DB.prepare(
       `DELETE FROM device_changes WHERE token <> ?1 AND token NOT IN (SELECT token FROM devices) AND token NOT IN
          (SELECT token FROM device_changes WHERE token NOT IN (SELECT token FROM devices) ORDER BY changed_at DESC LIMIT ?2)`,
     ).bind(token, CHANGES_KEPT),
-    env.DB.prepare("SELECT change, mark, EXISTS (SELECT 1 FROM devices WHERE token = ?1) AS registered FROM device_changes WHERE token = ?1").bind(token),
+    LATEST(env, token),
   ]);
-  const now = rest.pop()!.results[0] as { change: number; mark: string; registered: number };
+  const now = rest.pop()!.results[0] as Latest;
   return { late: now.mark === mark ? null : { after: now.change, registered: now.registered === 1 }, changes: rest.map((r) => r.meta.changes ?? 0) };
 }
 
 // "registered" | "full" (MAX_DEVICES other phones already registered) | Late.
 export async function register(env: Env, r: Registration, now: Date, change: number | null = null): Promise<"registered" | "full" | Late> {
   const at = now.toISOString();
+  // The phone's earlier token was turned off, and the phone does not know it (its own save failed): its new token is
+  // not signed up either (Codex alerts r3 F3). A token Expo called gone was not turned off, so its successor is.
+  if (r.replaces && (await env.DB.prepare("SELECT off FROM device_changes WHERE token = ?1").bind(r.replaces).first<{ off: number }>())?.off === 1)
+    return { after: change ?? 0, registered: false };
   // One statement, so the cap cannot be raced past: a new token is inserted only while fewer than
   // MAX_DEVICES rows exist; an existing token is always updated.
-  const { late, changes } = await inOrder(env, r.token, change, at, (ok) => [env.DB.prepare(
+  const { late, changes } = await inOrder(env, r.token, change, false, at, (ok) => [env.DB.prepare(
+    // One phone, one place: the new token takes the old one's (Codex alerts r3 F11).
+    `DELETE FROM devices WHERE token = ?2 AND ?2 <> ?1 AND ${ok}`,
+  ).bind(r.token, r.replaces ?? r.token), env.DB.prepare(
     // Full: the phone unused the longest gives its place to a new one.
     `DELETE FROM devices WHERE (SELECT COUNT(*) FROM devices) >= ?2 AND NOT EXISTS (SELECT 1 FROM devices WHERE token = ?1)
        AND token = (SELECT token FROM devices WHERE updated_at < ?3 ORDER BY updated_at, token LIMIT 1) AND ${ok}`,
@@ -162,13 +181,13 @@ export async function register(env: Env, r: Registration, now: Date, change: num
      SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4) AND ${ok}
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
   ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES)]);
-  return late ?? (changes[1]! > 0 ? "registered" : "full");
+  return late ?? (changes[2]! > 0 ? "registered" : "full");
 }
 
 // The device's alert history in `pushes` stays: registering the same token again must not alert
 // it again about events it was already alerted about.
 export async function unregister(env: Env, token: string, now = new Date(), change: number | null = null): Promise<Late | null> {
-  const { late } = await inOrder(env, token, change, now.toISOString(), (ok) => [
+  const { late } = await inOrder(env, token, change, true, now.toISOString(), (ok) => [
     env.DB.prepare(`DELETE FROM devices WHERE token = ?1 AND ${ok}`).bind(token),
   ]);
   return late;
@@ -182,10 +201,10 @@ export async function sending(env: Env, token: string, now: Date): Promise<boole
     .bind(token, new Date(now.getTime() - MAX_RUN_MS).toISOString()).first());
 }
 
-// Whether Expo refused the last alert to this phone, or never answered, within the last day: Settings says so
-// (Codex alerts r2 F8).
+// Whether Expo refused the last alert to this phone, or it is not known to have gone out (no answer, or a run that
+// stopped after claiming it), within the last day: Settings says so (Codex alerts r2 F8, r3 F8).
 export async function lastAlertFailed(env: Env, token: string, now: Date): Promise<boolean> {
-  const r = await env.DB.prepare("SELECT status FROM pushes WHERE token = ?1 AND status <> 'claimed' AND sent_at > ?2 ORDER BY sent_at DESC LIMIT 1")
-    .bind(token, new Date(now.getTime() - 24 * 60 * 60_000).toISOString()).first<{ status: string }>();
-  return r?.status === "failed";
+  const r = await env.DB.prepare("SELECT status FROM pushes WHERE token = ?1 AND (status <> 'claimed' OR sent_at <= ?3) AND sent_at > ?2 ORDER BY sent_at DESC LIMIT 1")
+    .bind(token, new Date(now.getTime() - 24 * 60 * 60_000).toISOString(), new Date(now.getTime() - MAX_RUN_MS).toISOString()).first<{ status: string }>();
+  return !!r && r.status !== "sent";
 }

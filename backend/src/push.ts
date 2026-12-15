@@ -205,7 +205,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     // again does not reset it (adversary ps1). A phone never checked waits from when it registered, so
     // registering new phones never jumps the queue ahead of phones already waiting (adversary ps4).
     // Phones already pushed in this window, or with a push still in flight, take no slot.
-    `SELECT d.token, d.profile FROM devices d WHERE NOT ${blockedBy("d.token", "?2", "?3")}
+    `SELECT d.token, d.profile, d.updated_at FROM devices d WHERE NOT ${blockedBy("d.token", "?2", "?3")}
      ORDER BY COALESCE(d.checked_at, d.registered_at), d.checked_at IS NOT NULL, d.token LIMIT ?1`,
   ).bind(PHONES_PER_RUN, windowStart, inflightStart).all();
   if (devices.results.length === 0) return 0;
@@ -213,7 +213,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   await env.DB.prepare("UPDATE devices SET checked_at = ?1 WHERE token IN (SELECT value FROM json_each(?2))").bind(now.toISOString(), tokens).run();
   // Phones that may get a push this window, with their profiles.
   // `stored` is the profile text as read, for the claim.
-  const phones: { token: string; profile: Profile; stored: string }[] = [];
+  const phones: { token: string; profile: Profile; stored: string; savedAt: string }[] = [];
   for (const d of devices.results) {
     // Validated, but used exactly as stored: the claim, the history and Expo all see the row's own token,
     // whatever spelling an earlier build stored it under (adversary ps14).
@@ -221,7 +221,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     const token = d.token as string;
     let profile;
     try { profile = parseProfile(JSON.parse(d.profile as string)); } catch { profile = null; }
-    if (profile) phones.push({ token, profile, stored: d.profile as string });
+    if (profile) phones.push({ token, profile, stored: d.profile as string, savedAt: d.updated_at as string });
   }
   if (phones.length === 0) return 0;
   const rows = new Map<string, Record<string, unknown>>();
@@ -251,9 +251,9 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
   // miss an event the ranker would pick, so this run sends nothing (adversary ps16c). The phones wait
   // their next turn in the queue.
   if (claimAt > now.getTime() + MAX_RUN_MS) return 0;
-  type Planned = Sent & { stored: string; row: Record<string, unknown>; user: Parameters<typeof rank>[0]; cands: Event[] };
+  type Planned = Sent & { stored: string; savedAt: string; row: Record<string, unknown>; user: Parameters<typeof rank>[0]; cands: Event[] };
   const planned: Planned[] = [];
-  for (const { token, profile, stored } of phones) {
+  for (const { token, profile, stored, savedAt } of phones) {
     let r;
     // Only events that could push for this phone are ranked: the ranker scores each event on its own,
     // so the top pushable event is the same, and the run stays inside the Workers CPU limit.
@@ -268,7 +268,7 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
     if (!r.push) continue;
     const reason = r.reasons[r.push.id]?.[0] ?? "";
     planned.push({ token, eventId: r.push.id, pushId: crypto.randomUUID(), title: title(r.push), body: cutText(reason, 180) || title(r.push),
-      stored, row: rows.get(r.push.id)!, user, cands });
+      stored, savedAt, row: rows.get(r.push.id)!, user, cands });
   }
   if (planned.length === 0) return 0;
 
@@ -377,9 +377,10 @@ async function send(env: Env, clock: () => Date, capped: string[], fetchImpl?: t
       if (o?.ok) accepted++;
       return update.bind(p.token, p.eventId, o?.ok ? "sent" : "failed", o ? (o.ok ? o.id : o.error) : "request failed", doneAt);
     });
-    // A phone Expo says is gone is unregistered (its history stays, see unregister).
+    // A phone Expo says is gone is unregistered (its history stays, see unregister), unless it signed up again since
+    // it was read: the answer is about the earlier sign-up (Codex alerts r3 F2).
     for (const [j, o] of (out ?? []).entries()) {
-      if (!o.ok && o.error === "DeviceNotRegistered") stmts.push(env.DB.prepare("DELETE FROM devices WHERE token = ?1").bind(batch[j]!.token));
+      if (!o.ok && o.error === "DeviceNotRegistered") stmts.push(env.DB.prepare("DELETE FROM devices WHERE token = ?1 AND updated_at = ?2").bind(batch[j]!.token, batch[j]!.savedAt));
     }
     await env.DB.batch(stmts);
   }
