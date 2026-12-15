@@ -16,6 +16,15 @@ const TTL = { price: 60, ohlcv: 300, pool: 60 } as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
+// One refresh of a key at a time across every Worker isolate: the isolate that takes the key's lease row in D1
+// makes the call. The lease is never released early, so even if the answer cannot be stored there is at most
+// one call per key in this many seconds.
+const LEASE = FAILURE_TTL;
+// What the others do meanwhile: give an answer that ran out this recently (it carries its own reading time), or
+// look again until the refresh is stored (an upstream call takes at most 8 s).
+const STALE_OK = 300;
+const WAIT_MS = 400;
+const WAITS = 22;
 
 type Built = { path: string; params: Record<string, string>; ttl: number };
 export class BadRequest extends Error {}
@@ -72,24 +81,58 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   if (route === "price") built.params.ids = PRICE_TOKENS.map((t) => t.coingeckoId).sort().join(",");
   const key = built.path + "?" + new URLSearchParams(built.params).toString();
   const now = Math.floor(Date.now() / 1000);
-  const hit = await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, now).first<{ body: string }>();
-  if (hit?.body === FAILURE_MARKER) return err(502, "upstream unavailable");
-  if (hit) return json(hit.body, 200, { "x-cache": "HIT", "cache-control": `public, max-age=${built.ttl}` });
+  const hit = await cached(env, key, now);
+  if (hit !== null) return answer(hit, "HIT", built.ttl);
 
-  // Identical concurrent requests in this isolate share one upstream call.
+  // Identical concurrent requests in this isolate share one refresh.
   const pending = inFlight.get(key);
   if (pending) {
-    const body = await pending;
-    return body === null ? err(502, "upstream unavailable") : json(body, 200, { "x-cache": "SHARED", "cache-control": `public, max-age=${built.ttl}` });
+    const { body, state } = await pending;
+    return answer(body, state === "STALE" ? state : "SHARED", built.ttl);
   }
-  const call = fetchAndCache(env, route, built, key, now, fetchImpl);
+  const call = refresh(env, route, built, key, now, fetchImpl);
   inFlight.set(key, call);
-  let body: string | null;
-  try { body = await call; } finally { inFlight.delete(key); }
-  return body === null ? err(502, "upstream unavailable") : json(body, 200, { "x-cache": "MISS", "cache-control": `public, max-age=${built.ttl}` });
+  try {
+    const { body, state } = await call;
+    return answer(body, state, built.ttl);
+  } finally { inFlight.delete(key); }
 }
 
-const inFlight = new Map<string, Promise<string | null>>();
+function answer(body: string | null, state: State, ttl: number): Response {
+  if (body === null || body === FAILURE_MARKER) return err(502, "upstream unavailable");
+  return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" ? "no-store" : `public, max-age=${ttl}` });
+}
+
+type State = "HIT" | "MISS" | "SHARED" | "STALE";
+type Refreshed = { body: string | null; state: State };
+const inFlight = new Map<string, Promise<Refreshed>>();
+
+const cached = async (env: Env, key: string, after: number) =>
+  (await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, after).first<{ body: string }>())?.body ?? null;
+
+// True for the one isolate that may call upstream for this key now. Any doubt is a no: the quota comes first.
+async function takeLease(env: Env, key: string, now: number): Promise<boolean> {
+  try {
+    const r = await env.DB.prepare("INSERT INTO cache (key, body, expires_at) VALUES (?1,?2,?3) ON CONFLICT(key) DO UPDATE SET expires_at=?3 WHERE cache.expires_at <= ?4")
+      .bind(`lease:${key}`, "", now + LEASE, now).run();
+    return r.meta?.changes === 1;
+  } catch (e) {
+    console.error(`[proxy] lease failed: ${(e as Error)?.name}`);
+    return false;
+  }
+}
+
+async function refresh(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<Refreshed> {
+  if (await takeLease(env, key, now)) return { body: await fetchAndCache(env, route, built, key, now, fetchImpl), state: "MISS" };
+  const stale = await cached(env, key, now - STALE_OK);
+  if (stale !== null && stale !== FAILURE_MARKER) return { body: stale, state: "STALE" };
+  for (let i = 0; i < WAITS; i++) {
+    await new Promise((r) => setTimeout(r, WAIT_MS));
+    const body = await cached(env, key, now);
+    if (body !== null) return { body, state: "SHARED" };
+  }
+  return { body: null, state: "MISS" };
+}
 
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
 async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<string | null> {
