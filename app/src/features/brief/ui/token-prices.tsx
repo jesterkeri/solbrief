@@ -9,6 +9,8 @@ import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 // CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
 const OLD_MS = 3_600_000
+// `now` can trail a request that just finished by half a minute; further behind means the clock was set back.
+const SET_BACK_MS = 120_000
 
 // The phone's clock, looked at again every half minute and when the app comes back to the front, so a price
 // grows old on screen even when no new request has finished.
@@ -35,7 +37,13 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
   // The oldest reading shown, so the time is never newer than any price above it.
   const oldest = shown.map((p) => p.updatedAt).sort()[0]
-  const old = Math.max(now, dataUpdatedAt, errorUpdatedAt) - Math.min(...shown.map((p) => p.phoneTime)) > OLD_MS
+  // If the phone's clock was set back since the prices came, its time then says nothing about their age now, so
+  // the corrected clock is compared with CoinGecko's own time for the reading.
+  const setBack = now < dataUpdatedAt - SET_BACK_MS
+  const age = setBack
+    ? now - Date.parse(oldest ?? '')
+    : Math.max(now, dataUpdatedAt, errorUpdatedAt) - Math.min(...shown.map((p) => p.phoneTime))
+  const old = age > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box>
