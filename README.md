@@ -5,7 +5,7 @@
 <p align="center"><b>Your Solana day, ranked for you: one thing that matters, with the evidence.</b><br>
 A native Android app that reads CoinGecko market and liquidity data, Superteam Earn opportunities and Solana SDK releases, ranks them against the tokens you follow, the work you do and the SDKs you use, and lets you sign a response on Solana devnet with Mobile Wallet Adapter.</p>
 
-<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases/latest">Download the APK</a> · <a href="https://youtu.be/aicA2ZQJ6ps">Demo video</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
+<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases/latest">Download the APK</a> · <a href="https://youtu.be/aicA2ZQJ6ps">Demo video</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="#roadmap">Roadmap</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
 
 Sol Brief tells you the one thing happening on Solana right now that matters most to you. In setup you say which tokens you follow, what work you do, your region and which SDKs your repo uses; a ranking engine reads what [CoinGecko](#how-the-coingecko-api-is-used) observed (price moves and liquidity pulled from pools you care about), new [Superteam Earn](https://superteam.fun/earn) bounties, projects and hackathons, and new major releases of five Solana SDKs. Each time your brief refreshes it picks at most one event as **Today's one**, says in plain words why it won and what waited, and keeps the rest in your feed. The engine also weighs token holdings: the backend API takes them (`hold=SYM:usd`) and the Demo replay shows them at work, but app setup does not ask for them yet. On any market event you can sign a short note from your wallet through [Mobile Wallet Adapter](#how-solana-mobile-is-used), sent as an SPL Memo on devnet.
 
@@ -417,9 +417,15 @@ Alerts need your own Firebase project, because Android push goes through it: sav
 | `COINGECKO_API_KEY` | Worker secret | CoinGecko collectors and the proxy |
 | `OPENROUTER_API_KEY` | Worker secret, optional | The daily discovery of web finds |
 
-## Designed, not built yet
+## Roadmap
 
-The design for Sol Brief has more screens than this version. These are planned next and are **not in the app today**. Most need live data the backend does not collect yet, and the app does not fill the gap with made-up data.
+Nothing in this section is in the app today.
+
+1. **Finish the designed screens.** The table below lists each one next to what the app has now. Most need live data the backend does not collect yet, and the app does not fill the gap with made-up data.
+2. **Set up faster.** Import skills from a Superteam Earn profile, so nobody has to tick them by hand.
+3. **Make team responses count.** Check that the wallet that signed a note belongs to the token's team, then show the note on the card for everyone who follows that token.
+4. **Be recognised by wallets.** Give the app a website identity that a wallet can check, so Phantom's red notice goes away.
+5. **Reach more people.** Make room for more than 100 phones with alerts on, follow more tokens and pools, and publish on the Solana dApp Store.
 
 | Planned screen | What it will do | In the app today |
 |---|---|---|
