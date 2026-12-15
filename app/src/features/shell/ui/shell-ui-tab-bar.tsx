@@ -68,7 +68,7 @@ export function ShellUiTabBar({ emitter, navigateToTab, state }: Props) {
           >
             <Icon color={on ? c.navOnInk : c.ink} name={tab.icon} size={22} />
             {/* The name stays in the tree at no width for a closed tab, as in the design. */}
-            <View style={{ maxWidth: on ? 120 : 0, overflow: 'hidden', paddingLeft: on ? 8 : 0 }}>
+            <View style={{ maxWidth: on ? undefined : 0, overflow: 'hidden', paddingLeft: on ? 8 : 0 }}>
               <T color={on ? c.navOnInk : c.ink} f="button" numberOfLines={1} size={16}>
                 {tab.label}
               </T>

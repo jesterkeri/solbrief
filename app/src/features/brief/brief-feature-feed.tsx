@@ -43,8 +43,10 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
   const look = eventLook(item.event)
   const art = eventArt(item.event)
   const token = v.market ? item.event.subject.token : undefined
-  const ink = lead ? '#FFFFFF' : INK
-  const ink2 = lead ? 'rgba(255,255,255,0.84)' : 'rgba(14,11,20,0.76)'
+  // White on purple, dark on the others. Plain white for the small text too: any softer is hard to read there.
+  const purple = lead || look.colour === 'purple'
+  const ink = purple ? '#FFFFFF' : INK
+  const ink2 = purple ? '#FFFFFF' : 'rgba(14,11,20,0.76)'
   const size = lead ? 88 : 60
   // Today's events show the time; older ones keep their date too.
   const label = observedLabel(item.event.observedAt)
@@ -60,7 +62,7 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
         accessibilityRole="button"
         onPress={() => openEvent(item.event.id)}
         style={({ pressed }) => [
-          gradient(135, CARD[lead ? 'purple' : look.colour]),
+          gradient(135, CARD[purple ? 'purple' : look.colour]),
           {
             borderColor: INK,
             borderRadius: 30,
@@ -100,7 +102,7 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
         {v.chips.length ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {v.chips.map((x) => (
-              <Chip key={x} label={x} onCard={lead ? 'dark' : 'light'} />
+              <Chip key={x} label={x} onCard={purple ? 'dark' : 'light'} />
             ))}
           </View>
         ) : null}
@@ -127,10 +129,10 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
           </View>
         ) : (
           <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8 }}>
-            <T color={INK} f="button" size={14}>
+            <T color={ink} f="button" size={14}>
               Details
             </T>
-            <Icon color={INK} name="arrow" size={16} />
+            <Icon color={ink} name="arrow" size={16} />
           </View>
         )}
       </Pressable>

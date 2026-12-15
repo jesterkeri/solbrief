@@ -51,14 +51,14 @@ export function WalletFeatureAccount({ account, disconnect }: { account: Account
     >
       <Rings />
       <View style={{ gap: 6, paddingRight: 70 }}>
-        <T color="rgba(255,255,255,0.85)" f="semi" size={14}>
+        <T color="#FFFFFF" f="semi" size={14}>
           {label}
         </T>
         <T color="#FFFFFF" f="big" lh={35} size={30}>
           {skrDomain ?? ellipsify(account.address)}
         </T>
         {skrDomain ? (
-          <T color="rgba(255,255,255,0.85)" size={14}>
+          <T color="#FFFFFF" size={14}>
             {ellipsify(account.address)}
           </T>
         ) : null}

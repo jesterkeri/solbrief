@@ -29,7 +29,7 @@ export function WalletFeatureBalance({ account }: { account: Account }) {
 
   return (
     <View style={{ gap: 8 }}>
-      <T color="rgba(255,255,255,0.85)" size={14}>
+      <T color="#FFFFFF" size={14}>
         Balance
       </T>
       <View style={{ alignItems: 'center', flexDirection: 'row', gap: 12 }}>
@@ -48,7 +48,7 @@ export function WalletFeatureBalance({ account }: { account: Account }) {
         </Pressable>
       </View>
       {isStale ? (
-        <T color="rgba(255,255,255,0.85)" size={13}>
+        <T color="#FFFFFF" size={13}>
           Last known value; refresh failed
         </T>
       ) : null}

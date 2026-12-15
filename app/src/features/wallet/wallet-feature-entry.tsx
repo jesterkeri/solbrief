@@ -45,9 +45,9 @@ export function WalletFeatureEntry() {
             </Pressable>
           </Link>
         ) : null}
-        <Link asChild href="/settings/cluster">
+        <Link asChild href="/wallet/cluster">
           <Pressable accessibilityRole="button">
-            <Row icon="server" last sub="Change it in Settings" title={`Network: ${cluster.label}`} />
+            <Row icon="server" last sub="Change the network or its address" title={`Network: ${cluster.label}`} />
           </Pressable>
         </Link>
       </Box>

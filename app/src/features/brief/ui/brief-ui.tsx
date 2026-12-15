@@ -50,12 +50,12 @@ const LIGHT: typeof DARK = {
   bgTop: '#E6DAFF',
   btn: '#120C1C',
   chip: 'rgba(18,12,28,0.06)',
-  dim: '#A79FB8',
+  dim: '#7E7592',
   glass: 'rgba(255,255,255,0.86)',
   glassLine: 'rgba(122,47,222,0.28)',
   ink: '#120C1C',
   ink2: '#4C4559',
-  ink3: '#6B6478',
+  ink3: '#645D71',
   line: 'rgba(18,12,28,0.12)',
   nav: '#DCC8FF',
   navOn: '#120C1C',
@@ -464,6 +464,7 @@ export function Toggle({
       borderColor: on ? INK : c.line,
       borderRadius: 24,
       borderWidth: on ? 2.5 : 1.5,
+      flexGrow: 1,
       gap: 8,
       paddingHorizontal: 6,
       paddingVertical: 14,
@@ -500,8 +501,8 @@ export function Toggle({
           <T
             color={ink2}
             lh={look === 'card' ? 19 : 16}
-            numberOfLines={look === 'tile' ? 1 : undefined}
             size={look === 'card' ? 14 : 12}
+            style={look === 'tile' ? { textAlign: 'center' } : null}
           >
             {sub}
           </T>

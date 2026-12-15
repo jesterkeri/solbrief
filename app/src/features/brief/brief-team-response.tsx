@@ -106,7 +106,10 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
             {(Object.keys(MAINTAINER_STATUSES) as MaintainerStatus[]).map((status) => (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: sign.kind === 'signing' }}
+                accessibilityState={{
+                  busy: sign.kind === 'signing' && sign.status === status,
+                  disabled: sign.kind === 'signing',
+                }}
                 disabled={sign.kind === 'signing'}
                 key={status}
                 onPress={() => void signUpdate(status)}

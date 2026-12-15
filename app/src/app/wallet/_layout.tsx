@@ -21,6 +21,13 @@ export default function WalletLayout() {
           title: 'Activity',
         }}
       />
+      <Stack.Screen
+        name="cluster"
+        options={{
+          headerTitle: () => <ShellUiHeaderTitle foregroundColor={foregroundColor} title="Cluster" />,
+          title: 'Cluster',
+        }}
+      />
     </Stack>
   )
 }
