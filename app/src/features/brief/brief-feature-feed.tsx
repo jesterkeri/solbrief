@@ -29,6 +29,7 @@ import {
   usePalette,
 } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import { Deck } from '@/features/brief/ui/deck'
 import { eventArt, eventLook } from '@/features/brief/ui/event-look'
 import { Icon, Motif } from '@/features/brief/ui/icons'
 import { TokenPrices } from '@/features/brief/ui/token-prices'
@@ -37,18 +38,18 @@ function openEvent(id: string) {
   router.navigate({ params: { id }, pathname: '/event/[id]' })
 }
 
-// One event as a coloured card: purple for today's one, the colour of its kind for the rest.
-function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?: boolean }) {
+// One event as a coloured card: purple for today's one, the colour of its kind for the rest. `big` is the deck's size.
+function EventCard({ item, brief, big }: { item: BriefItem; brief: Brief; big?: boolean }) {
   const c = usePalette()
   const v = describeEvent(item.event, new Date(brief.now))
   const look = eventLook(item.event)
   const art = eventArt(item.event)
   const token = v.market ? item.event.subject.token : undefined
   // White on purple, dark on the others. Plain white for the small text too: any softer is hard to read there.
-  const purple = lead || look.colour === 'purple'
+  const purple = item.push || look.colour === 'purple'
   const ink = purple ? '#FFFFFF' : INK
   const ink2 = purple ? '#FFFFFF' : 'rgba(14,11,20,0.76)'
-  const size = lead ? 88 : 60
+  const size = big ? 88 : 60
   // Today's events show the time; older ones keep their date too.
   const label = observedLabel(item.event.observedAt)
   const today = observedLabel(brief.now).split(', ')[1]
@@ -69,8 +70,8 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
             borderRadius: 30,
             borderWidth: 2.5,
             elevation: 6,
-            gap: lead ? 14 : 10,
-            minHeight: lead ? 300 : 168,
+            gap: big ? 14 : 10,
+            minHeight: big ? 300 : 168,
             opacity: pressed ? 0.9 : 1,
             overflow: 'hidden',
             padding: 18,
@@ -78,16 +79,16 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
           },
         ]}
       >
-        <Motif color={ink} name={look.motif} opacity={lead ? 0.45 : 0.16} />
+        <Motif color={ink} name={look.motif} opacity={big ? 0.45 : 0.16} />
         <View style={{ alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Chip label={lead ? "Today's one" : v.kind} onCard="light" tone={lead ? 'lead' : 'plain'} />
+          <Chip label={item.push ? "Today's one" : v.kind} onCard="light" tone={item.push ? 'lead' : 'plain'} />
           {brief.sample ? <Sticker label="Sample" /> : null}
           <View style={{ flex: 1 }} />
-          <Chip label={time ?? ''} onCard="light" tone={lead ? 'lead' : 'plain'} />
+          <Chip label={time ?? ''} onCard="light" tone={item.push ? 'lead' : 'plain'} />
         </View>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1, gap: 8 }}>
-            <T color={ink} f="button" lh={lead ? 29 : 25} size={lead ? 24 : 19}>
+            <T color={ink} f="button" lh={big ? 29 : 25} size={big ? 24 : 19}>
               {v.title}
             </T>
             <T color={ink2} lh={20} size={14}>
@@ -108,7 +109,7 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
           </View>
         ) : null}
         <View style={{ flex: 1 }} />
-        {lead ? (
+        {big ? (
           <View
             style={{
               alignItems: 'center',
@@ -138,41 +139,6 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
         )}
       </Pressable>
       {credit ? <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13, paddingHorizontal: 4 }} /> : null}
-    </View>
-  )
-}
-
-// The edges of the next cards, fanned behind today's one. Decoration only: the cards themselves are below.
-function Fan({ children, rest }: { children: React.ReactNode; rest: BriefItem[] }) {
-  return (
-    <View style={{ marginRight: rest.length ? 14 : 0 }}>
-      {rest
-        .slice(0, 2)
-        .reverse()
-        .map((item, n, all) => {
-          const depth = all.length - n
-          return (
-            <View
-              key={item.event.id}
-              pointerEvents="none"
-              style={[
-                gradient(135, CARD[eventLook(item.event).colour]),
-                {
-                  borderColor: INK,
-                  borderRadius: 30,
-                  borderWidth: 2.5,
-                  height: 290,
-                  left: 0,
-                  position: 'absolute',
-                  right: 0,
-                  top: 4,
-                  transform: [{ translateX: 8 * depth }, { translateY: 6 * depth }, { rotate: `${2.6 * depth}deg` }],
-                },
-              ]}
-            />
-          )
-        })}
-      {children}
     </View>
   )
 }
@@ -236,9 +202,11 @@ export function BriefFeatureFeed() {
       ) : null}
 
       {b && lead ? (
-        <Fan rest={rest}>
-          <EventCard brief={b} item={lead} lead />
-        </Fan>
+        <Deck
+          items={[lead, ...rest]}
+          key={`${query} ${lead.event.id}`}
+          render={(item) => <EventCard big brief={b} item={item} />}
+        />
       ) : null}
       {b && !lead && !brief.isPending ? (
         <Box>
