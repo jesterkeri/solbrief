@@ -1,7 +1,7 @@
 import { useToast } from 'heroui-native/toast'
-import { useState } from 'react'
 
 import { MainButton } from '@/features/brief/ui/brief-ui'
+import { oneWalletRequest, useWalletRequest } from '@/features/wallet/data-access/wallet-request'
 import { formatError } from '@/features/wallet/util/format-error'
 
 const WALLET_CONNECT_TOAST_ID = 'wallet-connect-error'
@@ -41,15 +41,18 @@ function isWalletConnectionCanceled(error: unknown) {
 export function WalletUiConnectButton({
   children = 'Connect wallet',
   connect,
+  hint,
 }: {
   children?: string
   connect: () => Promise<unknown>
+  hint?: string
 }) {
   const { toast } = useToast()
-  const [busy, setBusy] = useState(false)
+  const busy = !!useWalletRequest()
 
-  async function handleConnect() {
-    setBusy(true)
+  const handleConnect = () => oneWalletRequest({ kind: 'connect' }, askWallet)
+
+  async function askWallet() {
     try {
       toast.hide(WALLET_CONNECT_TOAST_ID)
       await connect()
@@ -71,14 +74,13 @@ export function WalletUiConnectButton({
         placement: 'bottom',
         variant: isCanceled ? 'warning' : 'danger',
       })
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
     <MainButton
       busy={busy}
+      hint={hint}
       icon="wallet"
       label={busy ? 'Opening your wallet' : children}
       onPress={() => void handleConnect()}

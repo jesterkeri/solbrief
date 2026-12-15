@@ -2,23 +2,9 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { createMMKV, type MMKV } from 'react-native-mmkv'
 
 import { EMPTY_PROFILE, parseProfile, type Profile, type ReplayPersona } from './profile'
+import { store } from './store'
 
-// A tiny store (no nanostores: it is ESM-only, which the jest routing tests cannot load).
-export function store<T>(initial: T) {
-  let value = initial
-  const subs = new Set<() => void>()
-  return {
-    get: () => value,
-    set(next: T) {
-      value = next
-      for (const s of subs) s()
-    },
-    subscribe(fn: () => void) {
-      subs.add(fn)
-      return () => void subs.delete(fn)
-    },
-  }
-}
+export { store }
 
 const KEY = 'profile:v1'
 // Opened on first use, so nothing touches the disk until the profile is first read.
@@ -51,6 +37,11 @@ export const useProfile = (): Profile => useSyncExternalStore($profile.subscribe
 // Demo replay is a mode of the Brief tab, not saved: restarting the app returns to the user's own brief.
 export const $replay = store<ReplayPersona | null>(null)
 export const useReplay = () => useSyncExternalStore($replay.subscribe, $replay.get)
+
+// True while a finished setup is being changed. The saved answers stay as they are until it is finished again, so
+// leaving it, or closing the app, loses nothing (Codex design r1 F3).
+export const $editing = store(false)
+export const useEditing = () => useSyncExternalStore($editing.subscribe, $editing.get)
 
 // True while the setup is on the Brief tab, which then hides the tab bar.
 const $inSetup = store(false)

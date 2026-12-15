@@ -2,7 +2,7 @@ import Constants from 'expo-constants'
 import { Link, router } from 'expo-router'
 import { Pressable, View } from 'react-native'
 
-import { $profile, $replay, saveProfile } from '@/features/brief/data/profile-store'
+import { $editing, $replay } from '@/features/brief/data/profile-store'
 import { Box, Heading, Row, Screen, Section, T, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import { SettingsUiAlerts } from '@/features/settings/settings-ui-alerts'
@@ -37,7 +37,7 @@ export function SettingsFeatureEntry() {
             accessibilityRole="button"
             onPress={() => {
               $replay.set(null)
-              saveProfile({ ...$profile.get(), done: false })
+              $editing.set(true)
               router.navigate('/')
             }}
           >

@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { BackHandler, Image, ScrollView, TextInput, View } from 'react-native'
 
@@ -12,7 +12,7 @@ import {
   STARTER_TOKENS,
   type Profile,
 } from '@/features/brief/data/profile'
-import { saveProfile, useHideTabBar, useProfile } from '@/features/brief/data/profile-store'
+import { $editing, saveProfile, useEditing, useHideTabBar, useProfile } from '@/features/brief/data/profile-store'
 import { ART } from '@/features/brief/ui/art'
 import {
   Backdrop,
@@ -57,6 +57,12 @@ const HOW = [
 const TILT = [-3, 2, -2, 3, -1, 2]
 const tilt = (i: number) => TILT[i % TILT.length]!
 
+// Back to Settings, where changing the answers starts.
+function cancel() {
+  $editing.set(false)
+  router.navigate('/settings')
+}
+
 const toggle = <X,>(list: X[], x: X) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x])
 
 export function BriefFeatureSetup() {
@@ -64,6 +70,7 @@ export function BriefFeatureSetup() {
   const insets = useInsets()
   useHideTabBar()
   const saved = useProfile()
+  const editing = useEditing()
   // Start setup again keeps the earlier answers, so editing one thing is quick.
   const [p, setP] = useState<Profile>({ ...EMPTY_PROFILE, ...saved, done: false })
   const [step, setStep] = useState<Step>('intro')
@@ -71,14 +78,19 @@ export function BriefFeatureSetup() {
   const i = Math.max(0, steps.indexOf(step))
   const next = () => setStep(steps[Math.min(i + 1, steps.length - 1)]!)
   const back = () => setStep(steps[Math.max(i - 1, 0)]!)
-  const finish = () => saveProfile({ ...p, done: true })
-  // Android's back button goes one step back too; on the first screen it keeps its usual meaning.
+  const finish = () => {
+    saveProfile({ ...p, done: true })
+    $editing.set(false)
+  }
+  // Android's back button goes one step back too; on the first screen it cancels a change of the answers, and
+  // otherwise keeps its usual meaning.
   const before = i > 0 ? steps[i - 1]! : null
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (!before) return false
-        setStep(before)
+        if (before) setStep(before)
+        else if ($editing.get()) cancel()
+        else return false
         return true
       })
       return () => sub.remove()
@@ -308,7 +320,7 @@ export function BriefFeatureSetup() {
     },
   }
 
-  if (step === 'intro') return <BriefConnect onNext={next} />
+  if (step === 'intro') return <BriefConnect onCancel={editing ? cancel : undefined} onNext={next} />
 
   const b = body[step]
   const last = i === steps.length - 1

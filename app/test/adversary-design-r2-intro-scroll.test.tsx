@@ -15,6 +15,10 @@ import { render } from '@testing-library/react-native'
 jest.mock('@wallet-ui/react-native-kit', () => ({
   useMobileWallet: () => ({ account: undefined, connect: jest.fn() }),
 }))
+// The first screen names the network since Codex design r1 F9.
+jest.mock('@/features/cluster/data-access/cluster-provider', () => ({
+  useAppCluster: () => ({ cluster: { id: 'solana:devnet', label: 'Devnet' } }),
+}))
 jest.mock('heroui-native/toast', () => ({ useToast: () => ({ toast: { hide: jest.fn(), show: jest.fn() } }) }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 

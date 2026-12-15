@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, RefreshControl, View } from 'react-native'
 
 import { BriefFeatureSetup } from '@/features/brief/brief-feature-setup'
@@ -7,7 +8,7 @@ import type { Brief, BriefItem } from '@/features/brief/data/brief-types'
 import { describeEvent, observedLabel } from '@/features/brief/data/describe-event'
 import { briefQuery } from '@/features/brief/data/profile'
 import { usePrices } from '@/features/brief/data/prices-api'
-import { $replay, useProfile, useReplay } from '@/features/brief/data/profile-store'
+import { $replay, useEditing, useProfile, useReplay } from '@/features/brief/data/profile-store'
 import { AlertsOffer } from '@/features/brief/ui/alerts-offer'
 import { ART } from '@/features/brief/ui/art'
 import {
@@ -80,7 +81,7 @@ function EventCard({ item, brief, lead }: { item: BriefItem; brief: Brief; lead?
         <Motif color={ink} name={look.motif} opacity={lead ? 0.45 : 0.16} />
         <View style={{ alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Chip label={lead ? "Today's one" : v.kind} onCard="light" tone={lead ? 'lead' : 'plain'} />
-          {lead && brief.sample ? <Sticker label="Sample" /> : null}
+          {brief.sample ? <Sticker label="Sample" /> : null}
           <View style={{ flex: 1 }} />
           <Chip label={time ?? ''} onCard="light" tone={lead ? 'lead' : 'plain'} />
         </View>
@@ -179,6 +180,7 @@ function Fan({ children, rest }: { children: React.ReactNode; rest: BriefItem[] 
 export function BriefFeatureFeed() {
   const c = usePalette()
   const profile = useProfile()
+  const editing = useEditing()
   const replay = useReplay()
   const query = replay ? replay.query : briefQuery(profile)
   const brief = useBrief(query, !!replay, profile.done || !!replay)
@@ -186,8 +188,10 @@ export function BriefFeatureFeed() {
   // Live prices of the tokens this person follows; Demo replay has none (its events are samples).
   const tokens = !replay && profile.done && profile.watch.market ? profile.tokens : []
   const prices = usePrices(tokens.length > 0)
+  // Pulled down to refresh: busy until everything asked for is in.
+  const [pulling, setPulling] = useState(false)
 
-  if (!profile.done && !replay) return <BriefFeatureSetup />
+  if ((!profile.done || editing) && !replay) return <BriefFeatureSetup />
 
   const b = brief.data
   const lead = b?.items.find((i) => i.push)
@@ -199,10 +203,12 @@ export function BriefFeatureFeed() {
         replay ? undefined : (
           <RefreshControl
             onRefresh={() => {
-              void brief.refetch()
-              if (tokens.length) void prices.refetch()
+              setPulling(true)
+              void Promise.all([brief.refetch(), tokens.length ? prices.refetch() : null]).finally(() =>
+                setPulling(false),
+              )
             }}
-            refreshing={brief.isRefetching}
+            refreshing={pulling}
             tintColor={c.primary}
           />
         )

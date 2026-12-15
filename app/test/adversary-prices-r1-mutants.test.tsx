@@ -35,8 +35,7 @@ afterEach(() => qc.clear())
 
 const JUP = 'jupiter-exchange-solana'
 
-// mutation: `.sort()[0]` -> `.sort().reverse()[0]` (the newest reading instead of the oldest)
-test('the time shown is the oldest reading of the tokens shown', async () => {
+test('each token shows the time of its own reading (Codex prices r2 F4)', async () => {
   prices = {
     body: {
       [JUP]: { last_updated_at: 1797330884, usd: 0.182159, usd_24h_change: -9.1 }, // 10:34:44 UTC
@@ -45,8 +44,8 @@ test('the time shown is the oldest reading of the tokens shown', async () => {
     status: 200,
   }
   await render(wrap(<BriefFeatureFeed />))
-  expect(await screen.findByText('Prices at 10:34 UTC, 15 Dec')).toBeTruthy()
-  expect(screen.queryByText('Prices at 11:35 UTC, 15 Dec')).toBeNull()
+  expect(await screen.findByText('Read 10:34 UTC, 15 Dec')).toBeTruthy()
+  expect(screen.getByText('Read 11:35 UTC, 15 Dec')).toBeTruthy()
 })
 
 // mutation: `shown.length ?` -> `data ?` before the credit
@@ -55,7 +54,7 @@ test('no credit and no time when CoinGecko answered but had no usable price for 
   await render(wrap(<BriefFeatureFeed />))
   await waitFor(() => expect(screen.getAllByText('No price right now')).toHaveLength(2))
   expect(screen.queryByText('Powered by CoinGecko API')).toBeNull()
-  expect(screen.queryByText(/^Prices at/)).toBeNull()
+  expect(screen.queryByText(/^Read /)).toBeNull()
 })
 
 // mutations: drop `usd <= 0`; let `fin` accept numeric strings
@@ -103,7 +102,7 @@ test('when an update fails the earlier prices stay with their time and a message
   await qc.refetchQueries({ queryKey: ['prices'] })
   expect(await screen.findByText('We could not update the prices.')).toBeTruthy()
   expect(screen.getByText('$0.18')).toBeTruthy()
-  expect(screen.getByText('Prices at 10:34 UTC, 15 Dec')).toBeTruthy()
+  expect(screen.getByText('Read 10:34 UTC, 15 Dec')).toBeTruthy()
   prices = { body: { [JUP]: { last_updated_at: 1797330884, usd: 0.182159, usd_24h_change: -9.1 } }, status: 200 }
   await fireEvent.press(screen.getByText('Try again'))
   await waitFor(() => expect(screen.queryByText('We could not update the prices.')).toBeNull())

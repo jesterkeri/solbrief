@@ -13,16 +13,14 @@ import {
 } from '@/features/brief/memo/solbrief-memo'
 import { Body, Box, Section, T, usePalette } from '@/features/brief/ui/brief-ui'
 import { ToolsUiStatusAlert } from '@/features/tools/ui/tools-ui-status-alert'
+import { oneWalletRequest, useWalletRequest } from '@/features/wallet/data-access/wallet-request'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { executeWalletSignAndSendTransaction } from '@/features/wallet/util/execute-wallet-sign-and-send-transaction'
 import { formatError } from '@/features/wallet/util/format-error'
 
 type SignState =
-  | { kind: 'idle' }
-  | { kind: 'signing'; status: MaintainerStatus }
-  | { kind: 'sent'; signature: string; status: MaintainerStatus }
-  | { kind: 'failed'; message: string }
+  { kind: 'idle' } | { kind: 'sent'; signature: string; status: MaintainerStatus } | { kind: 'failed'; message: string }
 
 // Team response (the required Solana feature): the team behind a token signs a short status for this
 // event into a devnet SPL Memo through Mobile Wallet Adapter. Shown on the event page under the evidence.
@@ -31,6 +29,9 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
   const wallet = useMobileWallet()
   const { client, cluster } = useAppCluster()
   const [sign, setSign] = useState<SignState>({ kind: 'idle' })
+  // Any open request keeps these buttons off, also one started on another event's page.
+  const request = useWalletRequest()
+  const signing = request?.kind === 'sign' && request.eventId === eventId ? request.status : undefined
   // The last note signed on this page: kept when a later attempt is pending or fails (adversary sc3).
   const [signed, setSigned] = useState<{ signature: string; status: MaintainerStatus } | null>(null)
 
@@ -57,11 +58,14 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
     }
   }
 
-  async function signUpdate(status: MaintainerStatus) {
+  const signUpdate = (status: MaintainerStatus) =>
+    oneWalletRequest({ eventId, kind: 'sign', status }, () => askWallet(status))
+
+  async function askWallet(status: MaintainerStatus) {
     if (!wallet.account || !eventId) {
       return
     }
-    setSign({ kind: 'signing', status })
+    setSign({ kind: 'idle' })
     try {
       assertDevnetGenesis(await client.rpc.getGenesisHash().send())
       const signature = await executeWalletSignAndSendTransaction({
@@ -106,11 +110,8 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
             {(Object.keys(MAINTAINER_STATUSES) as MaintainerStatus[]).map((status) => (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{
-                  busy: sign.kind === 'signing' && sign.status === status,
-                  disabled: sign.kind === 'signing',
-                }}
-                disabled={sign.kind === 'signing'}
+                accessibilityState={{ busy: signing === status, disabled: !!request }}
+                disabled={!!request}
                 key={status}
                 onPress={() => void signUpdate(status)}
                 style={({ pressed }) => ({
@@ -121,17 +122,16 @@ export function BriefTeamResponse({ eventId, team }: { eventId: string | undefin
                   borderWidth: 1,
                   justifyContent: 'center',
                   minHeight: 50,
-                  opacity: sign.kind === 'signing' ? 0.5 : pressed ? 0.8 : 1,
+                  opacity: request ? 0.5 : pressed ? 0.8 : 1,
                   paddingHorizontal: 18,
                 })}
               >
                 <T f="button" size={15}>
-                  {sign.kind === 'signing' && sign.status === status
-                    ? 'Waiting for wallet...'
-                    : MAINTAINER_STATUSES[status]}
+                  {signing === status ? 'Waiting for wallet...' : MAINTAINER_STATUSES[status]}
                 </T>
               </Pressable>
             ))}
+            {request && !signing ? <Body muted>Your wallet is still busy with an earlier request.</Body> : null}
           </View>
         )}
 

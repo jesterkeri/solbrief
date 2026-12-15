@@ -2,22 +2,19 @@ import { useEffect, useState } from 'react'
 import { AppState, Pressable, View } from 'react-native'
 
 import { observedLabel, pct, price } from '@/features/brief/data/describe-event'
-import type { usePrices } from '@/features/brief/data/prices-api'
+import { ageOf, clock, type usePrices } from '@/features/brief/data/prices-api'
 import { STARTER_TOKENS } from '@/features/brief/data/profile'
 import { Box, LIME, LIME_INK, Section, T, TokenLogo, usePalette } from '@/features/brief/ui/brief-ui'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 
 // CoinGecko refreshes these every minute or so; a reading older than this is said to be old.
 const OLD_MS = 3_600_000
-// `now` can trail a request that just finished by half a minute; further behind means the clock was set back.
-const SET_BACK_MS = 120_000
-
-// The phone's clock, looked at again every half minute, when the app comes back to the front and when a request
+// The phone's clocks, looked at again every half minute, when the app comes back to the front and when a request
 // finishes (`results` changes), so a price grows old on screen even when no new request has finished.
 function useNow(results: string) {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(clock)
   useEffect(() => {
-    const look = () => setNow(Date.now())
+    const look = () => setNow(clock())
     look()
     const timer = setInterval(look, 30_000)
     const sub = AppState.addEventListener('change', look)
@@ -36,13 +33,6 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
   const { data, dataUpdatedAt, error, errorUpdatedAt, isFetching, isPending, refetch } = prices
   const now = useNow(`${dataUpdatedAt} ${errorUpdatedAt}`)
   const shown = tokens.flatMap((t) => data?.[t] ?? [])
-  // The oldest reading shown, so the time is never newer than any price above it.
-  const oldest = shown.map((p) => p.updatedAt).sort()[0]
-  // If the phone's clock was set back since the prices came, its time then says nothing about their age now, so
-  // the corrected clock is compared with CoinGecko's own time for the reading.
-  const setBack = now < dataUpdatedAt - SET_BACK_MS
-  const readAt = setBack ? Date.parse(oldest ?? '') : Math.min(...shown.map((p) => p.phoneTime))
-  const old = now - readAt > OLD_MS
   return (
     <Section title="Your tokens now">
       <Box style={{ gap: 0, paddingVertical: 6 }}>
@@ -74,7 +64,7 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
                 </T>
               </View>
               {p ? (
-                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                <View style={{ alignItems: 'flex-end', flexShrink: 1, gap: 4 }}>
                   <T f="button" size={17} style={{ fontVariant: ['tabular-nums'] }}>
                     {price(p.usd)}
                   </T>
@@ -90,6 +80,12 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
                       {move ? `${move} in 24 h` : 'No 24 h move'}
                     </T>
                   </View>
+                  <T color={c.ink3} size={12}>{`Read ${observedLabel(p.updatedAt)}`}</T>
+                  {ageOf(p, now) > OLD_MS ? (
+                    <T color={c.ink2} f="semi" size={12}>
+                      This is over an hour old.
+                    </T>
+                  ) : null}
                 </View>
               ) : (
                 <T color={c.ink3} size={14}>
@@ -121,10 +117,9 @@ export function TokenPrices({ prices, tokens }: { prices: ReturnType<typeof useP
       {shown.length ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 4 }}>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
-          {oldest ? <T color={c.ink3} size={13}>{`Prices at ${observedLabel(oldest)}`}</T> : null}
-          {old ? (
+          {error ? (
             <T color={c.ink2} size={13}>
-              These prices are over an hour old.
+              These prices may be out of date.
             </T>
           ) : null}
         </View>

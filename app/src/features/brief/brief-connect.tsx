@@ -4,14 +4,18 @@ import { Image, ScrollView, View } from 'react-native'
 import { ART } from '@/features/brief/ui/art'
 import { BrandMark, Icon } from '@/features/brief/ui/icons'
 import { Backdrop, INK, LILAC, MainButton, Sticker, T, useInsets, usePalette } from '@/features/brief/ui/brief-ui'
+import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 
 // The first screen: what Sol Brief is, and a wallet if the person wants one. Nothing after it needs one.
-export function BriefConnect({ onNext }: { onNext: () => void }) {
+// `onCancel` is there when a finished setup is being changed: it goes back with the old answers kept.
+export function BriefConnect({ onCancel, onNext }: { onCancel?: () => void; onNext: () => void }) {
   const c = usePalette()
   const insets = useInsets()
   const { account, connect } = useMobileWallet()
+  // The network the wallet is asked for, which Settings can change.
+  const { cluster } = useAppCluster()
   return (
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop flat tube={0} />
@@ -34,6 +38,8 @@ export function BriefConnect({ onNext }: { onNext: () => void }) {
             </T>
           </View>
           <View
+            accessibilityLabel={`Network: ${cluster.label}`}
+            accessible
             style={{
               borderColor: c.ink,
               borderRadius: 999,
@@ -43,7 +49,7 @@ export function BriefConnect({ onNext }: { onNext: () => void }) {
             }}
           >
             <T f="bold" size={13}>
-              Devnet
+              {cluster.label}
             </T>
           </View>
         </View>
@@ -158,10 +164,13 @@ export function BriefConnect({ onNext }: { onNext: () => void }) {
             </>
           ) : (
             <>
-              <WalletUiConnectButton connect={connect}>Connect wallet</WalletUiConnectButton>
+              <WalletUiConnectButton connect={connect} hint={`Asks your wallet to connect on ${cluster.label}.`}>
+                Connect wallet
+              </WalletUiConnectButton>
               <MainButton kind="quiet" label="Continue without a wallet" onPress={onNext} />
             </>
           )}
+          {onCancel ? <MainButton kind="quiet" label="Cancel and keep my answers" onPress={onCancel} /> : null}
         </View>
       </ScrollView>
     </View>

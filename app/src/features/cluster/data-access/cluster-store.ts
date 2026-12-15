@@ -60,6 +60,13 @@ export const DEFAULT_CLUSTERS = [
   },
 ] as const satisfies readonly Omit<AppCluster, 'isEnabled'>[]
 
+// An address the app can open a connection to. Any other makes the connection throw while the app starts, so it is
+// never saved, and one saved by an earlier build is dropped (Codex design r1 F4).
+export function isRpcUrl(url: string) {
+  const m = /^https?:\/\/(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::(\d{1,5}))?(?:[/?#]\S*)?$/i.exec(url)
+  return !!m && (m[1] === undefined || (Number(m[1]) > 0 && Number(m[1]) < 65536))
+}
+
 function createAppCluster(cluster: Omit<AppCluster, 'isEnabled'>): AppCluster {
   const url = cluster.url.trim()
 
@@ -135,9 +142,10 @@ function normalizeState(value: unknown) {
   const stored = getStoredClusterState(value)
   const clusters = DEFAULT_CLUSTERS.map((cluster) => {
     const storedCluster = stored.clusters?.find((item) => item.id === cluster.id)
+    const url = storedCluster?.url?.trim()
     return createAppCluster({
       ...cluster,
-      url: storedCluster?.url ?? cluster.url,
+      url: url === undefined || (url && !isRpcUrl(url)) ? cluster.url : url,
     })
   })
   const fallbackCluster = findFallbackCluster(clusters, stored.clusterId)
@@ -193,6 +201,9 @@ export function createClusterStore(context: ClusterStoreContext) {
   }
 
   function updateClusterUrl(clusterId: SolanaClusterId, url: string) {
+    if (url.trim() && !isRpcUrl(url.trim())) {
+      throw new Error('This is not a web address. It must start with https:// or http://. Nothing was changed.')
+    }
     const state = getState()
     const clusters = state.clusters.map((cluster) =>
       cluster.id === clusterId ? createAppCluster({ ...cluster, url }) : cluster,

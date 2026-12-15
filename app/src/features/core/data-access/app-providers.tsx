@@ -12,7 +12,7 @@ import { setTheme } from '@/features/shell/data-access/use-theme'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
 const identity: AppIdentity = { name: 'Sol Brief', uri: 'solbrief://' }
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
 // The design is dark first; Settings switches it.
 setTheme('dark')
 const clusterConfig = createClusterProps()

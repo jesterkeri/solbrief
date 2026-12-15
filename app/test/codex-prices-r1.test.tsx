@@ -57,12 +57,18 @@ describe('with the clock held', () => {
     const phone = T0
     const server = T0 + 2 * HOUR
     const s = await render(
-      <TokenPrices prices={query(parsePrices(bonk(server - 60_000), server, phone))} tokens={['BONK']} />,
+      <TokenPrices
+        prices={query(parsePrices(bonk(server - 60_000), server, { mono: performance.now(), wall: phone }))}
+        tokens={['BONK']}
+      />,
     )
     expect(screen.queryByText('No price right now')).toBeNull()
     expect(screen.queryByText(/over an hour old/)).toBeNull()
     await s.rerender(
-      <TokenPrices prices={query(parsePrices(bonk(server - 2 * HOUR), server, phone))} tokens={['BONK']} />,
+      <TokenPrices
+        prices={query(parsePrices(bonk(server - 2 * HOUR), server, { mono: performance.now(), wall: phone }))}
+        tokens={['BONK']}
+      />,
     )
     expect(screen.getByText(/over an hour old/)).toBeTruthy()
   })

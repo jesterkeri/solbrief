@@ -151,10 +151,11 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
                     path: `/tx/${transaction.signature}`,
                     provider: 'solana',
                   })
+                  const when = `${formatTime(transaction.blockTime)}, slot ${transaction.slot.toLocaleString()}`
                   return (
                     <Pressable
                       accessibilityHint="Opens this transaction in Solana Explorer."
-                      accessibilityLabel={`Open transaction ${transaction.signature}, ${getTransactionStatus(transaction)}`}
+                      accessibilityLabel={`Open transaction ${transaction.signature}, ${getTransactionStatus(transaction)}, ${when}`}
                       accessibilityRole="link"
                       key={transaction.signature}
                       onPress={() => void Linking.openURL(explorerUrl)}
@@ -172,7 +173,7 @@ function WalletFeatureActivityList({ account }: { account: Account }) {
                           {ellipsify(transaction.signature)}
                         </T>
                         <T color={c.ink3} size={13}>
-                          {`${formatTime(transaction.blockTime)}, slot ${transaction.slot.toLocaleString()}`}
+                          {when}
                         </T>
                       </View>
                       <T color={transaction.err ? c.bad : c.ink2} f="semi" size={14}>

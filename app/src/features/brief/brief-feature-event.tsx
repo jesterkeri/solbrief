@@ -94,8 +94,9 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: (action ? 110 : 40) + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: action ? 24 : 40 + insets.bottom }}
         showsVerticalScrollIndicator={false}
+        style={{ flex: 1 }}
       >
         <View
           style={[
@@ -226,18 +227,14 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
           ) : null}
         </View>
       </ScrollView>
+      {/* Under the list, not over it: however tall large text makes this, it covers nothing. */}
       {action ? (
         <View
-          pointerEvents="box-none"
           style={{
-            backgroundImage: `linear-gradient(180deg, ${c.bg}00, ${c.bg} 55%)`,
-            bottom: 0,
-            left: 0,
+            backgroundColor: c.bg,
             paddingBottom: Math.max(insets.bottom, 12) + 10,
             paddingHorizontal: 20,
-            paddingTop: 26,
-            position: 'absolute',
-            right: 0,
+            paddingTop: 12,
           }}
         >
           <MainButton kind="light" label={action.label} onPress={() => open(action.url)} />

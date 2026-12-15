@@ -5,6 +5,10 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 const mockToast = { hide: jest.fn(), show: jest.fn() }
 let mockWallet: { account?: { address: string; label?: string }; connect: jest.Mock }
 jest.mock('@wallet-ui/react-native-kit', () => ({ useMobileWallet: () => mockWallet }))
+jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => {} }) }))
+jest.mock('@/features/cluster/data-access/cluster-provider', () => ({
+  useAppCluster: () => ({ cluster: { id: 'solana:devnet', label: 'Devnet' } }),
+}))
 jest.mock('heroui-native/toast', () => ({ useToast: () => ({ toast: mockToast }) }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
