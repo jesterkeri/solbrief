@@ -15,6 +15,7 @@ CREATE TABLE device_changes (
   token      TEXT PRIMARY KEY,
   change     INTEGER NOT NULL,            -- the app's own count of its requests
   mark       TEXT NOT NULL,               -- the one request that wrote this row
+  off        INTEGER NOT NULL,            -- 1: that change turned alerts off; 0: on, or new answers
   changed_at TEXT NOT NULL                -- this server's clock
 );
 CREATE INDEX device_changes_at ON device_changes (changed_at);
