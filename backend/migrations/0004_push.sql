@@ -9,13 +9,15 @@ CREATE TABLE devices (
   checked_at    TEXT                      -- ISO; last run that ranked for it (runs take the least recent first)
 );
 
--- A phone just removed. A registration its app made before that can still arrive late (a request the app gave
--- up on); it must not bring the phone back. Rows over 10 minutes old are deleted at the next removal.
-CREATE TABLE removals (
+-- The last change each phone asked for (on, off, new answers), so one that arrives late (a request the app gave up
+-- on) changes nothing. Rows of phones that are not registered are deleted after 30 days, at the next removal.
+CREATE TABLE device_changes (
   token      TEXT PRIMARY KEY,
-  sent_at    INTEGER NOT NULL,            -- the phone's clock, ms: when the app asked for the removal
-  removed_at TEXT NOT NULL                -- this server's clock
+  change     INTEGER NOT NULL,            -- the app's own count of its requests
+  mark       TEXT NOT NULL,               -- the one request that wrote this row
+  changed_at TEXT NOT NULL                -- this server's clock
 );
+CREATE INDEX device_changes_at ON device_changes (changed_at);
 
 -- One row per (device, event) ever alerted. The row is written BEFORE the send, so an event is
 -- alerted at most once per device even when a send fails or its outcome is unknown.

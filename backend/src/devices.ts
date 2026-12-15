@@ -9,6 +9,11 @@ import type { Env } from "./types";
 // so with MAX_DEVICES every phone is checked at least every 4 runs (2 hours).
 export const MAX_DEVICES = 100;
 export const PHONES_PER_RUN = 25;
+// The longest a push run can last: Cloudflare stops a Cron Trigger invocation after 15 minutes of wall
+// time (stated assumption, from Cloudflare's Workers limits). A claim still in flight (its run crashed
+// or is still sending) blocks its phone until claim + WINDOW_MS + MAX_RUN_MS, since any send it made
+// happened before its run ended (Codex push r3 F1).
+export const MAX_RUN_MS = 15 * 60_000;
 export const MAX_BODY_BYTES = 8 * 1024;
 const TOKEN = /^Expo(?:nent)?PushToken\[[A-Za-z0-9_-]{8,100}\]$/;
 const SYMBOL = /^[A-Za-z0-9]{1,20}$/;
@@ -103,41 +108,74 @@ export async function readJson(req: Request): Promise<unknown | null> {
   }
 }
 
-// When the app made the request, by its own clock: only ever compared with the same phone's other requests.
-export function parseSentAt(v: string | null): number | null {
+// The app numbers its requests (x-change): each one higher than every earlier one from that phone, whatever its
+// clock says. The highest number applied is kept for each token, and a request that is not higher arrived late
+// (the app gave up on it) and changes nothing, on or off (Codex alerts r2 F1, F5).
+export function parseChange(v: string | null): number | null {
   return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : null;
 }
-const REMOVAL_KEPT_MS = 10 * 60_000;
+// Kept far longer than any request can live, then forgotten unless the phone is registered, so storage stays bounded.
+const CHANGE_KEPT_MS = 30 * 24 * 60 * 60_000;
 
-// "registered" | "full" (MAX_DEVICES other phones already registered) | "removed" (this phone was removed
-// after the app made this request, which arrived late: Codex alerts r1 F1).
-export async function register(env: Env, r: Registration, now: Date, sentAt: number | null = null): Promise<"registered" | "full" | "removed"> {
+// A late request's answer: the highest number applied, and whether this phone is registered now. A phone that
+// lost its count (a reinstall) goes on from there.
+export type Late = { after: number; registered: boolean };
+
+// Applies `writes` only if `change` is the highest number yet for this token, all in one transaction. Null: applied.
+// A request without a number (not from the app) is applied as it comes.
+async function inOrder(env: Env, token: string, change: number | null, at: string, writes: (ok: string) => D1PreparedStatement[]): Promise<{ late: Late | null; changes: number[] }> {
+  if (change === null) return { late: null, changes: (await env.DB.batch(writes("?1 = ?1"))).map((r) => r.meta.changes ?? 0) };
+  // `mark` is this request's own: two requests with the same number are not both applied.
+  const mark = crypto.randomUUID();
+  const [, ...rest] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO device_changes (token, change, mark, changed_at) VALUES (?1, ?2, ?3, ?4)
+       ON CONFLICT(token) DO UPDATE SET change = excluded.change, mark = excluded.mark, changed_at = excluded.changed_at
+       WHERE excluded.change > device_changes.change`,
+    ).bind(token, change, mark, at),
+    ...writes(`EXISTS (SELECT 1 FROM device_changes WHERE token = ?1 AND mark = '${mark}')`),
+    env.DB.prepare("SELECT change, mark, EXISTS (SELECT 1 FROM devices WHERE token = ?1) AS registered FROM device_changes WHERE token = ?1").bind(token),
+  ]);
+  const now = rest.pop()!.results[0] as { change: number; mark: string; registered: number };
+  return { late: now.mark === mark ? null : { after: now.change, registered: now.registered === 1 }, changes: rest.map((r) => r.meta.changes ?? 0) };
+}
+
+// "registered" | "full" (MAX_DEVICES other phones already registered) | Late.
+export async function register(env: Env, r: Registration, now: Date, change: number | null = null): Promise<"registered" | "full" | Late> {
   const at = now.toISOString();
-  const cutoff = new Date(now.getTime() - REMOVAL_KEPT_MS).toISOString();
   // One statement, so the cap cannot be raced past: a new token is inserted only while fewer than
   // MAX_DEVICES rows exist; an existing token is always updated.
-  const res = await env.DB.prepare(
+  const { late, changes } = await inOrder(env, r.token, change, at, (ok) => [env.DB.prepare(
     `INSERT INTO devices (token, profile, registered_at, updated_at)
-     SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4)
-       AND NOT EXISTS (SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?5 AND removed_at >= ?6)
+     SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4) AND ${ok}
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
-  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES, sentAt, cutoff).run();
-  if ((res.meta.changes ?? 0) > 0) return "registered";
-  const late = await env.DB.prepare("SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?2 AND removed_at >= ?3").bind(r.token, sentAt, cutoff).first();
-  return late ? "removed" : "full";
+  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES)]);
+  return late ?? (changes[0]! > 0 ? "registered" : "full");
 }
 
 // The device's alert history in `pushes` stays: registering the same token again must not alert
 // it again about events it was already alerted about.
-export async function unregister(env: Env, token: string, now = new Date(), sentAt: number | null = null): Promise<void> {
-  const remove = env.DB.prepare("DELETE FROM devices WHERE token = ?1").bind(token);
-  if (sentAt === null) return void (await remove.run());
-  await env.DB.batch([
-    remove,
-    env.DB.prepare("DELETE FROM removals WHERE removed_at < ?1").bind(new Date(now.getTime() - REMOVAL_KEPT_MS).toISOString()),
-    env.DB.prepare(
-      `INSERT INTO removals (token, sent_at, removed_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT(token) DO UPDATE SET sent_at = MAX(sent_at, excluded.sent_at), removed_at = excluded.removed_at`,
-    ).bind(token, sentAt, now.toISOString()),
+export async function unregister(env: Env, token: string, now = new Date(), change: number | null = null): Promise<Late | null> {
+  const { late } = await inOrder(env, token, change, now.toISOString(), (ok) => [
+    env.DB.prepare(`DELETE FROM devices WHERE token = ?1 AND ${ok}`).bind(token),
+    env.DB.prepare("DELETE FROM device_changes WHERE changed_at < ?1 AND token NOT IN (SELECT token FROM devices)")
+      .bind(new Date(now.getTime() - CHANGE_KEPT_MS).toISOString()),
   ]);
+  return late;
+}
+
+// Whether an alert to this phone is being sent right now: the sender claims it in `pushes` before it asks Expo, and
+// claims only for a registered phone. A removal is confirmed only once there is none, so no alert is handed to Expo
+// after that (Codex alerts r2 F2). A claim older than a run can last was left by a run that stopped.
+export async function sending(env: Env, token: string, now: Date): Promise<boolean> {
+  return !!(await env.DB.prepare("SELECT 1 FROM pushes WHERE token = ?1 AND status = 'claimed' AND sent_at > ?2")
+    .bind(token, new Date(now.getTime() - MAX_RUN_MS).toISOString()).first());
+}
+
+// Whether Expo refused the last alert to this phone, or never answered, within the last day: Settings says so
+// (Codex alerts r2 F8).
+export async function lastAlertFailed(env: Env, token: string, now: Date): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT status FROM pushes WHERE token = ?1 AND status <> 'claimed' AND sent_at > ?2 ORDER BY sent_at DESC LIMIT 1")
+    .bind(token, new Date(now.getTime() - 24 * 60 * 60_000).toISOString()).first<{ status: string }>();
+  return r?.status === "failed";
 }

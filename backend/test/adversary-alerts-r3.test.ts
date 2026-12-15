@@ -12,9 +12,9 @@ import { makeD1 } from "./support/d1";
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const A = "ExponentPushToken[aaaaaaaaaaaa]";
 const profile = { followedTokens: ["JUP"], followedPools: [], holdings: {}, skills: [], declaredPackages: {} };
-const call = (env: Env, method: string, token: string, sentAt: number) =>
+const call = (env: Env, method: string, token: string, change: number) =>
   worker.fetch(new Request("https://x/devices", { method, body: JSON.stringify(method === "POST" ? { token, profile } : { token }),
-    headers: { "content-type": "application/json", "x-sent-at": String(sentAt) } }), env);
+    headers: { "content-type": "application/json", "x-change": String(change) } }), env);
 
 describe("removal rows and late requests", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
@@ -24,16 +24,16 @@ describe("removal rows and late requests", () => {
     return { env: { DB: db } as Env, held: () => raw.prepare("SELECT token FROM devices").all().map((r) => r.token), raw };
   };
 
-  // backend/README.md says a registration made before the last removal is refused "for 10 minutes". The refusal
-  // has no end: register() reads the row whatever its age, and only the next removal (of any phone) deletes it.
-  // A phone whose clock was ahead when it turned alerts off, and was corrected since, can then never turn them on.
-  it("a removal refuses an older registration only for ten minutes (backend/README.md), so a phone with its clock set back can turn alerts on again", async () => {
+  // Found when requests were ordered by the phone's clock: a phone whose clock was ahead when it turned alerts off,
+  // and was corrected since, could never turn them on. They are counted now (Codex alerts r2 F1), and a phone that
+  // is behind the count is told where to go on from.
+  it("a phone whose numbers fell behind (a reinstall) is told the last one and can turn alerts on again", async () => {
     const { env, held } = setup();
-    const aheadOneDay = NOW.getTime() + 86_400_000; // the phone's clock was a day fast when it turned alerts off
-    expect((await call(env, "DELETE", A, aheadOneDay)).status).toBe(200);
-    vi.setSystemTime(NOW.getTime() + 60 * 60_000); // an hour later, clock corrected, the person turns alerts on again
-    const res = await call(env, "POST", A, NOW.getTime() + 60 * 60_000);
-    expect(res.status).toBe(200);
+    expect((await call(env, "DELETE", A, 86_400_000)).status).toBe(200);
+    const res = await call(env, "POST", A, 1);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "late", after: 86_400_000, registered: false });
+    expect((await call(env, "POST", A, 86_400_001)).status).toBe(200);
     expect(held()).toEqual([A]);
   });
 });

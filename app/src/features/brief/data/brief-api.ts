@@ -14,6 +14,17 @@ export async function fetchBrief(query: string, replay: boolean): Promise<Brief>
   return parseBrief(await res.json())
 }
 
+// One stored event by its id, as a brief with only that event and no reasons: an alert can name an event that no
+// brief shows any more (its deadline passed, or the answers changed since). Null when the backend has none.
+export async function fetchEvent(id: string): Promise<Brief | null> {
+  if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it cannot load the event.')
+  const res = await fetch(`${API_URL}/events?id=${encodeURIComponent(id)}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`The server answered ${res.status} for this event.`)
+  const { event, now } = (await res.json()) as { event?: unknown; now?: unknown }
+  return parseBrief({ items: [{ event, reasons: [] }], now })
+}
+
 export const briefKey = (query: string, replay: boolean) => ['brief', replay ? 'replay' : 'live', query] as const
 
 export function useBrief(query: string, replay: boolean, enabled = true) {

@@ -25,7 +25,7 @@ function open(url: string) {
 export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) {
   const c = usePalette()
   const valid = isValidEventId(eventId)
-  const { item, brief, loading, error } = useBriefEvent(valid ? eventId : undefined)
+  const { item, brief, loading, error, retry } = useBriefEvent(valid ? eventId : undefined)
 
   const back = (
     <Pressable
@@ -55,14 +55,11 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
     return page(
       <>
         <Notice
-          body={
-            error
-              ? error.message
-              : 'It is no longer in your brief. Events leave the brief when they are too old or their deadline has passed.'
-          }
+          body={error ? error.message : 'Our server has no such event.'}
           title="We could not find this event"
           tone={error ? 'bad' : 'plain'}
         />
+        {error && retry ? <MainButton label="Try again" onPress={retry} /> : null}
       </>,
     )
   }
@@ -96,11 +93,19 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
         </Text>
       </View>
 
-      <Section title={item.push ? 'Why this is your one' : 'Why it is in your brief'}>
-        {item.reasons.map((r) => (
-          <Body key={r}>{r}</Body>
-        ))}
-      </Section>
+      {item.reasons.length ? (
+        <Section title={item.push ? 'Why this is your one' : 'Why it is in your brief'}>
+          {item.reasons.map((r) => (
+            <Body key={r}>{r}</Body>
+          ))}
+        </Section>
+      ) : (
+        <Section title="No longer in your brief">
+          <Body>
+            Events leave it when they are too old, when their deadline has passed, or when your answers change.
+          </Body>
+        </Section>
+      )}
 
       {item.push && brief.runnerUp ? (
         <Section title="What waited">
