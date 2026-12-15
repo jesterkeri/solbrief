@@ -103,21 +103,41 @@ export async function readJson(req: Request): Promise<unknown | null> {
   }
 }
 
-// "registered" | "full" (MAX_DEVICES other phones already registered).
-export async function register(env: Env, r: Registration, now: Date): Promise<"registered" | "full"> {
+// When the app made the request, by its own clock: only ever compared with the same phone's other requests.
+export function parseSentAt(v: string | null): number | null {
+  return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : null;
+}
+const REMOVAL_KEPT_MS = 10 * 60_000;
+
+// "registered" | "full" (MAX_DEVICES other phones already registered) | "removed" (this phone was removed
+// after the app made this request, which arrived late: Codex alerts r1 F1).
+export async function register(env: Env, r: Registration, now: Date, sentAt: number | null = null): Promise<"registered" | "full" | "removed"> {
   const at = now.toISOString();
+  const cutoff = new Date(now.getTime() - REMOVAL_KEPT_MS).toISOString();
   // One statement, so the cap cannot be raced past: a new token is inserted only while fewer than
   // MAX_DEVICES rows exist; an existing token is always updated.
   const res = await env.DB.prepare(
     `INSERT INTO devices (token, profile, registered_at, updated_at)
-     SELECT ?1, ?2, ?3, ?3 WHERE EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4
+     SELECT ?1, ?2, ?3, ?3 WHERE (EXISTS (SELECT 1 FROM devices WHERE token = ?1) OR (SELECT COUNT(*) FROM devices) < ?4)
+       AND NOT EXISTS (SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?5 AND removed_at >= ?6)
      ON CONFLICT(token) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at`,
-  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES).run();
-  return (res.meta.changes ?? 0) > 0 ? "registered" : "full";
+  ).bind(r.token, JSON.stringify(r.profile), at, MAX_DEVICES, sentAt, cutoff).run();
+  if ((res.meta.changes ?? 0) > 0) return "registered";
+  const late = await env.DB.prepare("SELECT 1 FROM removals WHERE token = ?1 AND sent_at >= ?2 AND removed_at >= ?3").bind(r.token, sentAt, cutoff).first();
+  return late ? "removed" : "full";
 }
 
 // The device's alert history in `pushes` stays: registering the same token again must not alert
 // it again about events it was already alerted about.
-export async function unregister(env: Env, token: string): Promise<void> {
-  await env.DB.prepare("DELETE FROM devices WHERE token = ?1").bind(token).run();
+export async function unregister(env: Env, token: string, now = new Date(), sentAt: number | null = null): Promise<void> {
+  const remove = env.DB.prepare("DELETE FROM devices WHERE token = ?1").bind(token);
+  if (sentAt === null) return void (await remove.run());
+  await env.DB.batch([
+    remove,
+    env.DB.prepare("DELETE FROM removals WHERE removed_at < ?1").bind(new Date(now.getTime() - REMOVAL_KEPT_MS).toISOString()),
+    env.DB.prepare(
+      `INSERT INTO removals (token, sent_at, removed_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT(token) DO UPDATE SET sent_at = MAX(sent_at, excluded.sent_at), removed_at = excluded.removed_at`,
+    ).bind(token, sentAt, now.toISOString()),
+  ]);
 }

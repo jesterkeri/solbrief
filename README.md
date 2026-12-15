@@ -169,7 +169,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 | Route | What it returns | File |
 |---|---|---|
 | `GET /brief` | The ranked brief for the profile in the query (`token`, `hold=SYM:usd`, `skill`, `region`, `pkg=name:major`, `replay=1`): `{now, sample, push, runnerUp, items[{event, reasons, push}]}`, at most 30 items. Unknown parameters are refused. | [brief.ts](backend/src/brief.ts) |
-| `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
+| `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. Once it answers that a phone is removed, only an alert already handed to Expo can still arrive, and a late sign-up request cannot bring the phone back. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row | [index.ts](backend/src/index.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool}` | An allowlisted, D1-cached proxy for the tracked tokens and pools only | [proxy.ts](backend/src/proxy.ts) |
