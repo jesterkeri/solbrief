@@ -23,8 +23,9 @@ function Draggable({ children, onSwiped }: { children: React.ReactNode; onSwiped
         const flicked = Math.abs(g.vx) > FLICK && Math.abs(g.dx) > FAR / 3 && g.vx > 0 === g.dx > 0
         if (Math.abs(g.dx) < FAR && !flicked) return back()
         const left = g.dx < 0
-        Animated.timing(x, { duration: 160, toValue: left ? -480 : 480, useNativeDriver: true }).start(() =>
-          onSwiped(left ? 1 : -1),
+        Animated.timing(x, { duration: 160, toValue: left ? -480 : 480, useNativeDriver: true }).start(
+          // Cut short by the button or another touch: that one moves the deck, not this swipe as well.
+          ({ finished }) => finished && onSwiped(left ? 1 : -1),
         )
       },
       onPanResponderTerminate: back,

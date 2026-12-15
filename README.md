@@ -3,7 +3,7 @@
 <p align="center"><b>Your Solana day, ranked for you: one thing that matters, with the evidence.</b><br>
 A native Android app that reads CoinGecko market and liquidity data, Superteam Earn opportunities and Solana SDK releases, ranks them against the tokens you follow, the work you do and the SDKs you use, and lets you sign a response on Solana devnet with Mobile Wallet Adapter.</p>
 
-<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases">Download the APK</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
+<p align="center"><b><a href="https://github.com/jesterkeri/solbrief/releases/latest">Download the APK</a> · <a href="#try-it-in-five-minutes">Try it in five minutes</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/health">Live backend</a> · <a href="https://solbrief-backend.jesterkeri.workers.dev/brief?replay=1&token=JUP&hold=BONK:500">Live ranked brief (JSON)</a></b></p>
 
 Sol Brief tells you the one thing happening on Solana right now that matters most to you. In setup you say which tokens you follow, what work you do, your region and which SDKs your repo uses; a ranking engine reads what [CoinGecko](#how-the-coingecko-api-is-used) observed (price moves and liquidity pulled from pools you care about), new [Superteam Earn](https://superteam.fun/earn) bounties, projects and hackathons, and new major releases of five Solana SDKs. Each time your brief refreshes it picks at most one event as **Today's one**, says in plain words why it won and what waited, and keeps the rest in your feed. The engine also weighs token holdings: the backend API takes them (`hold=SYM:usd`) and the Demo replay shows them at work, but app setup does not ask for them yet. On any market event you can sign a short note from your wallet through [Mobile Wallet Adapter](#how-solana-mobile-is-used), sent as an SPL Memo on devnet.
 
@@ -20,7 +20,7 @@ Sol Brief tells you the one thing happening on Solana right now that matters mos
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app never holds it: for the brief and all CoinGecko data it calls only our own backend, `GET /brief` ([brief-api.ts:33](app/src/features/brief/data/brief-api.ts#L33)), `GET /coingecko/price` ([prices-api.ts:13](app/src/features/brief/data/prices-api.ts#L13)), and `GET /events?id=` for an event your brief does not hold. Alerts also use our `/devices`, whenever they are turned on or off and to keep your answers current while they are on, and Expo's push service for this phone's push token ([alerts.ts](app/src/features/brief/push/alerts.ts)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 943 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 940 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
 | **Size** | About 10,000 lines of TypeScript, plus about 18,500 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, go through the short setup (a wallet is optional there), open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
@@ -49,7 +49,7 @@ The liquidity withdrawal is the deepest card. CoinGecko's onchain `liquidity_eve
 
 ## Try it in five minutes
 
-1. Install the APK from [Releases](https://github.com/jesterkeri/solbrief/releases) on an Android phone or emulator. Any MWA wallet works; on an emulator use the mock wallet from Solana Mobile's [development setup](https://docs.solanamobile.com/get-started/development-setup).
+1. Install the APK from the [latest release](https://github.com/jesterkeri/solbrief/releases/latest) on an Android phone or emulator. If Play Protect warns about an unknown developer, tap **More details**, then **Install anyway**. Any MWA wallet works; on an emulator use the mock wallet from Solana Mobile's [development setup](https://docs.solanamobile.com/get-started/development-setup).
 2. Go through the setup: connect a wallet or tap **Continue without a wallet**, tick what to watch, and end with **See my brief**. Then open **Settings → Demo replay**, pick **Tokens and assets**, and tap **Start replay**. The JUP withdrawal is Today's one, and BONK waits with its reason.
 3. Tap **See the evidence**. Read *Why this is your one*, *What waited* and *What we don't know*.
 4. In **Team response**, tap **Connect wallet** if you skipped it in setup, approve in your wallet, then tap **Planned migration**. Your wallet signs and sends a devnet SPL Memo; the card shows **Update signed** and the transaction opens in the explorer. No tokens move; the wallet pays the devnet fee, so the account needs a little devnet SOL.
@@ -248,7 +248,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 | | The listing asks | Status | Where |
 |---|---|---|---|
 | ✅ | A public GitHub repo | This repo | |
-| ✅ | An installable APK, linked from the README (a GitHub release works) | Preview build from `main`, 14 Dec 2026 | [Releases](https://github.com/jesterkeri/solbrief/releases) |
+| ✅ | An installable APK, linked from the README (a GitHub release works) | EAS build of this code, on GitHub Releases | [Latest release](https://github.com/jesterkeri/solbrief/releases/latest) |
 | ⬜ | A demo video of up to 3 minutes (YouTube, Loom or X), viewable by anyone with the link, showing the wallet flow on a Seeker, an Android device or an emulator with the Fake Wallet | To be recorded on an Android phone | |
 | ✅ | README: setup steps | [Try it in five minutes](#try-it-in-five-minutes), [Run it locally](#run-it-locally) | |
 | ✅ | README: an `.env.example` with no real keys | [`app/.env.example`](app/.env.example), [`backend/.dev.vars.example`](backend/.dev.vars.example) | |
@@ -282,7 +282,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) (read every 15 minutes, stored once per token, 6-hour window and move bucket), and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 137 Vitest files, 514 passed and 1 skipped. App: 208 Node tests, and 215 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 138 Vitest files, 514 passed and 1 skipped. App: 208 Node tests, and 218 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
@@ -348,11 +348,26 @@ Alerts need your own Firebase project, because Android push goes through it: sav
 | `COINGECKO_API_KEY` | Worker secret | CoinGecko collectors and the proxy |
 | `OPENROUTER_API_KEY` | Worker secret, optional | The daily discovery of web finds |
 
+## Designed, not built yet
+
+The design for Sol Brief has more screens than this version. These are planned next and are **not in the app today**. Most need live data the backend does not collect yet, and the app does not fill the gap with made-up data.
+
+| Planned screen | What it will do | In the app today |
+|---|---|---|
+| Discover | Trending tokens, top movers, open opportunities, Solana jobs, new SDK releases, search | Opportunities and SDK releases that match you, inside your brief |
+| Holdings | What your wallet holds, with values | The Wallet tab: SOL balance and activity |
+| Token page | One token with its price chart | Price and 24 h move in *Your tokens now* |
+| Following | Deadlines you follow, with a countdown and reminders | Nothing yet |
+| Past briefs | Earlier days, one small deck each | Only the current brief |
+| Opportunity page | A page made for bounties, projects and hackathons | The same event page as every other event |
+| Notification settings | Finer control, with quiet hours | One switch for alerts in Settings |
+| Demo replay with a moving clock | Watch the batch arrive through the day | Demo replay with the result at 14:05 UTC |
+
 ## Honest limits
 
 - **Alerts have room for 100 phones.** The Free Workers plan gives each run 10 ms of CPU, so a run checks 25 phones; the app says so when it is full. A phone that has not opened the app for 30 days then gives its place to a new one. Nothing proves that a registration comes from a real phone, so someone could fill the places on purpose. An alert is sent at most once: if the push service fails, it is not retried.
 - **Team responses are not verified or read back.** Anyone's wallet can sign a note, and the app does not yet read notes back onto the card; it says so on the card.
-- **Twelve tokens, and a tracked pool for three of them (JUP, BONK, SOL).** The pools are smaller ones that CoinGecko's `liquidity_events` endpoint supports, so live withdrawals over $25,000 are rare; the Demo replay shows one.
+- **Twelve tokens, and a tracked pool for three of them (JUP, BONK, SOL).** CoinGecko's `liquidity_events` endpoint supports only PumpSwap and Meteora DAMM v2 pools, so the tracked pools are small: on 15 Dec 2026 the JUP one held about $40,000 and the BONK one about $400. A live withdrawal of $25,000 is therefore unlikely for JUP and not possible for BONK at that size; the Demo replay shows one with sample data.
 - **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. On 15 Dec JUP fell 11.2% in 24 hours and became the first live CoinGecko event a brief ranked; no withdrawal had reached $25,000 by then. The readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).
 
 ## License
