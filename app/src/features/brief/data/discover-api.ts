@@ -104,6 +104,9 @@ export function parseTrending(body: unknown): TrendingPool[] {
     })
     if (out.length === TRENDING_SHOWN) break
   }
+  // Rows came back but none could be read: a failed read (the rows shown before stay), not "no trending pools"
+  // (adversary r5). A list that is really empty stays empty.
+  if (body.data.length && !out.length) throw new Error('The trending list from the server could not be read.')
   return out
 }
 
@@ -113,6 +116,9 @@ export function parseMovers(body: unknown): Movers {
   if (!Array.isArray(body)) throw new Error('The movers from the server were not in the expected shape.')
   const all: Mover[] = []
   const seen = new Set<string>()
+  // Coins whose figures could be read, before the trading floor: none of them in a non-empty answer is a failed read,
+  // not "no coin traded enough" (adversary r5).
+  let readable = 0
   for (const c of body) {
     if (!isObj(c) || typeof c.id !== 'string' || seen.has(c.id)) continue
     const change = num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h)
@@ -120,6 +126,7 @@ export function parseMovers(body: unknown): Movers {
     const volume = num(c.total_volume)
     const symbol = typeof c.symbol === 'string' ? c.symbol.trim().toUpperCase() : ''
     const name = typeof c.name === 'string' ? c.name.trim() : ''
+    if (change !== null && priceUsd !== null && volume !== null) readable++
     if (
       change === null ||
       change < -100 ||
@@ -133,6 +140,7 @@ export function parseMovers(body: unknown): Movers {
     seen.add(c.id)
     all.push({ change24h: change, id: c.id, name, priceUsd, symbol, volume24hUsd: volume })
   }
+  if (body.length && !readable) throw new Error('The movers from the server could not be read.')
   const gainers = all
     .filter((m) => m.change24h > 0)
     .sort((a, b) => b.change24h - a.change24h)

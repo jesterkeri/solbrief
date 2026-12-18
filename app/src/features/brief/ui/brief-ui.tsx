@@ -546,7 +546,8 @@ export function TokenLogo({
       style={[round, { alignItems: 'center', justifyContent: 'center' }]}
     >
       <T color="#FFFFFF" f="big" size={size * 0.46}>
-        {symbol.slice(0, 1)}
+        {/* The first character, whole: an emoji is two UTF-16 units (adversary r5). */}
+        {[...symbol][0] ?? ''}
       </T>
     </View>
   )
