@@ -27,6 +27,7 @@ function AppTabs() {
       tabBar={(props) => <ShellUiTabBar {...props} />}
     >
       <Tabs.Screen name="index" options={{ title: 'Brief' }} />
+      <Tabs.Screen name="discover" options={{ title: 'Discover' }} />
       <Tabs.Screen name="wallet" options={{ title: 'Wallet' }} />
       {/* Not in the tab bar (shell-ui-tab-bar.tsx lists its tabs), but still a visible route. `href: null` marks
           the tab hidden, and expo-router 58 sends a focused hidden tab straight back to the first tab, so a

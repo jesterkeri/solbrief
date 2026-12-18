@@ -10,6 +10,7 @@ import { T, useInsets, usePalette } from '@/features/brief/ui/brief-ui'
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0]
 
 const TABS: Record<string, { icon: IconName; label: string }> = {
+  discover: { icon: 'discover', label: 'Discover' },
   index: { icon: 'brief', label: 'Brief' },
   settings: { icon: 'settings', label: 'Settings' },
   wallet: { icon: 'wallet', label: 'Wallet' },

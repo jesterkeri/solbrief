@@ -1,0 +1,413 @@
+import { router } from 'expo-router'
+import { useState, type ReactNode } from 'react'
+import { ActivityIndicator, Pressable, RefreshControl, View } from 'react-native'
+
+import type { BriefEvent } from '@/features/brief/data/brief-types'
+import { describeEvent, pct, price, usd } from '@/features/brief/data/describe-event'
+import {
+  useDiscoverLists,
+  useMovers,
+  useTrending,
+  type Mover,
+  type TrendingPool,
+} from '@/features/brief/data/discover-api'
+import {
+  Body,
+  Box,
+  Chip,
+  Heading,
+  LIME,
+  LIME_INK,
+  Notice,
+  MainButton,
+  Screen,
+  Section,
+  T,
+  TokenLogo,
+  usePalette,
+} from '@/features/brief/ui/brief-ui'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import { Icon } from '@/features/brief/ui/icons'
+
+type Filter = 'all' | 'tokens' | 'work' | 'code'
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'tokens', label: 'Tokens' },
+  { key: 'work', label: 'Opportunities' },
+  { key: 'code', label: 'Builders' },
+]
+
+function openEvent(id: string) {
+  router.navigate({ params: { id }, pathname: '/event/[id]' })
+}
+
+// What one section shows: a spinner while it loads, the error with a way to retry, a line when nothing came back,
+// or the rows. Each section has its own, so one failing feed never hides the others.
+type Feed = { data: unknown; error: Error | null; isFetching: boolean; isPending: boolean; refetch: () => unknown }
+function Feeding({
+  children,
+  empty,
+  feed,
+  isEmpty,
+  what,
+}: {
+  children: ReactNode
+  empty: string
+  feed: Feed
+  isEmpty: boolean
+  what: string
+}) {
+  const c = usePalette()
+  if (feed.isPending) return <ActivityIndicator accessibilityLabel={`Loading ${what}`} size="small" />
+  if (feed.error && !feed.data) {
+    return (
+      <View style={{ gap: 10 }}>
+        <Notice body={feed.error.message} title={`We could not load ${what}`} tone="bad" />
+        <MainButton busy={feed.isFetching} kind="quiet" label="Try again" onPress={() => void feed.refetch()} />
+      </View>
+    )
+  }
+  return (
+    <>
+      {isEmpty ? <Body>{empty}</Body> : children}
+      {feed.error ? (
+        <View style={{ alignItems: 'center', flexDirection: 'row', gap: 10 }}>
+          <T accessibilityRole="alert" color={c.ink2} size={13} style={{ flex: 1 }}>{`We could not update ${what}.`}</T>
+          <Pressable
+            accessibilityRole="button"
+            disabled={feed.isFetching}
+            hitSlop={10}
+            onPress={() => void feed.refetch()}
+          >
+            <T color={c.primary} f="button" size={14}>
+              {feed.isFetching ? 'Trying...' : 'Try again'}
+            </T>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  )
+}
+
+function Credit() {
+  const c = usePalette()
+  return <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13, paddingHorizontal: 4 }} />
+}
+
+function Move({ value }: { value: number | null }) {
+  const c = usePalette()
+  const text = value === null ? 'No 24 h move' : `${pct(value)} in 24 h`
+  const up = value !== null && value > 0
+  return (
+    <View
+      style={{
+        alignSelf: 'flex-end',
+        backgroundColor: up ? LIME : c.chip,
+        borderRadius: 999,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+      }}
+    >
+      <T color={up ? LIME_INK : c.ink2} f="semi" size={12}>
+        {text}
+      </T>
+    </View>
+  )
+}
+
+function TokenRow({
+  first,
+  left,
+  logo,
+  sub,
+  title,
+  value,
+  move,
+}: {
+  first: boolean
+  left?: string
+  logo: string
+  move: number | null
+  sub: string
+  title: string
+  value: string | null
+}) {
+  const c = usePalette()
+  return (
+    <View
+      accessible
+      style={{
+        alignItems: 'center',
+        borderTopColor: c.line,
+        borderTopWidth: first ? 0 : 1,
+        flexDirection: 'row',
+        gap: 12,
+        paddingVertical: 12,
+      }}
+    >
+      {left ? (
+        <T color={c.ink3} f="semi" size={13} style={{ minWidth: 22 }}>
+          {left}
+        </T>
+      ) : null}
+      <TokenLogo size={40} symbol={logo} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <T f="button" lh={21} size={16}>
+          {title}
+        </T>
+        <T color={c.ink3} size={13}>
+          {sub}
+        </T>
+      </View>
+      <View style={{ alignItems: 'flex-end', flexShrink: 1, gap: 4 }}>
+        {value ? (
+          <T f="button" size={15} style={{ fontVariant: ['tabular-nums'] }}>
+            {value}
+          </T>
+        ) : null}
+        <Move value={move} />
+      </View>
+    </View>
+  )
+}
+
+// The base token of a pool called "SHACK / JUP" is the first name.
+const baseOf = (pool: string) => pool.split('/')[0]?.trim() || pool
+
+function Trending({ pools }: { pools: TrendingPool[] }) {
+  return (
+    <Box style={{ gap: 0, paddingVertical: 6 }}>
+      {pools.map((p, n) => (
+        <TokenRow
+          first={n === 0}
+          key={p.id}
+          left={`#${n + 1}`}
+          logo={baseOf(p.name)}
+          move={p.change24h}
+          sub={[
+            p.volume24hUsd !== null ? `${usd(p.volume24hUsd)} traded` : null,
+            p.liquidityUsd !== null ? `${usd(p.liquidityUsd)} in the pool` : null,
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          title={p.name}
+          value={p.priceUsd !== null ? price(p.priceUsd) : null}
+        />
+      ))}
+    </Box>
+  )
+}
+
+function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
+  const c = usePalette()
+  const [side, setSide] = useState<'up' | 'down'>('up')
+  const list = side === 'up' ? gainers : losers
+  return (
+    <View style={{ gap: 10 }}>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
+        {(['up', 'down'] as const).map((k) => (
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: side === k }}
+            hitSlop={6}
+            key={k}
+            onPress={() => setSide(k)}
+            style={{
+              backgroundColor: side === k ? c.primary : c.chip,
+              borderRadius: 999,
+              minHeight: 40,
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+            }}
+          >
+            <T color={side === k ? '#FFFFFF' : c.ink2} f="bold" size={14}>
+              {k === 'up' ? 'Gainers' : 'Losers'}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+      {list.length ? (
+        <Box style={{ gap: 0, paddingVertical: 6 }}>
+          {list.map((m, n) => (
+            <TokenRow
+              first={n === 0}
+              key={m.id}
+              logo={m.symbol}
+              move={m.change24h}
+              sub={`${m.symbol}, ${usd(m.volume24hUsd)} traded`}
+              title={m.name}
+              value={price(m.priceUsd)}
+            />
+          ))}
+        </Box>
+      ) : (
+        <Body>{side === 'up' ? 'No Solana coin is up today.' : 'No Solana coin is down today.'}</Body>
+      )}
+    </View>
+  )
+}
+
+function EventRow({ event, first, now }: { event: BriefEvent; first: boolean; now: string }) {
+  const c = usePalette()
+  const v = describeEvent(event, new Date(now))
+  return (
+    <Pressable
+      accessibilityHint="Opens the evidence for this one."
+      accessibilityRole="button"
+      onPress={() => openEvent(event.id)}
+      style={{
+        alignItems: 'center',
+        borderTopColor: c.line,
+        borderTopWidth: first ? 0 : 1,
+        flexDirection: 'row',
+        gap: 12,
+        minHeight: 64,
+        paddingVertical: 12,
+      }}
+    >
+      <View style={{ flex: 1, gap: 6 }}>
+        <T f="button" lh={21} size={16}>
+          {v.title}
+        </T>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <Chip label={v.kind} />
+          {v.chips.slice(0, 2).map((x) => (
+            <Chip key={x} label={x} />
+          ))}
+        </View>
+      </View>
+      <Icon color={c.ink3} name="chevron" size={18} />
+    </Pressable>
+  )
+}
+
+function EventList({ events, now }: { events: BriefEvent[]; now: string }) {
+  return (
+    <Box style={{ gap: 0, paddingVertical: 6 }}>
+      {events.map((e, n) => (
+        <EventRow event={e} first={n === 0} key={e.id} now={now} />
+      ))}
+    </Box>
+  )
+}
+
+export function BriefFeatureDiscover() {
+  const c = usePalette()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [pulling, setPulling] = useState(false)
+  const lists = useDiscoverLists()
+  const trending = useTrending()
+  const movers = useMovers()
+  const show = (k: Exclude<Filter, 'all'>) => filter === 'all' || filter === k
+  const L = lists.data
+
+  return (
+    <Screen
+      refreshControl={
+        <RefreshControl
+          onRefresh={() => {
+            setPulling(true)
+            void Promise.all([lists.refetch(), trending.refetch(), movers.refetch()]).finally(() => setPulling(false))
+          }}
+          refreshing={pulling}
+          tintColor={c.primary}
+        />
+      }
+    >
+      <Heading dim="Discover" title="Solana today." />
+
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {FILTERS.map((f) => (
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: filter === f.key }}
+            hitSlop={4}
+            key={f.key}
+            onPress={() => setFilter(f.key)}
+            style={{
+              backgroundColor: filter === f.key ? c.primary : c.chip,
+              borderRadius: 999,
+              justifyContent: 'center',
+              minHeight: 40,
+              paddingHorizontal: 16,
+            }}
+          >
+            <T color={filter === f.key ? '#FFFFFF' : c.ink2} f="bold" size={14}>
+              {f.label}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+
+      {show('tokens') ? (
+        <>
+          <Section title="Trending">
+            <Feeding
+              empty="No trending pools came back."
+              feed={trending}
+              isEmpty={!trending.data?.length}
+              what="the trending pools"
+            >
+              <Trending pools={trending.data ?? []} />
+            </Feeding>
+            {trending.data?.length ? <Credit /> : null}
+          </Section>
+          <Section title="Top movers, 24h">
+            <Feeding
+              empty="No Solana coin traded enough to rank."
+              feed={movers}
+              isEmpty={!movers.data || (!movers.data.gainers.length && !movers.data.losers.length)}
+              what="the top movers"
+            >
+              <Movers gainers={movers.data?.gainers ?? []} losers={movers.data?.losers ?? []} />
+            </Feeding>
+            {movers.data && (movers.data.gainers.length || movers.data.losers.length) ? <Credit /> : null}
+          </Section>
+        </>
+      ) : null}
+
+      {show('work') ? (
+        <>
+          <Section title="Open opportunities">
+            <Feeding
+              empty="No open bounty or hackathon right now."
+              feed={lists}
+              isEmpty={!L?.opportunities.length}
+              what="the opportunities"
+            >
+              <EventList events={L?.opportunities ?? []} now={L?.now ?? ''} />
+            </Feeding>
+          </Section>
+          <Section title="Solana jobs">
+            <Feeding
+              empty="No open Superteam project right now."
+              feed={lists}
+              isEmpty={!L?.jobs.length}
+              what="the jobs"
+            >
+              <EventList events={L?.jobs ?? []} now={L?.now ?? ''} />
+            </Feeding>
+            {L?.jobs.length ? (
+              <T color={c.ink3} size={13}>
+                Projects posted on Superteam Earn.
+              </T>
+            ) : null}
+          </Section>
+        </>
+      ) : null}
+
+      {show('code') ? (
+        <Section title="New SDK releases">
+          <Feeding
+            empty="No new major release in the last 30 days."
+            feed={lists}
+            isEmpty={!L?.sdk.length}
+            what="the releases"
+          >
+            <EventList events={L?.sdk ?? []} now={L?.now ?? ''} />
+          </Feeding>
+        </Section>
+      ) : null}
+    </Screen>
+  )
+}
