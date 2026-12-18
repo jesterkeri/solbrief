@@ -2,13 +2,17 @@ import { Pressable, View } from 'react-native'
 
 import { Body, MainButton, T, useInsets, usePalette } from '@/features/brief/ui/brief-ui'
 import { useAppUpdate } from '@/features/shell/data-access/use-app-update'
+import { useKeyboardOpen } from '@/features/shell/data-access/use-keyboard-open'
 
 // A card above the tab bar once a new version has downloaded: restart now, or later (the next launch applies it).
 export function ShellUiUpdateBanner() {
   const c = usePalette()
   const insets = useInsets()
   const u = useAppUpdate()
-  if (!u.ready) return null
+  // Like the tab bar, it steps aside while the keyboard is open, so it never covers the field being typed in
+  // (adversary r3).
+  const typing = useKeyboardOpen()
+  if (!u.ready || typing) return null
   return (
     <View
       accessibilityLiveRegion="polite"

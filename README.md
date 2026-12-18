@@ -276,6 +276,7 @@ The wallet pays the fee and is the only signer. The app never sees a private key
 | CoinGecko | Nothing from your phone. Only our Worker talks to it. | Never |
 | Solana RPC | Your wallet address, to read its balance, activity, `.skr` name and Seeker Genesis Token, and the memo you sign | Only if you connect a wallet |
 | Expo and Firebase | The push token and the alert's text | Only if you turn alerts on |
+| Expo's update server (EAS Update) | The app's runtime version, channel and running update, and a random ID made for this install, to look for a new version | At every start, and when the app comes back to the front, at most every 30 minutes |
 | Nobody | Your name. It stays on the phone. | |
 
 </details>

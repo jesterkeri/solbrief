@@ -1,11 +1,11 @@
 import type { ComponentProps } from 'react'
-import { useEffect, useState } from 'react'
-import { Keyboard, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import type { Tabs } from 'expo-router/js-tabs'
 
 import { Icon, type IconName } from '@/features/brief/ui/icons'
 import { useInSetup } from '@/features/brief/data/profile-store'
 import { T, useInsets, usePalette } from '@/features/brief/ui/brief-ui'
+import { useKeyboardOpen } from '@/features/shell/data-access/use-keyboard-open'
 
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0]
 
@@ -13,19 +13,6 @@ const TABS: Record<string, { icon: IconName; label: string }> = {
   index: { icon: 'brief', label: 'Brief' },
   settings: { icon: 'settings', label: 'Settings' },
   wallet: { icon: 'wallet', label: 'Wallet' },
-}
-
-// The bar goes away while the keyboard is open, so it does not ride up over the field being typed in.
-function useKeyboardOpen() {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const subs = [
-      Keyboard.addListener('keyboardDidShow', () => setOpen(true)),
-      Keyboard.addListener('keyboardDidHide', () => setOpen(false)),
-    ]
-    return () => subs.forEach((s) => s.remove())
-  }, [])
-  return open
 }
 
 // The design's floating tab bar: a white pill with the open tab's name, purple circles for the others.

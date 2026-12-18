@@ -15,10 +15,17 @@ export function useAppUpdate(): AppUpdate {
   const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates()
   // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again. A roll back
   // keeps the earlier update in downloadedUpdate, so it is told apart by its own commit time (adversary r2).
-  const pendingId =
+  const seen =
     availableUpdate && String(availableUpdate.type) === 'rollback'
       ? `rollback:${availableUpdate.createdAt?.getTime?.() ?? 'pending'}`
-      : (downloadedUpdate?.updateId ?? 'pending')
+      : (downloadedUpdate?.updateId ?? null)
+  // A later check that finds nothing clears what the context says is waiting, but not the waiting itself: the last
+  // version seen is still the one pending (adversary r3).
+  const [lastSeen, setLastSeen] = useState<string | null>(null)
+  if (seen !== null && seen !== lastSeen) setLastSeen(seen)
+  const pendingId = seen ?? lastSeen ?? 'pending'
+  // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
+  const noChange = pendingId.startsWith('rollback:') && Updates.isEmbeddedLaunch
   // Every version Later was pressed for, so a later check that finds nothing does not bring an old one back.
   const [dismissed, setDismissed] = useState<string[]>([])
   const [restarting, setRestarting] = useState(false)
@@ -56,7 +63,7 @@ export function useAppUpdate(): AppUpdate {
 
   return {
     later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
-    ready: Updates.isEnabled && isUpdatePending && !dismissed.includes(pendingId),
+    ready: Updates.isEnabled && isUpdatePending && !noChange && !dismissed.includes(pendingId),
     restart: () => {
       setRestarting(true)
       // A failed reload leaves the downloaded update for the next cold start, which still applies it.
