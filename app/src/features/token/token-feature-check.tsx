@@ -54,7 +54,11 @@ const TONE = { bad: '#FF6E5C', clear: '#C6F36B', good: '#C6F36B', unknown: '#9A9
 function price(n: number): string {
   if (n >= 1) return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
   if (!(n > 0)) return '$0'
-  return `$${n.toFixed(Math.min(20, 3 - Math.floor(Math.log10(n))))}`
+  // Built from the exponent form, so no digit limit can round a positive price to zero (adversary r3).
+  const [mantissa, exp] = n.toExponential(3).split('e')
+  const zeros = -Number(exp) - 1
+  if (zeros < 0) return price(1)
+  return `$0.${'0'.repeat(zeros)}${mantissa!.replace('.', '')}`
 }
 const pct = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}%`
 
@@ -233,10 +237,26 @@ function Report({ address }: { address: string }) {
 // never says anything before every check it counts has come back.
 function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: TokenMarket; now: number }) {
   const c = usePalette()
-  const name = searchText(m.symbol)
-  const nameQuery = name && !looksLikeAddress(name) ? name : null
-  const copies = useTokenSearch(nameQuery)
-  const copy = !nameQuery || copies.error ? lookalike(m, null) : copies.data ? lookalike(m, copies.data) : undefined
+  // A copy can share the symbol or only the name, so both are searched (adversary r3). One that cannot be searched,
+  // or a search that failed, leaves the look-alike check not reported rather than passed.
+  const asQuery = (s: string) => {
+    const t = searchText(s)
+    return t && !looksLikeAddress(t) ? t : null
+  }
+  const symbolQuery = asQuery(m.symbol)
+  const nameQuery = asQuery(m.name)
+  const bySymbol = useTokenSearch(symbolQuery)
+  const byName = useTokenSearch(nameQuery === symbolQuery ? null : nameQuery)
+  const searches = nameQuery === symbolQuery ? [bySymbol] : [bySymbol, byName]
+  const copy =
+    !symbolQuery || !nameQuery || searches.some((s) => s.error)
+      ? lookalike(m, null)
+      : searches.every((s) => s.data)
+        ? lookalike(
+            m,
+            searches.flatMap((s) => s.data ?? []),
+          )
+        : undefined
   const i: TokenInfo | null = info.data ?? null
   const cs = checks(m, i, now, copy)
   const checking = info.isPending || !copy

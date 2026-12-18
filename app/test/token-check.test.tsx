@@ -79,7 +79,11 @@ test('pasting an address opens its report straight away: price, verdict, every c
     ]),
   )
   // The only search is the look-alike check on the token's own symbol; no result list is shown.
-  expect(asked.filter((u) => u.includes('/search'))).toEqual(['https://api.example.invalid/coingecko/search?query=jup'])
+  // The look-alike check searches the symbol and the name (adversary r3: a copy can share only the name).
+  expect(asked.filter((u) => u.includes('/search'))).toEqual([
+    'https://api.example.invalid/coingecko/search?query=jup',
+    'https://api.example.invalid/coingecko/search?query=jupiter',
+  ])
   expect(screen.queryByText('Pick the token')).toBeNull()
 })
 

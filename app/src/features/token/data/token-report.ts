@@ -73,6 +73,12 @@ const date = (v: unknown): string | null => {
   const s = str(v)
   return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null
 }
+// No Solana pool opened before mainnet beta (16 March 2020): an earlier date is a placeholder, not an age (adversary r3).
+const SOLANA_START = Date.parse('2020-03-16T00:00:00Z')
+const poolDate = (v: unknown): string | null => {
+  const d = date(v)
+  return d && Date.parse(d) >= SOLANA_START ? d : null
+}
 const yesNo = (v: unknown): 'yes' | 'no' | null => (v === 'yes' || v === 'no' ? v : null)
 // "solana_<address>" -> "<address>"
 const idAddress = (v: unknown): string | null => {
@@ -133,7 +139,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
       address: poolAddress,
       buyers24h: buyers,
       change24h: move !== null && move >= -100 ? move : null,
-      createdAt: date(pa.pool_created_at),
+      createdAt: poolDate(pa.pool_created_at),
       name: str(pa.name) ?? poolAddress,
       reserveUsd: num(pa.reserve_in_usd),
       sellers24h: sellers,
@@ -280,7 +286,9 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy
                 tone: 'good',
               },
     )
-    if (info.bondingCurve)
+    // A launchpad block whose state cannot be read is said, not passed over (adversary r3).
+    if (info.bondingCurve === null) out.push(missing('Launchpad state'))
+    else if (info.bondingCurve)
       out.push({
         detail: 'It has not graduated from its launchpad yet, so it trades on a bonding curve, not an open pool.',
         title: 'Still on a launchpad',
