@@ -22,8 +22,30 @@ import {
 import { Icon } from '@/features/brief/ui/icons'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 
-import { looksLikeAddress, searchText, useTokenInfo, useTokenMarket, useTokenSearch } from './data/token-api'
-import { checks, type Check, type TokenHit, type TokenInfo, type TokenMarket, usd, verdict } from './data/token-report'
+import {
+  looksLikeAddress,
+  searchText,
+  useHolderChart,
+  useTokenChart,
+  useTokenInfo,
+  useTokenMarket,
+  useTokenSearch,
+  useTopHolders,
+} from './data/token-api'
+import {
+  chartStats,
+  checks,
+  holderTrend,
+  lookalike,
+  type Check,
+  type TokenHit,
+  type TokenInfo,
+  type TokenMarket,
+  usd,
+  verdict,
+  type Verdict,
+} from './data/token-report'
+import { Spark } from './ui/token-spark'
 
 const TONE = { bad: '#FF6E5C', clear: '#C6F36B', good: '#C6F36B', unknown: '#9A93A8' } as const
 
@@ -202,10 +224,23 @@ function Report({ address }: { address: string }) {
       />
     )
   }
-  const m = market.data
+  return <Loaded info={info} m={market.data} now={now} />
+}
+
+// The report once the market answer is in. The verdict waits for the safety details and the look-alike search, so it
+// never says anything before every check it counts has come back.
+function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: TokenMarket; now: number }) {
+  const c = usePalette()
+  const name = searchText(m.symbol)
+  const nameQuery = name && !looksLikeAddress(name) ? name : null
+  const copies = useTokenSearch(nameQuery)
+  const copy = !nameQuery || copies.error ? lookalike(m, null) : copies.data ? lookalike(m, copies.data) : undefined
   const i: TokenInfo | null = info.data ?? null
-  const cs = checks(m, i, now)
-  const v = verdict(cs)
+  const cs = checks(m, i, now, copy)
+  const checking = info.isPending || !copy
+  const v: Verdict = checking
+    ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
+    : verdict(cs)
   return (
     <View style={{ gap: 20 }}>
       <Summary m={m} />
@@ -215,7 +250,7 @@ function Report({ address }: { address: string }) {
         </T>
         <Body>{v.detail}</Body>
       </Box>
-      {info.isPending ? <ActivityIndicator color={c.primary} /> : null}
+      {checking ? <ActivityIndicator color={c.primary} /> : null}
       {info.error ? (
         <Failed
           error={info.error}
@@ -236,6 +271,8 @@ function Report({ address }: { address: string }) {
           ))}
         </Box>
       </Section>
+      <Week m={m} />
+      <Holders address={m.address} />
       <Facts info={i} m={m} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
@@ -245,6 +282,131 @@ function Report({ address }: { address: string }) {
         Not advice. A token can pass every check here and still lose its value.
       </Body>
     </View>
+  )
+}
+
+const ratio = (r: number) => (r >= 10 ? `${Math.round(r)}×` : `${r.toFixed(1)}×`)
+
+// Price over 7 days in the biggest pool: how far below its high it is, and whether today's trading is unusual.
+function Week({ m }: { m: TokenMarket }) {
+  const c = usePalette()
+  const pool = m.pools[0] ?? null
+  const chart = useTokenChart(pool?.address ?? null, m.address)
+  let body: React.ReactNode
+  if (!pool) body = <Body muted>CoinGecko lists no pool for this token, so there is no price history.</Body>
+  else if (chart.isPending) body = <ActivityIndicator color={c.primary} />
+  else if (chart.error)
+    body = <Failed error={chart.error} retry={() => void chart.refetch()} title="The price history did not load" />
+  else {
+    const candles = chart.data === 'not-on-plan' ? null : chart.data
+    const s = candles ? chartStats(candles) : null
+    if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
+    else {
+      const peak = candles.findIndex((x) => x.high === s.high)
+      const below =
+        s.fromHighPct > -0.05
+          ? 'at its 7-day high'
+          : `${Math.abs(s.fromHighPct).toFixed(1)}% below its 7-day high of ${price(s.high)}`
+      const vol =
+        s.volumeRatio === null
+          ? `${usd(s.volume24h)} traded in the last 24 h, with no trading earlier in the week to compare.`
+          : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} an average day this week.`
+      body = (
+        <Box>
+          <Spark
+            label={`Price over 7 days. Now ${price(s.last)}, ${below}.`}
+            mark={{ index: peak, value: s.high }}
+            values={candles.map((x) => x.close)}
+          />
+          <T f="semi" size={16}>{`Now ${price(s.last)}, ${below}.`}</T>
+          <T color={c.ink2} size={14}>
+            {vol}
+          </T>
+          <T color={c.ink3} size={13}>{`4-hour closes in the ${pool.name} pool. The ring marks the 7-day high.`}</T>
+          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+        </Box>
+      )
+    }
+  }
+  return <Section title="Last 7 days">{body}</Section>
+}
+
+const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
+
+// The 10 biggest holders and how the number of holders changed over 30 days.
+function Holders({ address }: { address: string }) {
+  const c = usePalette()
+  const top = useTopHolders(address)
+  const history = useHolderChart(address)
+  const trend = Array.isArray(history.data) ? holderTrend(history.data) : null
+  const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
+  return (
+    <Section title="Holders">
+      {history.isPending ? (
+        <ActivityIndicator color={c.primary} />
+      ) : history.error ? (
+        <Failed error={history.error} retry={() => void history.refetch()} title="The holder history did not load" />
+      ) : history.data === 'not-on-plan' ? (
+        <Body muted>{`Holder history: ${NOT_ON_PLAN}`}</Body>
+      ) : trend && Array.isArray(history.data) ? (
+        <Box>
+          <Spark
+            height={56}
+            label={`Holders over ${trend.days} days, from ${trend.from} to ${trend.to}.`}
+            values={history.data.map((p) => p.count)}
+          />
+          <T f="semi" size={16}>
+            {`${trend.to.toLocaleString('en-US')} holders, ${
+              trend.pct === null
+                ? `from ${trend.from.toLocaleString('en-US')}`
+                : `${trend.pct >= 0 ? 'up' : 'down'} ${Math.abs(trend.pct).toFixed(1)}%`
+            } in ${trend.days === 1 ? '1 day' : `${trend.days} days`}.`}
+          </T>
+        </Box>
+      ) : (
+        <Body muted>CoinGecko has no holder history for this token.</Body>
+      )}
+      {top.isPending ? (
+        <ActivityIndicator color={c.primary} />
+      ) : top.error ? (
+        <Failed error={top.error} retry={() => void top.refetch()} title="The top holders did not load" />
+      ) : top.data === 'not-on-plan' ? (
+        <Body muted>{`Top holders: ${NOT_ON_PLAN}`}</Body>
+      ) : list && list.length ? (
+        <Box>
+          {list.map((h, n) => (
+            <View
+              key={h.address}
+              style={{
+                borderBottomColor: c.line,
+                borderBottomWidth: n === list.length - 1 ? 0 : 1,
+                flexDirection: 'row',
+                gap: 10,
+                paddingBottom: n === list.length - 1 ? 0 : 10,
+              }}
+            >
+              <T color={c.ink3} f="semi" size={14} style={{ minWidth: 26 }}>{`#${n + 1}`}</T>
+              <T selectable size={15} style={{ flex: 1 }}>
+                {h.label ? `${h.label} · ${ellipsify(h.address)}` : ellipsify(h.address)}
+              </T>
+              <T f="semi" size={15}>
+                {[h.pct !== null ? `${h.pct.toFixed(2)}%` : null, h.valueUsd !== null ? usd(h.valueUsd) : null]
+                  .filter(Boolean)
+                  .join(' · ') || 'not reported'}
+              </T>
+            </View>
+          ))}
+          <T color={c.ink3} size={13}>
+            Exchanges, pools and treasuries count as holders too.
+          </T>
+        </Box>
+      ) : (
+        <Body muted>CoinGecko has no holder list for this token.</Body>
+      )}
+      {(Array.isArray(history.data) && trend) || (list && list.length) ? (
+        <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+      ) : null}
+    </Section>
   )
 }
 

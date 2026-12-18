@@ -1,8 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { API_URL, getJson, NotFound } from '@/features/brief/data/brief-api'
+import { API_URL, getJson, NotFound, NotOnPlan } from '@/features/brief/data/brief-api'
 
-import { parseInfo, parseMarket, parseSearch, type TokenHit, type TokenInfo, type TokenMarket } from './token-report'
+import {
+  parseChart,
+  parseHolderChart,
+  parseHolders,
+  parseInfo,
+  parseMarket,
+  parseSearch,
+  type Candle,
+  type Holder,
+  type HolderPoint,
+  type TokenHit,
+  type TokenInfo,
+  type TokenMarket,
+} from './token-report'
 
 const NO_BACKEND = 'This build has no backend address (EXPO_PUBLIC_API_URL), so it cannot check tokens.'
 
@@ -72,5 +85,53 @@ export function useTokenInfo(address: string | null) {
     queryKey: ['token-info', address],
     retry: false,
     staleTime: 15 * 60_000,
+  })
+}
+
+// The analytics: null when CoinGecko has nothing for this token, 'not-on-plan' when the backend's plan leaves it out.
+type Answer<T> = T | null | 'not-on-plan'
+async function lookup<T>(path: string, what: string, parse: (body: unknown) => T): Promise<Answer<T>> {
+  if (!API_URL) throw new Error(NO_BACKEND)
+  try {
+    return parse((await getJson(path, what)).body)
+  } catch (e) {
+    if (e instanceof NotFound) return null
+    if (e instanceof NotOnPlan) return 'not-on-plan'
+    throw e
+  }
+}
+const q = encodeURIComponent
+
+// 7 days of 4 h candles from the token's biggest pool, priced in the token itself.
+export function useTokenChart(pool: string | null, address: string) {
+  return useQuery({
+    enabled: !!pool,
+    queryFn: (): Promise<Answer<Candle[]>> =>
+      lookup(`/coingecko/chart?pool=${q(pool!)}&token=${q(address)}`, 'the price history', (b) =>
+        parseChart(b, address),
+      ),
+    queryKey: ['token-chart', pool, address],
+    retry: false,
+    staleTime: 15 * 60_000,
+  })
+}
+
+export function useTopHolders(address: string) {
+  return useQuery({
+    queryFn: (): Promise<Answer<{ holders: Holder[]; updatedAt: string | null }>> =>
+      lookup(`/coingecko/holders?address=${q(address)}`, 'the top holders', (b) => parseHolders(b, address)),
+    queryKey: ['token-holders', address],
+    retry: false,
+    staleTime: 15 * 60_000,
+  })
+}
+
+export function useHolderChart(address: string) {
+  return useQuery({
+    queryFn: (): Promise<Answer<HolderPoint[]>> =>
+      lookup(`/coingecko/holderchart?address=${q(address)}`, 'the holder history', (b) => parseHolderChart(b, address)),
+    queryKey: ['token-holderchart', address],
+    retry: false,
+    staleTime: 60 * 60_000,
   })
 }

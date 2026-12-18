@@ -138,6 +138,7 @@ test('token info for another address is an error; unknown values are null, not g
 const market = (over: Partial<TokenMarket> = {}): TokenMarket => ({
   address: 'A',
   change24h: null,
+  coingeckoId: null,
   fdvUsd: null,
   liquidityUsd: 1_000_000,
   marketCapUsd: null,
@@ -191,9 +192,12 @@ test('each warning sign fires on its own', () => {
   assert.deepEqual(bad(checks(selling, info(), NOW)), ['More sellers than buyers'])
 })
 
-test('a handful of sellers is not called pressure', () => {
-  const few = market({ pools: [{ ...market().pools[0]!, buyers24h: 1, sellers24h: RULES.minTraders - 1 }] })
+test('a handful of traders is too few to read, not pressure and not calm', () => {
+  const few = market({ pools: [{ ...market().pools[0]!, buyers24h: 1, sellers24h: 10 }] })
   assert.deepEqual(bad(checks(few, info(), NOW)), [])
+  assert.equal(checks(few, info(), NOW).find((c) => /sellers/.test(c.title))?.tone, 'unknown')
+  const many = market({ pools: [{ ...market().pools[0]!, buyers24h: 1, sellers24h: RULES.minTraders - 1 }] })
+  assert.deepEqual(bad(checks(many, info(), NOW)), ['More sellers than buyers'])
 })
 
 test('missing data says "not reported", never a good sign', () => {
@@ -207,9 +211,13 @@ test('missing data says "not reported", never a good sign', () => {
   assert.ok(cs.filter((c) => c.tone === 'unknown').length >= 5)
 })
 
-test('without token info only the market signs are shown', () => {
-  const titles = checks(market(), null, NOW).map((c) => c.title)
-  assert.deepEqual(titles, ['Deep enough liquidity', 'Has some history', 'No rush to sell'])
+test('without token info its four checks are listed as not reported, never left out', () => {
+  const cs = checks(market(), null, NOW)
+  assert.deepEqual(
+    cs.filter((c) => c.tone === 'unknown').map((c) => c.title),
+    ['Mint authority', 'Freeze authority', 'Honeypot check', 'Holder concentration'],
+  )
+  assert.equal(verdict(cs).title, 'Not enough data')
 })
 
 test('a pool dated in the future does not count for age', () => {
@@ -232,8 +240,12 @@ test('the verdict counts warning signs, and never calls missing data clear', () 
     '2 warning signs',
   )
   assert.equal(verdict(checks(market(), info({ mintAuthority: null, freezeAuthority: null }), NOW)).tone, 'unknown')
-  // Market only, info missing: three signs, all good, still enough to say no sign was found.
-  assert.equal(verdict(checks(market(), null, NOW)).tone, 'clear')
+  // Market only, info missing: the safety checks are unknown, so never clear.
+  assert.equal(verdict(checks(market(), null, NOW)).tone, 'unknown')
+  // One check missing is said by name.
+  const one = verdict(checks(market(), info({ honeypot: null }), NOW))
+  assert.deepEqual([one.tone, one.title], ['unknown', 'No warning signs, 1 check not reported'])
+  assert.match(one.detail, /Honeypot check/)
   assert.equal(verdict(checks(market({ liquidityUsd: null, pools: [] }), null, NOW)).tone, 'unknown')
   assert.ok(!/safe\b/.test(verdict(checks(market(), info(), NOW)).title))
 })

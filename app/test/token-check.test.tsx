@@ -78,7 +78,9 @@ test('pasting an address opens its report straight away: price, verdict, every c
       `https://api.example.invalid/coingecko/tokeninfo?address=${JUP}`,
     ]),
   )
-  expect(asked.some((u) => u.includes('/search'))).toBe(false)
+  // The only search is the look-alike check on the token's own symbol; no result list is shown.
+  expect(asked.filter((u) => u.includes('/search'))).toEqual(['https://api.example.invalid/coingecko/search?query=jup'])
+  expect(screen.queryByText('Pick the token')).toBeNull()
 })
 
 test('picking a search result opens that token', async () => {
@@ -135,4 +137,89 @@ test('input too short to search is refused on the phone, without a request', asy
   await fireEvent.press(screen.getByText('Check'))
   expect(screen.getByText('Nothing to search for')).toBeTruthy()
   expect(asked).toEqual([])
+})
+
+// ---- Analytics: the 7-day chart, holders, and the look-alike check ----
+const CHART = require('../src/features/token/data/fixtures/jup-chart.json')
+const PENGU_SEARCH = require('../src/features/token/data/fixtures/pengu-search.json')
+// CoinGecko's documented examples for the paid-only holder routes, re-addressed to JUP for the screen.
+const DOC_HOLDERS = require('../src/features/token/data/fixtures/docs-pippin-holders.json')
+const DOC_HISTORY = require('../src/features/token/data/fixtures/docs-pippin-holderchart.json')
+const forJup = {
+  holderchart: { ...DOC_HISTORY, meta: { token: { ...DOC_HISTORY.meta.token, address: JUP } } },
+  holders: { ...DOC_HOLDERS, data: { ...DOC_HOLDERS.data, id: `solana_${JUP}` } },
+}
+
+test('the report shows the 7-day chart, the holder trend and the top holders, each with the credit', async () => {
+  routes.chart = { status: 200, body: CHART }
+  routes.holders = { status: 200, body: forJup.holders }
+  routes.holderchart = { status: 200, body: forJup.holderchart }
+  await show(JUP)
+  expect(await screen.findByText(/below its 7-day high of|at its 7-day high/)).toBeTruthy()
+  expect(screen.getByText(/traded in the last 24 h, .*× an average day this week/)).toBeTruthy()
+  expect(screen.getByLabelText(/^Price over 7 days\. Now \$/)).toBeTruthy()
+  expect(await screen.findByText('52,865 holders, up 0.1% in 1 day.')).toBeTruthy()
+  expect(screen.getByText(/^Wallet 1 · /)).toBeTruthy()
+  expect(screen.getByText('31.00% · $6.16M')).toBeTruthy()
+  expect(screen.getAllByText('Powered by CoinGecko API').length).toBeGreaterThanOrEqual(3)
+  const pool = FIX.token.included.find((p: { type: string }) => p.type === 'pool').attributes.address
+  expect(asked).toContain(`https://api.example.invalid/coingecko/chart?pool=${pool}&token=${JUP}`)
+})
+
+test('holders the plan leaves out say so plainly; the rest of the report stays', async () => {
+  routes.chart = { status: 200, body: CHART }
+  routes.holders = { status: 403, body: { error: 'not on plan' } }
+  routes.holderchart = { status: 403, body: { error: 'not on plan' } }
+  await show(JUP)
+  expect(await screen.findByText('Top holders: Not available on Sol Brief’s current CoinGecko plan.')).toBeTruthy()
+  expect(screen.getByText('Holder history: Not available on Sol Brief’s current CoinGecko plan.')).toBeTruthy()
+  expect(screen.getByText('No one can mint more')).toBeTruthy()
+  expect(await screen.findByText(/^Now \$.*7-day high/)).toBeTruthy()
+})
+
+test('a chart that fails is an error with Try again in its own section', async () => {
+  routes.chart = { status: 502, body: { error: 'upstream unavailable' } }
+  await show(JUP)
+  expect(await screen.findByText('The price history did not load')).toBeTruthy()
+  expect(screen.getByText('No one can mint more')).toBeTruthy()
+})
+
+test('a token with the same name as a far bigger, listed one is flagged as a possible copy', async () => {
+  const COPY = 'DUKWSouWpba51dfwdQMv4yc8jwPHv7SsRTKPcvaCFMS4'
+  const token = JSON.parse(JSON.stringify(FIX.token))
+  Object.assign(token.data.attributes, {
+    address: COPY,
+    coingecko_coin_id: null,
+    name: 'Pudgy Penguins',
+    symbol: 'PENGU',
+  })
+  for (const p of token.included) if (p.type === 'pool') p.attributes.reserve_in_usd = '1000'
+  routes.token = { status: 200, body: token }
+  routes.tokeninfo = { status: 404, body: { error: 'token not found' } }
+  routes.search = { status: 200, body: PENGU_SEARCH }
+  await show(COPY)
+  expect(await screen.findByText('May be a copy of another token')).toBeTruthy()
+  expect(screen.getByText(/2zMM…uauv/)).toBeTruthy()
+  expect(asked).toContain('https://api.example.invalid/coingecko/search?query=pengu')
+})
+
+test('the verdict waits for the safety details instead of judging without them', async () => {
+  let release: (v: unknown) => void = () => undefined
+  const slow = new Promise((r) => (release = r))
+  const real = global.fetch
+  global.fetch = jest.fn(async (url: string) => {
+    if (url.includes('/tokeninfo')) await slow
+    return (real as unknown as (u: string) => Promise<Response>)(url)
+  }) as unknown as typeof fetch
+  try {
+    await show(JUP)
+    expect(await screen.findByText(/^JUP · Jupiter$/)).toBeTruthy()
+    expect(screen.getByText('Still checking')).toBeTruthy()
+    expect(screen.queryByText(/No warning signs/)).toBeNull()
+    release(null)
+    expect(await screen.findByText('No one can mint more')).toBeTruthy()
+    expect(screen.queryByText('Still checking')).toBeNull()
+  } finally {
+    global.fetch = real
+  }
 })

@@ -3,14 +3,25 @@
 //   /coingecko/search    -> /onchain/search/pools (pools, with their base tokens included)
 //   /coingecko/token     -> /onchain/networks/solana/tokens/{address}?include=top_pools
 //   /coingecko/tokeninfo -> /onchain/networks/solana/tokens/{address}/info
+//   /coingecko/chart       -> /onchain/networks/solana/pools/{pool}/ohlcv/hour (4 h candles, 7 days, in this token)
+//   /coingecko/holders     -> /onchain/networks/solana/tokens/{address}/top_holders (Analyst plan and above)
+//   /coingecko/holderchart -> /onchain/networks/solana/tokens/{address}/holders_chart?days=30 (Analyst and above)
 // Field names: https://docs.coingecko.com/reference/search-pools.md, token-data-contract-address.md,
 // token-info-contract-address.md (read 2026-12-18). A missing or unreadable field is null and the screen says
 // "not reported"; nothing is filled in.
 
-export type TokenHit = { address: string; liquidityUsd: number | null; name: string; symbol: string }
+export type TokenHit = {
+  address: string
+  // CoinGecko's coin id when the token is listed on CoinGecko itself, not only seen in a pool.
+  coingeckoId: string | null
+  liquidityUsd: number | null
+  name: string
+  symbol: string
+}
 
 export type Pool = {
   address: string
+  // Counted for this token: in a pool where it is the quote token, buying the base token is selling this one.
   buyers24h: number | null
   // The pool's own 24 h price move, kept only when this token is the pool's base token (the move is the base token's).
   change24h: number | null
@@ -34,6 +45,7 @@ export type TokenInfo = {
 export type TokenMarket = {
   address: string
   change24h: number | null
+  coingeckoId: string | null
   fdvUsd: number | null
   liquidityUsd: number | null
   marketCapUsd: number | null
@@ -76,12 +88,13 @@ function shapeError(what: string): Error {
 export function parseSearch(body: unknown): TokenHit[] {
   const root = obj(body)
   if (!root || !Array.isArray(root.data)) throw shapeError('search results')
-  const tokens = new Map<string, { name: string; symbol: string }>()
+  const tokens = new Map<string, { coingeckoId: string | null; name: string; symbol: string }>()
   for (const t of arr(root.included)) {
     const a = obj(obj(t)?.attributes)
     const address = str(a?.address)
     const symbol = str(a?.symbol)
-    if (obj(t)?.type === 'token' && address && symbol) tokens.set(address, { name: str(a?.name) ?? symbol, symbol })
+    if (obj(t)?.type === 'token' && address && symbol)
+      tokens.set(address, { coingeckoId: str(a?.coingecko_coin_id), name: str(a?.name) ?? symbol, symbol })
   }
   const out = new Map<string, TokenHit>()
   for (const p of root.data) {
@@ -109,16 +122,21 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     const poolAddress = str(pa?.address)
     if (po?.type !== 'pool' || !pa || !poolAddress) continue
     const day = obj(obj(pa.transactions)?.h24)
-    const isBase = idAddress(obj(obj(obj(po.relationships)?.base_token)?.data)?.id) === address
+    const rel = obj(po.relationships)
+    const isBase = idAddress(obj(obj(rel?.base_token)?.data)?.id) === address
+    const isQuote = idAddress(obj(obj(rel?.quote_token)?.data)?.id) === address
     const move = isBase ? num(obj(pa.price_change_percentage)?.h24) : null
+    // Buyers and sellers are of the base token. For the quote token they swap; for neither they say nothing.
+    const buyers = isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
+    const sellers = isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
     pools.push({
       address: poolAddress,
-      buyers24h: count(day?.buyers),
+      buyers24h: buyers,
       change24h: move !== null && move >= -100 ? move : null,
       createdAt: date(pa.pool_created_at),
       name: str(pa.name) ?? poolAddress,
       reserveUsd: num(pa.reserve_in_usd),
-      sellers24h: count(day?.sellers),
+      sellers24h: sellers,
       volume24h: num(obj(pa.volume_usd)?.h24),
     })
   }
@@ -127,6 +145,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   return {
     address,
     change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
+    coingeckoId: str(a.coingecko_coin_id),
     fdvUsd: num(a.fdv_usd),
     liquidityUsd: num(a.total_reserve_in_usd),
     marketCapUsd: num(a.market_cap_usd),
@@ -187,10 +206,19 @@ export const usd = (n: number): string => {
 const DAY = 86_400_000
 
 // Every sign, in a fixed order: each says what was found, or that CoinGecko did not report it.
-export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Check[] {
+// `info` null means the safety details are missing (not found, failed or not loaded): each of their checks is then
+// listed as not reported, never left out. `copy` is the look-alike check (lookalike below), when it has been made.
+export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy?: Check): Check[] {
   const out: Check[] = []
   const missing = (title: string): Check => ({ detail: 'CoinGecko did not report this.', title, tone: 'unknown' })
 
+  if (!info)
+    out.push(
+      missing('Mint authority'),
+      missing('Freeze authority'),
+      missing('Honeypot check'),
+      missing('Holder concentration'),
+    )
   if (info) {
     out.push(
       info.mintAuthority === 'yes'
@@ -226,6 +254,7 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Che
       })
     else if (info.honeypot === 'no')
       out.push({ detail: 'CoinGecko’s honeypot check found nothing.', title: 'Not a honeypot', tone: 'good' })
+    else out.push(missing('Honeypot check'))
     const top10 = info.holders?.top10Pct ?? null
     out.push(
       top10 === null
@@ -283,21 +312,62 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Che
   if (top && top.buyers24h !== null && top.sellers24h !== null) {
     const { buyers24h: b, sellers24h: s } = top
     out.push(
-      s >= RULES.minTraders && s >= b * RULES.sellerRatio
+      b + s < RULES.minTraders
         ? {
-            detail: `In its biggest pool over 24 hours: ${s} sellers, ${b} buyers.`,
-            title: 'More sellers than buyers',
-            tone: 'bad',
+            detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers, too few to read anything from.`,
+            title: 'Too few buyers and sellers',
+            tone: 'unknown',
           }
-        : {
-            detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers.`,
-            title: 'No rush to sell',
-            tone: 'good',
-          },
+        : s >= b * RULES.sellerRatio
+          ? {
+              detail: `In its biggest pool over 24 hours: ${s} sellers, ${b} buyers.`,
+              title: 'More sellers than buyers',
+              tone: 'bad',
+            }
+          : {
+              detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers.`,
+              title: 'No rush to sell',
+              tone: 'good',
+            },
     )
   } else out.push(missing('Buyers and sellers'))
 
+  if (copy) out.push(copy)
   return out
+}
+
+// How much more a token of the same name must trade before this one looks like its copy.
+export const COPY_RATIO = 10
+
+// Does another token use this one's symbol or name and trade far more? `hits` is a search for the symbol (parseSearch),
+// or null when that search could not be made or failed. A token listed on CoinGecko is not called a copy.
+export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
+  const title = 'Name copies'
+  if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const own = m.pools[0]?.reserveUsd ?? m.liquidityUsd ?? 0
+  const bigger = hits
+    .filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
+    .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= Math.max(own, 1) * COPY_RATIO)
+    .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
+  if (!bigger)
+    return {
+      detail: `No token with a far bigger pool uses the name ${m.symbol}.`,
+      title: 'No bigger token with this name',
+      tone: 'good',
+    }
+  const them = `${bigger.symbol} (${bigger.name}, ${bigger.address.slice(0, 4)}…${bigger.address.slice(-4)})`
+  if (m.coingeckoId)
+    return {
+      detail: `${them} trades far more, but this one is listed on CoinGecko too.`,
+      title: 'Shares its name with a bigger token',
+      tone: 'good',
+    }
+  return {
+    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} here, and this one is not listed on CoinGecko. Check you have the right address.`,
+    title: 'May be a copy of another token',
+    tone: 'bad',
+  }
 }
 
 export type Verdict = { detail: string; title: string; tone: 'bad' | 'clear' | 'unknown' }
@@ -321,9 +391,124 @@ export function verdict(cs: Check[]): Verdict {
       tone: 'unknown',
     }
   }
+  // One check missing is not "nothing found": the missing one could be the warning (adversary r1).
+  if (unknown === 1) {
+    const which = cs.find((c) => c.tone === 'unknown')!.title
+    return {
+      detail: `CoinGecko did not report one check: ${which}. The rest show no warning sign, which does not make it safe.`,
+      title: 'No warning signs, 1 check not reported',
+      tone: 'unknown',
+    }
+  }
   return {
     detail: 'That does not make it safe. It is what CoinGecko’s data shows right now.',
     title: 'No warning signs found',
     tone: 'clear',
+  }
+}
+
+// ---- Analytics: the last 7 days of price and volume, and who holds the token ----
+
+export type Candle = { close: number; high: number; t: number; volume: number }
+
+// The chart route's 4 h candles, oldest first. The answer must be priced in this token (meta.base is the token asked
+// for, because the route sends token=<address>); a candle with an impossible number is dropped.
+export function parseChart(body: unknown, address: string): Candle[] {
+  const root = obj(body)
+  const list = obj(obj(root?.data)?.attributes)?.ohlcv_list
+  if (!Array.isArray(list) || str(obj(obj(root?.meta)?.base)?.address) !== address) throw shapeError('price history')
+  const out: Candle[] = []
+  for (const row of list) {
+    const r = arr(row).map(num)
+    const [t, open, high, low, close, volume] = r
+    if (r.length < 6 || [t, open, high, low, close, volume].some((x) => x === null)) continue
+    if (open! <= 0 || low! <= 0 || close! <= 0 || high! < Math.max(open!, close!, low!) || volume! < 0) continue
+    out.push({ close: close!, high: high!, t: t! * 1000, volume: volume! })
+  }
+  return out.sort((a, b) => a.t - b.t).filter((c, i, all) => i === 0 || c.t !== all[i - 1]!.t)
+}
+
+export type ChartStats = {
+  // Below zero: how far the last close is under the highest price of the 7 days, in percent.
+  fromHighPct: number
+  high: number
+  last: number
+  // The last 24 hours' volume against the average day of the 6 before it; null when those had no trading.
+  volumeRatio: number | null
+  volume24h: number
+}
+
+const CANDLES_PER_DAY = 6
+// Under two days of candles there is no "week" to compare with.
+export const MIN_CANDLES = 2 * CANDLES_PER_DAY
+
+export function chartStats(cs: Candle[]): ChartStats | null {
+  if (cs.length < MIN_CANDLES) return null
+  const high = Math.max(...cs.map((c) => c.high))
+  const last = cs[cs.length - 1]!.close
+  const recent = cs.slice(-CANDLES_PER_DAY)
+  const before = cs.slice(0, -CANDLES_PER_DAY)
+  const volume24h = recent.reduce((s, c) => s + c.volume, 0)
+  const perDay = (before.reduce((s, c) => s + c.volume, 0) / before.length) * CANDLES_PER_DAY
+  return {
+    fromHighPct: ((last - high) / high) * 100,
+    high,
+    last,
+    volumeRatio: perDay > 0 ? volume24h / perDay : null,
+    volume24h,
+  }
+}
+
+export type Holder = { address: string; label: string | null; pct: number | null; valueUsd: number | null }
+
+// Top holders, largest first. The answer's id must name this token.
+export function parseHolders(body: unknown, address: string): { holders: Holder[]; updatedAt: string | null } {
+  const data = obj(obj(body)?.data)
+  const a = obj(data?.attributes)
+  if (!a || !Array.isArray(a.holders) || idAddress(data?.id) !== address) throw shapeError('top holders')
+  const holders: Holder[] = []
+  for (const h of a.holders) {
+    const o = obj(h)
+    const who = str(o?.address)
+    if (!who) continue
+    const pct = num(o?.percentage)
+    const value = num(o?.value)
+    holders.push({
+      address: who,
+      label: str(o?.label),
+      pct: pct !== null && pct >= 0 && pct <= 100 ? pct : null,
+      valueUsd: value !== null && value >= 0 ? value : null,
+    })
+  }
+  return { holders, updatedAt: date(a.last_updated_at) }
+}
+
+export type HolderPoint = { count: number; t: number }
+
+// Holder counts over time, oldest first. meta.token must be this token.
+export function parseHolderChart(body: unknown, address: string): HolderPoint[] {
+  const root = obj(body)
+  const list = obj(obj(root?.data)?.attributes)?.token_holders_list
+  if (!Array.isArray(list) || str(obj(obj(root?.meta)?.token)?.address) !== address) throw shapeError('holder history')
+  const out: HolderPoint[] = []
+  for (const row of list) {
+    const [when, n] = arr(row)
+    const t = date(when)
+    const c = count(n)
+    if (t !== null && c !== null) out.push({ count: c, t: Date.parse(t) })
+  }
+  return out.sort((a, b) => a.t - b.t).filter((p, i, all) => i === 0 || p.t !== all[i - 1]!.t)
+}
+
+// First and last count of the history, and the change between them; null with fewer than two points.
+export function holderTrend(ps: HolderPoint[]): { days: number; from: number; pct: number | null; to: number } | null {
+  if (ps.length < 2) return null
+  const first = ps[0]!
+  const last = ps[ps.length - 1]!
+  return {
+    days: Math.max(1, Math.round((last.t - first.t) / DAY)),
+    from: first.count,
+    pct: first.count > 0 ? ((last.count - first.count) / first.count) * 100 : null,
+    to: last.count,
   }
 }

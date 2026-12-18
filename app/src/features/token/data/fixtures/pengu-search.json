@@ -1,0 +1,926 @@
+{
+  "data": [
+    {
+      "id": "solana_FAqh648xeeaTqL7du49sztp9nfj5PjRQrfvaMccyd9cz",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329414764689167852213887724380123795886580516",
+        "base_token_price_native_currency": "0.0000573337715116618",
+        "quote_token_price_usd": "57.461358473547113570823351852",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005733377151",
+        "quote_token_price_base_token": "17441.7271641828",
+        "address": "FAqh648xeeaTqL7du49sztp9nfj5PjRQrfvaMccyd9cz",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2026-05-01T00:00:46Z",
+        "fdv_usd": "252736122.642936",
+        "market_cap_usd": "207071425.869361",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0.243",
+          "m30": "0.243",
+          "h1": "-0.359",
+          "h6": "0.706",
+          "h24": "-1.45"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 1, "buyers": 0, "sellers": 1, "unique_traders": 1 },
+          "m15": { "buys": 0, "sells": 12, "buyers": 0, "sellers": 6, "unique_traders": 6 },
+          "m30": { "buys": 0, "sells": 12, "buyers": 0, "sellers": 6, "unique_traders": 6 },
+          "h1": { "buys": 29, "sells": 17, "buyers": 7, "sellers": 8, "unique_traders": 13 },
+          "h6": { "buys": 89, "sells": 241, "buyers": 23, "sellers": 37, "unique_traders": 48 },
+          "h24": { "buys": 529, "sells": 665, "buyers": 47, "sellers": 75, "unique_traders": 93 }
+        },
+        "volume_usd": {
+          "m5": "18.4232124862",
+          "m15": "884.9467195901",
+          "m30": "884.9467195901",
+          "h1": "3187.0177059151",
+          "h6": "37489.5899149519",
+          "h24": "146674.59727358"
+        },
+        "reserve_in_usd": "1799351.3403"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "orca", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_2866MvCKPGz9LdnPcmPueoV3mA2Ac1ceEQ8Xqb9VNefu",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00330294375567632257972919724378905043684679575286108447588698954",
+        "base_token_price_native_currency": "0.0000573280502654348",
+        "quote_token_price_usd": "1.001861590657239375578317756521078643292091469696750966135756",
+        "quote_token_price_native_currency": "0.017387752020202",
+        "base_token_price_quote_token": "0.003297036339",
+        "quote_token_price_base_token": "303.30269283",
+        "address": "2866MvCKPGz9LdnPcmPueoV3mA2Ac1ceEQ8Xqb9VNefu",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2026-01-26T07:13:42Z",
+        "fdv_usd": "253410984.46494",
+        "market_cap_usd": "207624352.765152",
+        "price_change_percentage": {
+          "m5": "0.231",
+          "m15": "0.229",
+          "m30": "0.117",
+          "h1": "0.06",
+          "h6": "1.499",
+          "h24": "-1.231"
+        },
+        "transactions": {
+          "m5": { "buys": 2, "sells": 0, "buyers": 1, "sellers": 0, "unique_traders": 1 },
+          "m15": { "buys": 9, "sells": 1, "buyers": 4, "sellers": 1, "unique_traders": 4 },
+          "m30": { "buys": 12, "sells": 3, "buyers": 4, "sellers": 2, "unique_traders": 5 },
+          "h1": { "buys": 13, "sells": 11, "buyers": 4, "sellers": 5, "unique_traders": 7 },
+          "h6": { "buys": 193, "sells": 164, "buyers": 24, "sellers": 24, "unique_traders": 39 },
+          "h24": { "buys": 451, "sells": 454, "buyers": 61, "sellers": 68, "unique_traders": 108 }
+        },
+        "volume_usd": {
+          "m5": "532.3744117804",
+          "m15": "1286.0602802315",
+          "m30": "3643.4159894487",
+          "h1": "3983.6671792386",
+          "h6": "127685.046547884",
+          "h24": "235917.003862925"
+        },
+        "reserve_in_usd": "212635.2684"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "humidifi", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_9qKxzRejsV6Bp2zkefXWCbGvg61c3hHei7ShXJ4FythA",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.003297815814438127802101843077792538109302290717705327285057654",
+        "base_token_price_native_currency": "0.0000573537397451712",
+        "quote_token_price_usd": "57.504868827762147052240102996995060052454138347",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005735373975",
+        "quote_token_price_base_token": "17435.6546659923",
+        "address": "9qKxzRejsV6Bp2zkefXWCbGvg61c3hHei7ShXJ4FythA",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2026-05-01T00:00:50Z",
+        "fdv_usd": "253017554.565282",
+        "market_cap_usd": "207302008.299906",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0.023",
+          "m30": "0.023",
+          "h1": "-0.024",
+          "h6": "0.856",
+          "h24": "-1.226"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 5, "buyers": 0, "sellers": 2, "unique_traders": 2 },
+          "m30": { "buys": 0, "sells": 5, "buyers": 0, "sellers": 2, "unique_traders": 2 },
+          "h1": { "buys": 11, "sells": 5, "buyers": 3, "sellers": 2, "unique_traders": 4 },
+          "h6": { "buys": 50, "sells": 138, "buyers": 17, "sellers": 32, "unique_traders": 41 },
+          "h24": { "buys": 276, "sells": 386, "buyers": 40, "sellers": 75, "unique_traders": 93 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "167.4269272033",
+          "m30": "167.4269272033",
+          "h1": "460.3735499369",
+          "h6": "6136.3931995876",
+          "h24": "19330.7855485177"
+        },
+        "reserve_in_usd": "705012.2214"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "pumpswap", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_D4J77RpC5k8Nkh6h8bUw2CJBJrykSRqMuNz49f2Fbx3a",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0032931660837256",
+        "base_token_price_native_currency": "0.0000573280502654348",
+        "quote_token_price_usd": "0.998856064513777",
+        "quote_token_price_native_currency": "0.017401673597801",
+        "base_token_price_quote_token": "0.003294398665",
+        "quote_token_price_base_token": "303.5455334209",
+        "address": "D4J77RpC5k8Nkh6h8bUw2CJBJrykSRqMuNz49f2Fbx3a",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2026-06-16T19:29:38Z",
+        "fdv_usd": "252660814.413514",
+        "market_cap_usd": "207009724.430394",
+        "price_change_percentage": {
+          "m5": "0.052",
+          "m15": "0.115",
+          "m30": "-0.116",
+          "h1": "-0.379",
+          "h6": "1.651",
+          "h24": "-1.143"
+        },
+        "transactions": {
+          "m5": { "buys": 3, "sells": 2, "buyers": 2, "sellers": 1, "unique_traders": 3 },
+          "m15": { "buys": 18, "sells": 6, "buyers": 13, "sellers": 4, "unique_traders": 16 },
+          "m30": { "buys": 36, "sells": 19, "buyers": 19, "sellers": 11, "unique_traders": 29 },
+          "h1": { "buys": 48, "sells": 47, "buyers": 22, "sellers": 36, "unique_traders": 55 },
+          "h6": { "buys": 483, "sells": 400, "buyers": 147, "sellers": 241, "unique_traders": 351 },
+          "h24": { "buys": 1770, "sells": 1415, "buyers": 511, "sellers": 688, "unique_traders": 1114 }
+        },
+        "volume_usd": {
+          "m5": "577.4644982413",
+          "m15": "2559.4850355525",
+          "m30": "5088.153882524",
+          "h1": "6714.0280676714",
+          "h6": "113251.7159096",
+          "h24": "297583.392611319"
+        },
+        "reserve_in_usd": "13442.444"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "zerofi", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_DdMA1cHcHEqYfttc1z1sJEY978CcU1pyjNuTWTNmdvzU",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0032997815160140402047532554727088675372127391228530605184718372",
+        "base_token_price_native_currency": "0.0000573982937898479",
+        "quote_token_price_usd": "1.001894356993007088268353753370054576918798133584876413035369",
+        "quote_token_price_native_currency": "0.0174945697609855",
+        "base_token_price_quote_token": "0.00328092057",
+        "quote_token_price_base_token": "304.7925052448",
+        "address": "DdMA1cHcHEqYfttc1z1sJEY978CcU1pyjNuTWTNmdvzU",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2025-11-26T18:12:06Z",
+        "fdv_usd": "253168368.661974",
+        "market_cap_usd": "207425573.106221",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0",
+          "m30": "0",
+          "h1": "-0.041",
+          "h6": "1.709",
+          "h24": "-1.526"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 1, "buyers": 0, "sellers": 1, "unique_traders": 1 },
+          "m30": { "buys": 0, "sells": 1, "buyers": 0, "sellers": 1, "unique_traders": 1 },
+          "h1": { "buys": 1, "sells": 8, "buyers": 1, "sellers": 8, "unique_traders": 9 },
+          "h6": { "buys": 28, "sells": 39, "buyers": 21, "sellers": 28, "unique_traders": 39 },
+          "h24": { "buys": 88, "sells": 140, "buyers": 42, "sellers": 60, "unique_traders": 82 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.009382740653",
+          "m30": "0.009382740653",
+          "h1": "11.5711877084",
+          "h6": "503.9639216575",
+          "h24": "2320.3828996251"
+        },
+        "reserve_in_usd": "1340977.5561"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "meteora", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_A3N64gxHQL8b2cQ75JM3nVqoRFYWmntaEUFfDmhYe1Nv",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329926325383857958202298229352311954053988837847695912594672095",
+        "base_token_price_native_currency": "0.0000573836518076706",
+        "quote_token_price_usd": "57.481408385590042598142714894994260071791793319",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005738365181",
+        "quote_token_price_base_token": "17426.5660775937",
+        "address": "A3N64gxHQL8b2cQ75JM3nVqoRFYWmntaEUFfDmhYe1Nv",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2024-12-17T02:07:13Z",
+        "fdv_usd": "253128606.167262",
+        "market_cap_usd": "207392994.951622",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "-0.002",
+          "m30": "0.149",
+          "h1": "0.053",
+          "h6": "1.331",
+          "h24": "-1.418"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 3, "buyers": 0, "sellers": 3, "unique_traders": 3 },
+          "m30": { "buys": 0, "sells": 4, "buyers": 0, "sellers": 4, "unique_traders": 4 },
+          "h1": { "buys": 16, "sells": 8, "buyers": 13, "sellers": 5, "unique_traders": 18 },
+          "h6": { "buys": 52, "sells": 45, "buyers": 32, "sellers": 25, "unique_traders": 49 },
+          "h24": { "buys": 142, "sells": 158, "buyers": 68, "sellers": 79, "unique_traders": 130 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "19.0265438499",
+          "m30": "52.5640069492",
+          "h1": "496.284076362",
+          "h6": "1720.8359488135",
+          "h24": "4689.7804666421"
+        },
+        "reserve_in_usd": "34280.9511"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "meteora", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_ByKfqBGyHQj1hmEUouXfueLJEU1SHdJz3uMtd1yXGunS",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0033026600720227604599710788635048858232401433204304458884833448",
+        "base_token_price_native_currency": "0.0000573280502654348",
+        "quote_token_price_usd": "0.000194308710397776047730393727835023445697635357668538311889587742",
+        "quote_token_price_native_currency": "0.00000337283864332822",
+        "base_token_price_quote_token": "16.9969738632",
+        "quote_token_price_base_token": "0.05883400234",
+        "address": "ByKfqBGyHQj1hmEUouXfueLJEU1SHdJz3uMtd1yXGunS",
+        "name": "PENGU / POLLY",
+        "pool_created_at": "2026-09-10T15:25:39Z",
+        "fdv_usd": "253389219.443484",
+        "market_cap_usd": "207606520.276548",
+        "price_change_percentage": {
+          "m5": "0.269",
+          "m15": "0.373",
+          "m30": "0.533",
+          "h1": "-0.107",
+          "h6": "1.154",
+          "h24": "-0.826"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 4, "buyers": 0, "sellers": 3, "unique_traders": 3 },
+          "m15": { "buys": 1, "sells": 7, "buyers": 1, "sellers": 6, "unique_traders": 7 },
+          "m30": { "buys": 2, "sells": 10, "buyers": 2, "sellers": 9, "unique_traders": 11 },
+          "h1": { "buys": 9, "sells": 16, "buyers": 6, "sellers": 15, "unique_traders": 19 },
+          "h6": { "buys": 36, "sells": 78, "buyers": 26, "sellers": 39, "unique_traders": 56 },
+          "h24": { "buys": 75, "sells": 122, "buyers": 50, "sellers": 60, "unique_traders": 89 }
+        },
+        "volume_usd": {
+          "m5": "2.0505387147",
+          "m15": "201.7740226294",
+          "m30": "895.7754755287",
+          "h1": "1565.1071399006",
+          "h6": "2408.508153275",
+          "h24": "2982.0932422886"
+        },
+        "reserve_in_usd": "31694.4658"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_7MCgYMzq3fov6oERdtTMAYbN2U9LZrrSYS1MBhjixZFr", "type": "token" } },
+        "dex": { "data": { "id": "raydium", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_DRAf8QxQY86h7yeHdo9GytXAF6GoTTT8oZjknwXV6dCS",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00082643984528145944677406945281144862634585338116124015252446556",
+        "base_token_price_native_currency": "0.0000142323952125224",
+        "quote_token_price_usd": "57.636945509471777681925036993980451454985345972",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00001423239521",
+        "quote_token_price_base_token": "70262.2422345431",
+        "address": "DRAf8QxQY86h7yeHdo9GytXAF6GoTTT8oZjknwXV6dCS",
+        "name": "PENGUIN / SOL",
+        "pool_created_at": "2026-01-16T19:29:12Z",
+        "fdv_usd": "825723.631604463",
+        "market_cap_usd": "825723.631604463",
+        "price_change_percentage": {
+          "m5": "0.641",
+          "m15": "0.044",
+          "m30": "-0.77",
+          "h1": "0.967",
+          "h6": "-2.646",
+          "h24": "20.802"
+        },
+        "transactions": {
+          "m5": { "buys": 5, "sells": 8, "buyers": 5, "sellers": 8, "unique_traders": 9 },
+          "m15": { "buys": 12, "sells": 11, "buyers": 11, "sellers": 11, "unique_traders": 17 },
+          "m30": { "buys": 18, "sells": 15, "buyers": 15, "sellers": 14, "unique_traders": 23 },
+          "h1": { "buys": 23, "sells": 20, "buyers": 19, "sellers": 19, "unique_traders": 30 },
+          "h6": { "buys": 250, "sells": 163, "buyers": 117, "sellers": 104, "unique_traders": 176 },
+          "h24": { "buys": 626, "sells": 520, "buyers": 249, "sellers": 257, "unique_traders": 396 }
+        },
+        "volume_usd": {
+          "m5": "412.0287824724",
+          "m15": "870.1573796972",
+          "m30": "1435.2715075224",
+          "h1": "2474.9859141216",
+          "h6": "31158.5338887053",
+          "h24": "94832.6211699154"
+        },
+        "reserve_in_usd": "159757.5412"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "pumpswap", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_B4Vwozy1FGtp8SELXSXydWSzavPUGnJ77DURV2k4MhUV",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329810247979209238793285313016988359232907584",
+        "base_token_price_native_currency": "0.0000573280502654348",
+        "quote_token_price_usd": "57.444673499719652219619006256",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005732805027",
+        "quote_token_price_base_token": "17443.4678202014",
+        "address": "B4Vwozy1FGtp8SELXSXydWSzavPUGnJ77DURV2k4MhUV",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2026-05-01T00:00:08Z",
+        "fdv_usd": "253041431.380902",
+        "market_cap_usd": "207321571.020913",
+        "price_change_percentage": {
+          "m5": "0.02",
+          "m15": "0.161",
+          "m30": "-0.124",
+          "h1": "-0.133",
+          "h6": "1.859",
+          "h24": "-1.215"
+        },
+        "transactions": {
+          "m5": { "buys": 2, "sells": 1, "buyers": 2, "sellers": 1, "unique_traders": 3 },
+          "m15": { "buys": 6, "sells": 10, "buyers": 6, "sellers": 8, "unique_traders": 14 },
+          "m30": { "buys": 14, "sells": 18, "buyers": 13, "sellers": 16, "unique_traders": 28 },
+          "h1": { "buys": 28, "sells": 22, "buyers": 26, "sellers": 18, "unique_traders": 42 },
+          "h6": { "buys": 438, "sells": 260, "buyers": 176, "sellers": 134, "unique_traders": 257 },
+          "h24": { "buys": 1249, "sells": 1047, "buyers": 439, "sellers": 406, "unique_traders": 730 }
+        },
+        "volume_usd": {
+          "m5": "0.1976112938",
+          "m15": "10.480379508",
+          "m30": "30.5947455492",
+          "h1": "61.5686685566",
+          "h6": "560.8006907218",
+          "h24": "1735.1775663063"
+        },
+        "reserve_in_usd": "10997.5955"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "raydium-clmm", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_ANRPUEfHrjY9vzQKe7q3GZGd4smax1JGSmmaeTH1PS7i",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00007595875213383125018897736481075508544649044011355124588407138",
+        "base_token_price_native_currency": "0.00000130637570358711",
+        "quote_token_price_usd": "57.632281153724075719316082693215159981386546265",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.000001306375704",
+        "quote_token_price_base_token": "765476.575577877",
+        "address": "ANRPUEfHrjY9vzQKe7q3GZGd4smax1JGSmmaeTH1PS7i",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2026-12-18T19:48:15Z",
+        "fdv_usd": "75682.4638213649",
+        "market_cap_usd": null,
+        "price_change_percentage": {
+          "m5": "1.042",
+          "m15": "18.493",
+          "m30": "40.446",
+          "h1": "93.779",
+          "h6": "513.37",
+          "h24": "513.37"
+        },
+        "transactions": {
+          "m5": { "buys": 20, "sells": 19, "buyers": 19, "sellers": 15, "unique_traders": 28 },
+          "m15": { "buys": 240, "sells": 210, "buyers": 92, "sellers": 84, "unique_traders": 97 },
+          "m30": { "buys": 558, "sells": 490, "buyers": 99, "sellers": 100, "unique_traders": 100 },
+          "h1": { "buys": 1192, "sells": 1056, "buyers": 100, "sellers": 100, "unique_traders": 100 },
+          "h6": { "buys": 3525, "sells": 2233, "buyers": 1112, "sellers": 108, "unique_traders": 1113 },
+          "h24": { "buys": 3525, "sells": 2233, "buyers": 1112, "sellers": 108, "unique_traders": 1113 }
+        },
+        "volume_usd": {
+          "m5": "2428.403488966",
+          "m15": "26689.897920166",
+          "m30": "59869.7128450763",
+          "h1": "130050.620963944",
+          "h6": "272234.494839696",
+          "h24": "272234.494839696"
+        },
+        "reserve_in_usd": "59784.0871"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_DUKWSouWpba51dfwdQMv4yc8jwPHv7SsRTKPcvaCFMS4", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "pumpswap", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_9uX6G8ZaRVxGSVybyYwqjHdgA1hgQqsospqD4m1sG3u2",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00327167942489894598321807927793584545125933163443741846373494872",
+        "base_token_price_native_currency": "0.0000573982937898479",
+        "quote_token_price_usd": "1.0018822105031758449063013061400273266767058613542005517787336",
+        "quote_token_price_native_currency": "0.0174863168204761",
+        "base_token_price_quote_token": "0.003282469052",
+        "quote_token_price_base_token": "304.6487215195",
+        "address": "9uX6G8ZaRVxGSVybyYwqjHdgA1hgQqsospqD4m1sG3u2",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2024-12-26T05:34:02Z",
+        "fdv_usd": "251012298.479762",
+        "market_cap_usd": "205659064.535003",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0",
+          "m30": "-0.816",
+          "h1": "-0.816",
+          "h6": "0.074",
+          "h24": "-2.041"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 1, "sells": 2, "buyers": 1, "sellers": 2, "unique_traders": 3 },
+          "h1": { "buys": 1, "sells": 2, "buyers": 1, "sellers": 2, "unique_traders": 3 },
+          "h6": { "buys": 9, "sells": 9, "buyers": 7, "sellers": 7, "unique_traders": 13 },
+          "h24": { "buys": 23, "sells": 35, "buyers": 15, "sellers": 22, "unique_traders": 33 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "12.4781467594",
+          "h1": "12.4781467594",
+          "h6": "134.7528845826",
+          "h24": "388.9531932211"
+        },
+        "reserve_in_usd": "15666.7556"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "meteora", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_H8S3Xm93y6ufMjHJue7XQHh6sAQ8SzQvJGwwNYdRpeCq",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0033056962477665223544599535009896642213998062134713296118581088",
+        "base_token_price_native_currency": "0.0000573280502654348",
+        "quote_token_price_usd": "0.0000272075585426454576986443986991596962703542488748048212009099728",
+        "quote_token_price_native_currency": "0.000000471838961243454",
+        "base_token_price_quote_token": "121.4991871683",
+        "quote_token_price_base_token": "0.008230507737",
+        "address": "H8S3Xm93y6ufMjHJue7XQHh6sAQ8SzQvJGwwNYdRpeCq",
+        "name": "PENGU / EGGU",
+        "pool_created_at": "2026-09-15T05:27:59Z",
+        "fdv_usd": "253288314.42745",
+        "market_cap_usd": "207523846.912214",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0.265",
+          "m30": "0.544",
+          "h1": "-0.215",
+          "h6": "0.521",
+          "h24": "-0.776"
+        },
+        "transactions": {
+          "m5": { "buys": 1, "sells": 0, "buyers": 1, "sellers": 0, "unique_traders": 1 },
+          "m15": { "buys": 1, "sells": 3, "buyers": 1, "sellers": 3, "unique_traders": 4 },
+          "m30": { "buys": 2, "sells": 5, "buyers": 2, "sellers": 4, "unique_traders": 6 },
+          "h1": { "buys": 2, "sells": 7, "buyers": 2, "sellers": 6, "unique_traders": 7 },
+          "h6": { "buys": 37, "sells": 72, "buyers": 25, "sellers": 34, "unique_traders": 43 },
+          "h24": { "buys": 76, "sells": 142, "buyers": 56, "sellers": 62, "unique_traders": 84 }
+        },
+        "volume_usd": {
+          "m5": "0.06850206116",
+          "m15": "0.3551454051",
+          "m30": "0.8051790572",
+          "h1": "1.4711979008",
+          "h6": "102.0413298729",
+          "h24": "134.9391911825"
+        },
+        "reserve_in_usd": "9247.4502"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_49VZNZqvkcsGajJ8k9xrEzDZTLRDV5rZn9YYthg53czn", "type": "token" } },
+        "dex": { "data": { "id": "raydium", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_C3bBWcHHWpfpmevH8MAnKTRED1tVcAwDGC9TY89UZEtd",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329726688898372856514598658823755562313218",
+        "base_token_price_native_currency": "0.0000569997166545925",
+        "quote_token_price_usd": "0.0007256423485076279199488219630385772562575896",
+        "quote_token_price_native_currency": "0.0000125441493364391",
+        "base_token_price_quote_token": "4.5439284184",
+        "quote_token_price_base_token": "0.2200738894",
+        "address": "C3bBWcHHWpfpmevH8MAnKTRED1tVcAwDGC9TY89UZEtd",
+        "name": "PENGU / Coinomi",
+        "pool_created_at": "2026-05-05T09:32:00Z",
+        "fdv_usd": "252975439.520363",
+        "market_cap_usd": "207267502.656982",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "0.136", "h24": "-0.982" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 0, "sells": 12, "buyers": 0, "sellers": 8, "unique_traders": 8 },
+          "h24": { "buys": 1, "sells": 21, "buyers": 1, "sellers": 12, "unique_traders": 12 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "0.0",
+          "h6": "30.4027532945",
+          "h24": "50.3163982685"
+        },
+        "reserve_in_usd": "20879.982"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump", "type": "token" } },
+        "dex": { "data": { "id": "orca", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_4DRwovSL7X4gWN94CrZQrDvgY2ytdMveWDHQU6LEGWg3",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0032976524770867022305603956760048892534035719",
+        "base_token_price_native_currency": "0.0000573537397451712",
+        "quote_token_price_usd": "57.48289598525006104398639507",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005735373975",
+        "quote_token_price_base_token": "17435.6546659923",
+        "address": "4DRwovSL7X4gWN94CrZQrDvgY2ytdMveWDHQU6LEGWg3",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2025-07-03T10:03:39Z",
+        "fdv_usd": "253005022.898676",
+        "market_cap_usd": "207291740.87139",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "-0.124",
+          "m30": "-0.124",
+          "h1": "-0.238",
+          "h6": "0.854",
+          "h24": "-1.3"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 5, "buyers": 0, "sellers": 5, "unique_traders": 5 },
+          "m30": { "buys": 0, "sells": 5, "buyers": 0, "sellers": 5, "unique_traders": 5 },
+          "h1": { "buys": 8, "sells": 5, "buyers": 8, "sellers": 5, "unique_traders": 13 },
+          "h6": { "buys": 48, "sells": 53, "buyers": 34, "sellers": 30, "unique_traders": 57 },
+          "h24": { "buys": 153, "sells": 180, "buyers": 68, "sellers": 88, "unique_traders": 140 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "6.7107400462",
+          "m30": "6.7107400462",
+          "h1": "14.5491481078",
+          "h6": "146.5319575834",
+          "h24": "469.0980773547"
+        },
+        "reserve_in_usd": "1976.6158"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "pancakeswap-v3-solana", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_4r2AGQRjuLpGL9o1vuW1mkcVHvE4DTi7YZJhqGHj2qeR",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00330055063561738011787275989222445732506690044",
+        "base_token_price_native_currency": "0.0000569753272816743",
+        "quote_token_price_usd": "57.914649006415524960761458028",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005697532728",
+        "quote_token_price_base_token": "17551.4568798562",
+        "address": "4r2AGQRjuLpGL9o1vuW1mkcVHvE4DTi7YZJhqGHj2qeR",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2024-12-16T13:58:00Z",
+        "fdv_usd": "253227377.676589",
+        "market_cap_usd": "207473920.294061",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "0", "h24": "0.161" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 0, "sells": 1, "buyers": 0, "sellers": 1, "unique_traders": 1 },
+          "h24": { "buys": 17, "sells": 1, "buyers": 10, "sellers": 1, "unique_traders": 11 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "0.0",
+          "h6": "4.0191113526",
+          "h24": "47.3135550161"
+        },
+        "reserve_in_usd": "16316.0428"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "raydium-clmm", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_Ha4SGpJP9mBNcmvYDFCJD7bGbmHTx6mpzcC9XuqsikHJ",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00330999551873176192353489391658138387128081563380160080730396261",
+        "base_token_price_native_currency": "0.000057016181913006",
+        "quote_token_price_usd": "58.048704379490953264715906997366058102710581067",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005701618191",
+        "quote_token_price_base_token": "17538.880480032",
+        "address": "Ha4SGpJP9mBNcmvYDFCJD7bGbmHTx6mpzcC9XuqsikHJ",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2024-12-17T13:30:52Z",
+        "fdv_usd": "253952015.235082",
+        "market_cap_usd": "208067629.380465",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "1.559", "h24": "-0.955" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 0, "sells": 30, "buyers": 0, "sellers": 19, "unique_traders": 19 },
+          "h24": { "buys": 18, "sells": 33, "buyers": 12, "sellers": 21, "unique_traders": 28 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "0.0",
+          "h6": "43.5635812422",
+          "h24": "71.760651084"
+        },
+        "reserve_in_usd": "8580.2204"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "raydium", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_6pLFuygN2yLg6fAJ4JRtdDfKaugcY51ZYK5PTjFZMa5s",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00330206232808553073771715146699797025768621573",
+        "base_token_price_native_currency": "0.0000579237207974455",
+        "quote_token_price_usd": "0.9959418328921624708335310590243389926561713",
+        "quote_token_price_native_currency": "0.0174756005664891",
+        "base_token_price_quote_token": "0.003314548223",
+        "quote_token_price_base_token": "301.70024173",
+        "address": "6pLFuygN2yLg6fAJ4JRtdDfKaugcY51ZYK5PTjFZMa5s",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2024-12-17T12:42:00Z",
+        "fdv_usd": "253343358.869799",
+        "market_cap_usd": "207568945.851948",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "1.785", "h24": "-1.208" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 10, "sells": 4, "buyers": 5, "sellers": 3, "unique_traders": 5 },
+          "h24": { "buys": 50, "sells": 79, "buyers": 12, "sellers": 21, "unique_traders": 26 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "0.0",
+          "h6": "11.2949456945",
+          "h24": "90.547340761"
+        },
+        "reserve_in_usd": "2365.7753"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "orca", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_C6ELogyx2aAd4FfMS9YcVQ284sPvD454hNaFGj7WFYYh",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329805467051922261238646880550592181789916473489770969609339306",
+        "base_token_price_native_currency": "0.0000584878654422675",
+        "quote_token_price_usd": "1.0017527766248238121998701935615463830313988167980446887320942",
+        "quote_token_price_native_currency": "0.0177689521025641",
+        "base_token_price_quote_token": "0.003291576515",
+        "quote_token_price_base_token": "303.8057889137",
+        "address": "C6ELogyx2aAd4FfMS9YcVQ284sPvD454hNaFGj7WFYYh",
+        "name": "PENGU / USDC",
+        "pool_created_at": "2024-12-17T08:26:00Z",
+        "fdv_usd": "253035880.335258",
+        "market_cap_usd": "207317022.945535",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "0", "h24": "2.005" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h24": { "buys": 1, "sells": 3, "buyers": 1, "sellers": 3, "unique_traders": 4 }
+        },
+        "volume_usd": { "m5": "0.0", "m15": "0.0", "m30": "0.0", "h1": "0.0", "h6": "0.0", "h24": "15.1362155047" },
+        "reserve_in_usd": "8065.8443"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "type": "token" } },
+        "dex": { "data": { "id": "meteora", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_CcmCmQuMgbkd8baiXeGDX4Q3QqPXXrC9Q8Ld5h2QGpab",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0033002716338252320501641911041685408027676438",
+        "base_token_price_native_currency": "0.0000577116976839118",
+        "quote_token_price_usd": "0.459441356973579473720499620639005000868822811",
+        "quote_token_price_native_currency": "0.00803422979653727",
+        "base_token_price_quote_token": "0.00718322716",
+        "quote_token_price_base_token": "139.2131945336",
+        "address": "CcmCmQuMgbkd8baiXeGDX4Q3QqPXXrC9Q8Ld5h2QGpab",
+        "name": "PENGU / SZ",
+        "pool_created_at": "2026-03-31T19:31:25Z",
+        "fdv_usd": "253205971.871129",
+        "market_cap_usd": "207456382.117832",
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0",
+          "m30": "0",
+          "h1": "-0.095",
+          "h6": "-0.213",
+          "h24": "-0.737"
+        },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 3, "sells": 0, "buyers": 3, "sellers": 0, "unique_traders": 3 },
+          "h6": { "buys": 13, "sells": 11, "buyers": 7, "sellers": 6, "unique_traders": 9 },
+          "h24": { "buys": 29, "sells": 46, "buyers": 14, "sellers": 24, "unique_traders": 29 }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "1.1707086444",
+          "h6": "53.2192049144",
+          "h24": "126.9505065892"
+        },
+        "reserve_in_usd": "955.5332"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_BhmPSRoEYPT7epsM87xWKcSoLkgaf7b5SqTzZpufApMQ", "type": "token" } },
+        "dex": { "data": { "id": "orca", "type": "dex" } }
+      }
+    },
+    {
+      "id": "solana_B7vo5GWKdSxeASDsSshwiN2G4AMwmsMcMZ3wUwSCRR1",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.00329452312916737559954723381821236349136655574606712639996791103",
+        "base_token_price_native_currency": "0.0000593509873436009",
+        "quote_token_price_usd": "55.581655204628066041097269785915776364244014599",
+        "quote_token_price_native_currency": "1.0",
+        "base_token_price_quote_token": "0.00005935098734",
+        "quote_token_price_base_token": "16848.9193652449",
+        "address": "B7vo5GWKdSxeASDsSshwiN2G4AMwmsMcMZ3wUwSCRR1",
+        "name": "PENGU / SOL",
+        "pool_created_at": "2024-12-16T12:59:19Z",
+        "fdv_usd": "252764930.660964",
+        "market_cap_usd": "207095028.816606",
+        "price_change_percentage": { "m5": "0", "m15": "0", "m30": "0", "h1": "0", "h6": "0", "h24": "-0.644" },
+        "transactions": {
+          "m5": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m15": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "m30": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h1": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h6": { "buys": 0, "sells": 0, "buyers": 0, "sellers": 0, "unique_traders": 0 },
+          "h24": { "buys": 8, "sells": 0, "buyers": 8, "sellers": 0, "unique_traders": 8 }
+        },
+        "volume_usd": { "m5": "0.0", "m15": "0.0", "m30": "0.0", "h1": "0.0", "h6": "0.0", "h24": "8.9229221089" },
+        "reserve_in_usd": "8725.9223"
+      },
+      "relationships": {
+        "base_token": { "data": { "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", "type": "token" } },
+        "quote_token": { "data": { "id": "solana_So11111111111111111111111111111111111111112", "type": "token" } },
+        "dex": { "data": { "id": "meteora", "type": "dex" } }
+      }
+    }
+  ],
+  "included": [
+    {
+      "id": "solana_2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv",
+      "type": "token",
+      "attributes": {
+        "address": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv",
+        "name": "Pudgy Penguins",
+        "symbol": "PENGU",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/52622/large/PUDGY_PENGUINS_PENGU_PFP.png?1733809110",
+        "coingecko_coin_id": "pudgy-penguins"
+      }
+    },
+    {
+      "id": "solana_8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump",
+      "type": "token",
+      "attributes": {
+        "address": "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump",
+        "name": "Nietzschean Penguin",
+        "symbol": "PENGUIN",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/71738/large/pxj105e7lnk78m1rao0mub8oosl3.?1769124404",
+        "coingecko_coin_id": "nietzschean-penguin"
+      }
+    },
+    {
+      "id": "solana_DUKWSouWpba51dfwdQMv4yc8jwPHv7SsRTKPcvaCFMS4",
+      "type": "token",
+      "attributes": {
+        "address": "DUKWSouWpba51dfwdQMv4yc8jwPHv7SsRTKPcvaCFMS4",
+        "name": "Pudgy Penguins",
+        "symbol": "PENGU",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/lykla63il8muk189coau6q922wid",
+        "coingecko_coin_id": null
+      }
+    }
+  ]
+}
