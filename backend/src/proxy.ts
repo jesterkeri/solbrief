@@ -10,9 +10,13 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/pool-ohlcv-contract-address.md
 //   /coingecko/pool   -> GET /onchain/networks/solana/pools/{pool}                 (all paid plans)
 //        https://docs.coingecko.com/reference/pool-address.md
+//   /coingecko/trending -> GET /onchain/networks/solana/trending_pools             (all paid plans; only page 11 and up needs Analyst)
+//        https://docs.coingecko.com/reference/trending-pools-network.md
+//   /coingecko/movers   -> GET /coins/markets, category solana-ecosystem           (all paid plans)
+//        https://docs.coingecko.com/reference/coins-markets.md
 
 const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
-const TTL = { price: 60, ohlcv: 300, pool: 60 } as const;
+const TTL = { price: 60, ohlcv: 300, pool: 60, trending: 300, movers: 300 } as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
@@ -64,6 +68,15 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
     case "pool": {
       allowedKeys(["pool"]);
       return { path: `/onchain/networks/${NETWORK}/pools/${pool()}`, params: {}, ttl: TTL.pool };
+    }
+    // The Discover tab's two lists. No parameter at all, so each is one cache key and all phones share one call per TTL.
+    case "trending": {
+      allowedKeys([]);
+      return { path: `/onchain/networks/${NETWORK}/trending_pools`, params: { duration: "24h" }, ttl: TTL.trending };
+    }
+    case "movers": {
+      allowedKeys([]);
+      return { path: "/coins/markets", params: { vs_currency: "usd", category: "solana-ecosystem", order: "market_cap_desc", per_page: "100", page: "1", price_change_percentage: "24h" }, ttl: TTL.movers };
     }
     default:
       throw new BadRequest("not found");
