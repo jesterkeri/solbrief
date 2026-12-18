@@ -227,7 +227,12 @@ export function BriefFeatureFeed() {
       {tokens.length ? <TokenPrices prices={prices} tokens={tokens} /> : null}
 
       {!replay ? (
-        <MainButton icon="arrow" kind="quiet" label="Check a token before you buy" onPress={() => router.navigate('/token')} />
+        <MainButton
+          icon="arrow"
+          kind="quiet"
+          label="Check a token before you buy"
+          onPress={() => router.navigate('/token')}
+        />
       ) : null}
 
       {b && !replay ? <AlertsOffer /> : null}

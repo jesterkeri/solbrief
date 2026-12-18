@@ -91,7 +91,8 @@ export function parseSearch(body: unknown): TokenHit[] {
     const reserve = num(obj(obj(p)?.attributes)?.reserve_in_usd)
     const seen = out.get(base)
     if (!seen) out.set(base, { address: base, liquidityUsd: reserve, ...t })
-    else if (reserve !== null && (seen.liquidityUsd === null || reserve > seen.liquidityUsd)) seen.liquidityUsd = reserve
+    else if (reserve !== null && (seen.liquidityUsd === null || reserve > seen.liquidityUsd))
+      seen.liquidityUsd = reserve
   }
   return [...out.values()].sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1))
 }
@@ -150,7 +151,11 @@ export function parseInfo(body: unknown, address: string): TokenInfo {
     gtScore: score !== null && score >= 0 && score <= 100 ? score : null,
     gtVerified: typeof a.gt_verified === 'boolean' ? a.gt_verified : null,
     holders: h
-      ? { count: count(h.count), top10Pct: top10 !== null && top10 >= 0 && top10 <= 100 ? top10 : null, updatedAt: date(h.last_updated) }
+      ? {
+          count: count(h.count),
+          top10Pct: top10 !== null && top10 >= 0 && top10 <= 100 ? top10 : null,
+          updatedAt: date(h.last_updated),
+        }
       : null,
     honeypot: yesNo(a.is_honeypot),
     mintAuthority: yesNo(a.mint_authority),
@@ -189,29 +194,60 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Che
   if (info) {
     out.push(
       info.mintAuthority === 'yes'
-        ? { detail: 'Someone can still create more of this token, which would dilute what you hold.', title: 'More can be minted', tone: 'bad' }
+        ? {
+            detail: 'Someone can still create more of this token, which would dilute what you hold.',
+            title: 'More can be minted',
+            tone: 'bad',
+          }
         : info.mintAuthority === 'no'
           ? { detail: 'Mint authority is off: the supply cannot grow.', title: 'No one can mint more', tone: 'good' }
           : missing('Mint authority'),
     )
     out.push(
       info.freezeAuthority === 'yes'
-        ? { detail: 'Someone can freeze holders’ tokens so they cannot be moved or sold.', title: 'Tokens can be frozen', tone: 'bad' }
+        ? {
+            detail: 'Someone can freeze holders’ tokens so they cannot be moved or sold.',
+            title: 'Tokens can be frozen',
+            tone: 'bad',
+          }
         : info.freezeAuthority === 'no'
-          ? { detail: 'Freeze authority is off: no one can lock your tokens.', title: 'No one can freeze it', tone: 'good' }
+          ? {
+              detail: 'Freeze authority is off: no one can lock your tokens.',
+              title: 'No one can freeze it',
+              tone: 'good',
+            }
           : missing('Freeze authority'),
     )
-    if (info.honeypot === 'yes') out.push({ detail: 'CoinGecko flags it as a honeypot: you may be able to buy but not sell.', title: 'Flagged as a honeypot', tone: 'bad' })
-    else if (info.honeypot === 'no') out.push({ detail: 'CoinGecko’s honeypot check found nothing.', title: 'Not a honeypot', tone: 'good' })
+    if (info.honeypot === 'yes')
+      out.push({
+        detail: 'CoinGecko flags it as a honeypot: you may be able to buy but not sell.',
+        title: 'Flagged as a honeypot',
+        tone: 'bad',
+      })
+    else if (info.honeypot === 'no')
+      out.push({ detail: 'CoinGecko’s honeypot check found nothing.', title: 'Not a honeypot', tone: 'good' })
     const top10 = info.holders?.top10Pct ?? null
     out.push(
       top10 === null
         ? missing('Holder concentration')
         : top10 >= RULES.concentratedPct
-          ? { detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`, title: 'A few wallets hold most of it', tone: 'bad' }
-          : { detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`, title: 'Holdings are spread out', tone: 'good' },
+          ? {
+              detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
+              title: 'A few wallets hold most of it',
+              tone: 'bad',
+            }
+          : {
+              detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
+              title: 'Holdings are spread out',
+              tone: 'good',
+            },
     )
-    if (info.bondingCurve) out.push({ detail: 'It has not graduated from its launchpad yet, so it trades on a bonding curve, not an open pool.', title: 'Still on a launchpad', tone: 'bad' })
+    if (info.bondingCurve)
+      out.push({
+        detail: 'It has not graduated from its launchpad yet, so it trades on a bonding curve, not an open pool.',
+        title: 'Still on a launchpad',
+        tone: 'bad',
+      })
   }
 
   const liq = m.liquidityUsd
@@ -219,16 +255,26 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Che
     liq === null
       ? missing('Liquidity')
       : liq < RULES.thinLiquidityUsd
-        ? { detail: `${usd(liq)} of it sits in all its pools together, so a sale can move the price a lot.`, title: 'Thin liquidity', tone: 'bad' }
+        ? {
+            detail: `${usd(liq)} of it sits in all its pools together, so a sale can move the price a lot.`,
+            title: 'Thin liquidity',
+            tone: 'bad',
+          }
         : { detail: `${usd(liq)} of it sits in its pools.`, title: 'Deep enough liquidity', tone: 'good' },
   )
 
-  const born = m.pools.map((p) => (p.createdAt ? Date.parse(p.createdAt) : NaN)).filter((t) => !Number.isNaN(t) && t <= now)
+  const born = m.pools
+    .map((p) => (p.createdAt ? Date.parse(p.createdAt) : NaN))
+    .filter((t) => !Number.isNaN(t) && t <= now)
   if (born.length) {
     const days = Math.floor((now - Math.min(...born)) / DAY)
     out.push(
       days < RULES.youngDays
-        ? { detail: `Its oldest pool opened ${days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`}.`, title: 'Very new', tone: 'bad' }
+        ? {
+            detail: `Its oldest pool opened ${days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`}.`,
+            title: 'Very new',
+            tone: 'bad',
+          }
         : { detail: `Its oldest pool opened ${days} days ago.`, title: 'Has some history', tone: 'good' },
     )
   } else out.push(missing('Pool age'))
@@ -238,8 +284,16 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Che
     const { buyers24h: b, sellers24h: s } = top
     out.push(
       s >= RULES.minTraders && s >= b * RULES.sellerRatio
-        ? { detail: `In its biggest pool over 24 hours: ${s} sellers, ${b} buyers.`, title: 'More sellers than buyers', tone: 'bad' }
-        : { detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers.`, title: 'No rush to sell', tone: 'good' },
+        ? {
+            detail: `In its biggest pool over 24 hours: ${s} sellers, ${b} buyers.`,
+            title: 'More sellers than buyers',
+            tone: 'bad',
+          }
+        : {
+            detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers.`,
+            title: 'No rush to sell',
+            tone: 'good',
+          },
     )
   } else out.push(missing('Buyers and sellers'))
 
@@ -261,7 +315,11 @@ export function verdict(cs: Check[]): Verdict {
     }
   }
   if (unknown >= 2 || cs.length - unknown < 3) {
-    return { detail: `CoinGecko did not report ${unknown} of these checks, so there is too little to go on.`, title: 'Not enough data', tone: 'unknown' }
+    return {
+      detail: `CoinGecko did not report ${unknown} of these checks, so there is too little to go on.`,
+      title: 'Not enough data',
+      tone: 'unknown',
+    }
   }
   return {
     detail: 'That does not make it safe. It is what CoinGecko’s data shows right now.',

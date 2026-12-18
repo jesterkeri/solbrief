@@ -59,7 +59,10 @@ export function useTokenInfo(address: string | null) {
     queryFn: async (): Promise<TokenInfo | null> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
-        const { body } = await getJson(`/coingecko/tokeninfo?address=${encodeURIComponent(address!)}`, 'the safety details')
+        const { body } = await getJson(
+          `/coingecko/tokeninfo?address=${encodeURIComponent(address!)}`,
+          'the safety details',
+        )
         return parseInfo(body, address!)
       } catch (e) {
         if (e instanceof NotFound) return null

@@ -8,7 +8,9 @@ import { fireEvent, render, screen } from '@testing-library/react-native'
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
-jest.mock('expo-clipboard', () => ({ getStringAsync: jest.fn(async () => '  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN \n') }))
+jest.mock('expo-clipboard', () => ({
+  getStringAsync: jest.fn(async () => '  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN \n'),
+}))
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
@@ -39,7 +41,11 @@ const show = (start?: string) =>
 
 beforeEach(() => {
   asked.length = 0
-  routes = { info: { status: 200, body: FIX.info }, search: { status: 200, body: FIX.search }, token: { status: 200, body: FIX.token } }
+  routes = {
+    info: { status: 200, body: FIX.info },
+    search: { status: 200, body: FIX.search },
+    token: { status: 200, body: FIX.token },
+  }
   routes.tokeninfo = routes.info!
 })
 
@@ -76,7 +82,15 @@ test('pasting an address opens its report straight away: price, verdict, every c
 })
 
 test('picking a search result opens that token', async () => {
-  routes.search = { status: 200, body: { data: FIX.token.included.slice(0, 1).map((p: object) => ({ ...p, relationships: { base_token: { data: { id: `solana_${JUP}` } } } })), included: [{ type: 'token', attributes: { address: JUP, name: 'Jupiter', symbol: 'JUP' } }] } }
+  routes.search = {
+    status: 200,
+    body: {
+      data: FIX.token.included
+        .slice(0, 1)
+        .map((p: object) => ({ ...p, relationships: { base_token: { data: { id: `solana_${JUP}` } } } })),
+      included: [{ type: 'token', attributes: { address: JUP, name: 'Jupiter', symbol: 'JUP' } }],
+    },
+  }
   await show()
   await fireEvent.changeText(screen.getByLabelText('Token name, symbol or address'), 'jup')
   await fireEvent.press(screen.getByText('Check'))

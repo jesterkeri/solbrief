@@ -43,7 +43,8 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
   const [submitted, setSubmitted] = useState<string | null>(start ? searchText(start) : null)
   const [address, setAddress] = useState<string | null>(start && looksLikeAddress(start) ? start.trim() : null)
   const [bad, setBad] = useState(false)
-  const goBack = () => (address && !start ? setAddress(null) : router.canGoBack() ? router.back() : router.navigate('/'))
+  const goBack = () =>
+    address && !start ? setAddress(null) : router.canGoBack() ? router.back() : router.navigate('/')
 
   const submit = (raw: string) => {
     const q = searchText(raw)
@@ -61,7 +62,12 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ gap: 20, padding: 20, paddingBottom: 40 + insets.bottom, paddingTop: Math.max(insets.top, 24) + 8 }}
+        contentContainerStyle={{
+          gap: 20,
+          padding: 20,
+          paddingBottom: 40 + insets.bottom,
+          paddingTop: Math.max(insets.top, 24) + 8,
+        }}
         keyboardShouldPersistTaps="handled"
       >
         <BackButton color={c.ink} fill={c.chip} onPress={goBack} />
@@ -111,7 +117,12 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
           </Pressable>
         </View>
         <MainButton disabled={!text.trim()} label="Check" onPress={() => submit(text)} />
-        {bad ? <Notice body="Type at least 2 letters or numbers, or paste a Solana token address." title="Nothing to search for" /> : null}
+        {bad ? (
+          <Notice
+            body="Type at least 2 letters or numbers, or paste a Solana token address."
+            title="Nothing to search for"
+          />
+        ) : null}
 
         {address ? (
           <Report address={address} />
@@ -119,8 +130,9 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
           <Results onPick={(h) => setAddress(h.address)} query={submitted} />
         ) : (
           <Body muted>
-            Paste a token&apos;s address, or search by name. You get its price, liquidity and the warning signs CoinGecko&apos;s
-            data shows: who can mint or freeze it, how much the top wallets hold, how new it is and who is selling.
+            Paste a token&apos;s address, or search by name. You get its price, liquidity and the warning signs
+            CoinGecko&apos;s data shows: who can mint or freeze it, how much the top wallets hold, how new it is and who
+            is selling.
           </Body>
         )}
       </ScrollView>
@@ -132,7 +144,8 @@ function Results({ query, onPick }: { query: string; onPick: (h: TokenHit) => vo
   const c = usePalette()
   const search = useTokenSearch(query)
   if (search.isPending) return <ActivityIndicator color={c.primary} />
-  if (search.error) return <Failed error={search.error} retry={() => void search.refetch()} title="The search did not work" />
+  if (search.error)
+    return <Failed error={search.error} retry={() => void search.refetch()} title="The search did not work" />
   const hits = search.data
   if (!hits.length) return <Notice body={`CoinGecko found no Solana pool for “${query}”.`} title="No tokens found" />
   return (
@@ -179,9 +192,15 @@ function Report({ address }: { address: string }) {
   const now = market.dataUpdatedAt
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />
-  if (market.error) return <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
+  if (market.error)
+    return <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
   if (!market.data) {
-    return <Notice body={`CoinGecko has no Solana token at ${ellipsify(address)}. Check the address.`} title="Token not found" />
+    return (
+      <Notice
+        body={`CoinGecko has no Solana token at ${ellipsify(address)}. Check the address.`}
+        title="Token not found"
+      />
+    )
   }
   const m = market.data
   const i: TokenInfo | null = info.data ?? null
@@ -198,10 +217,17 @@ function Report({ address }: { address: string }) {
       </Box>
       {info.isPending ? <ActivityIndicator color={c.primary} /> : null}
       {info.error ? (
-        <Failed error={info.error} retry={() => void info.refetch()} title="Safety details did not load: mint, freeze, honeypot and holders are not checked" />
+        <Failed
+          error={info.error}
+          retry={() => void info.refetch()}
+          title="Safety details did not load: mint, freeze, honeypot and holders are not checked"
+        />
       ) : null}
       {!info.isPending && !info.error && !info.data ? (
-        <Notice body="CoinGecko has no safety details for this token, so mint, freeze, honeypot and holders are not checked." title="Safety details missing" />
+        <Notice
+          body="CoinGecko has no safety details for this token, so mint, freeze, honeypot and holders are not checked."
+          title="Safety details missing"
+        />
       ) : null}
       <Section title="What the data shows">
         <Box>
@@ -249,7 +275,13 @@ function CheckRow({ check, last }: { check: Check; last: boolean }) {
     <View
       accessible
       accessibilityLabel={`${check.tone === 'bad' ? 'Warning' : check.tone === 'good' ? 'Passed' : 'Not reported'}: ${check.title}. ${check.detail}`}
-      style={{ borderBottomColor: c.line, borderBottomWidth: last ? 0 : 1, flexDirection: 'row', gap: 12, paddingBottom: last ? 0 : 12 }}
+      style={{
+        borderBottomColor: c.line,
+        borderBottomWidth: last ? 0 : 1,
+        flexDirection: 'row',
+        gap: 12,
+        paddingBottom: last ? 0 : 12,
+      }}
     >
       <View
         style={{
@@ -284,7 +316,8 @@ function Facts({ m, info }: { m: TokenMarket; info: TokenInfo | null }) {
   if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
   if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
   if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])
-  if (info?.holders?.count !== null && info?.holders?.count !== undefined) rows.push(['Holders', info.holders.count.toLocaleString('en-US')])
+  if (info?.holders?.count !== null && info?.holders?.count !== undefined)
+    rows.push(['Holders', info.holders.count.toLocaleString('en-US')])
   const pools = m.pools.slice(0, 3)
   return (
     <Section title="Market">

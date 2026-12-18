@@ -2,7 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { checks, verdict, parseInfo, parseMarket, parseSearch, RULES, type TokenInfo, type TokenMarket, usd } from './token-report.ts'
+import {
+  checks,
+  verdict,
+  parseInfo,
+  parseMarket,
+  parseSearch,
+  RULES,
+  type TokenInfo,
+  type TokenMarket,
+  usd,
+} from './token-report.ts'
 
 // Real answers, saved from CoinGecko's public onchain API (api.geckoterminal.com/api/v2, the same schema as the paid
 // /onchain routes our backend calls) on 2026-12-18 for JUP and a "bonk" search. Never shipped in the app.
@@ -26,7 +36,10 @@ test('a search answer in the wrong shape is an error, not an empty list', () => 
 })
 
 test('search skips pools whose base token was not included', () => {
-  const body = { data: [{ attributes: { reserve_in_usd: '5' }, relationships: { base_token: { data: { id: 'solana_X' } } } }], included: [] }
+  const body = {
+    data: [{ attributes: { reserve_in_usd: '5' }, relationships: { base_token: { data: { id: 'solana_X' } } } }],
+    included: [],
+  }
   assert.deepEqual(parseSearch(body), [])
 })
 
@@ -36,20 +49,29 @@ test('a real token answer: price, liquidity, pools sorted by reserve, the move o
   assert.ok(m.priceUsd !== null && m.priceUsd > 0)
   assert.ok(m.liquidityUsd !== null && m.liquidityUsd > 0)
   assert.ok(m.pools.length >= 1)
-  for (let i = 1; i < m.pools.length; i++) assert.ok((m.pools[i - 1]!.reserveUsd ?? -1) >= (m.pools[i]!.reserveUsd ?? -1))
+  for (let i = 1; i < m.pools.length; i++)
+    assert.ok((m.pools[i - 1]!.reserveUsd ?? -1) >= (m.pools[i]!.reserveUsd ?? -1))
   assert.ok(m.pools.every((p) => p.createdAt === null || !Number.isNaN(Date.parse(p.createdAt))))
 })
 
 test('a token answer for another address, or in the wrong shape, is an error', () => {
-  assert.throws(() => parseMarket(load('jup-token.json'), 'So11111111111111111111111111111111111111112'), /expected shape/)
-  for (const bad of [null, {}, { data: null }, { data: { attributes: {} } }]) assert.throws(() => parseMarket(bad, JUP), /expected shape/)
+  assert.throws(
+    () => parseMarket(load('jup-token.json'), 'So11111111111111111111111111111111111111112'),
+    /expected shape/,
+  )
+  for (const bad of [null, {}, { data: null }, { data: { attributes: {} } }])
+    assert.throws(() => parseMarket(bad, JUP), /expected shape/)
 })
 
 test('a quote-side pool never lends its price move to this token', () => {
   const body = {
     data: { attributes: { address: 'A', symbol: 'A', price_usd: '1' } },
     included: [
-      { type: 'pool', attributes: { address: 'P', reserve_in_usd: '9', price_change_percentage: { h24: '50' } }, relationships: { base_token: { data: { id: 'solana_OTHER' } } } },
+      {
+        type: 'pool',
+        attributes: { address: 'P', reserve_in_usd: '9', price_change_percentage: { h24: '50' } },
+        relationships: { base_token: { data: { id: 'solana_OTHER' } } },
+      },
     ],
   }
   const m = parseMarket(body, 'A')
@@ -61,7 +83,15 @@ test('impossible numbers are not reported', () => {
   const body = {
     data: { attributes: { address: 'A', symbol: 'A', price_usd: '0', total_reserve_in_usd: 'abc' } },
     included: [
-      { type: 'pool', attributes: { address: 'P', price_change_percentage: { h24: '-150' }, transactions: { h24: { buyers: -1, sellers: 2.5 } } }, relationships: { base_token: { data: { id: 'solana_A' } } } },
+      {
+        type: 'pool',
+        attributes: {
+          address: 'P',
+          price_change_percentage: { h24: '-150' },
+          transactions: { h24: { buyers: -1, sellers: 2.5 } },
+        },
+        relationships: { base_token: { data: { id: 'solana_A' } } },
+      },
     ],
   }
   const m = parseMarket(body, 'A')
@@ -84,7 +114,20 @@ test('real token info: authorities, holders, score', () => {
 
 test('token info for another address is an error; unknown values are null, not guessed', () => {
   assert.throws(() => parseInfo(load('jup-info.json'), 'B'), /expected shape/)
-  const i = parseInfo({ data: { attributes: { address: 'A', mint_authority: 'maybe', is_honeypot: 'unknown', gt_score: 140, launchpad_details: {} } } }, 'A')
+  const i = parseInfo(
+    {
+      data: {
+        attributes: {
+          address: 'A',
+          mint_authority: 'maybe',
+          is_honeypot: 'unknown',
+          gt_score: 140,
+          launchpad_details: {},
+        },
+      },
+    },
+    'A',
+  )
   assert.equal(i.mintAuthority, null)
   assert.equal(i.honeypot, null)
   assert.equal(i.gtScore, null)
@@ -93,13 +136,38 @@ test('token info for another address is an error; unknown values are null, not g
 })
 
 const market = (over: Partial<TokenMarket> = {}): TokenMarket => ({
-  address: 'A', change24h: null, fdvUsd: null, liquidityUsd: 1_000_000, marketCapUsd: null, name: 'A', priceUsd: 1, symbol: 'A', volume24h: null,
-  pools: [{ address: 'P', buyers24h: 100, change24h: null, createdAt: '2025-01-01T00:00:00.000Z', name: 'A / SOL', reserveUsd: 1, sellers24h: 90, volume24h: 1 }],
+  address: 'A',
+  change24h: null,
+  fdvUsd: null,
+  liquidityUsd: 1_000_000,
+  marketCapUsd: null,
+  name: 'A',
+  priceUsd: 1,
+  symbol: 'A',
+  volume24h: null,
+  pools: [
+    {
+      address: 'P',
+      buyers24h: 100,
+      change24h: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      name: 'A / SOL',
+      reserveUsd: 1,
+      sellers24h: 90,
+      volume24h: 1,
+    },
+  ],
   ...over,
 })
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
-  bondingCurve: false, freezeAuthority: 'no', gtScore: 80, gtVerified: true, honeypot: 'no', mintAuthority: 'no',
-  holders: { count: 1000, top10Pct: 20, updatedAt: null }, ...over,
+  bondingCurve: false,
+  freezeAuthority: 'no',
+  gtScore: 80,
+  gtVerified: true,
+  honeypot: 'no',
+  mintAuthority: 'no',
+  holders: { count: 1000, top10Pct: 20, updatedAt: null },
+  ...over,
 })
 const bad = (cs: ReturnType<typeof checks>) => cs.filter((c) => c.tone === 'bad').map((c) => c.title)
 
@@ -111,7 +179,10 @@ test('each warning sign fires on its own', () => {
   assert.deepEqual(bad(checks(market(), info({ mintAuthority: 'yes' }), NOW)), ['More can be minted'])
   assert.deepEqual(bad(checks(market(), info({ freezeAuthority: 'yes' }), NOW)), ['Tokens can be frozen'])
   assert.deepEqual(bad(checks(market(), info({ honeypot: 'yes' }), NOW)), ['Flagged as a honeypot'])
-  assert.deepEqual(bad(checks(market(), info({ holders: { count: 5, top10Pct: RULES.concentratedPct, updatedAt: null } }), NOW)), ['A few wallets hold most of it'])
+  assert.deepEqual(
+    bad(checks(market(), info({ holders: { count: 5, top10Pct: RULES.concentratedPct, updatedAt: null } }), NOW)),
+    ['A few wallets hold most of it'],
+  )
   assert.deepEqual(bad(checks(market(), info({ bondingCurve: true }), NOW)), ['Still on a launchpad'])
   assert.deepEqual(bad(checks(market({ liquidityUsd: RULES.thinLiquidityUsd - 1 }), info(), NOW)), ['Thin liquidity'])
   const young = market({ pools: [{ ...market().pools[0]!, createdAt: new Date(NOW - 2 * 86_400_000).toISOString() }] })
@@ -126,7 +197,11 @@ test('a handful of sellers is not called pressure', () => {
 })
 
 test('missing data says "not reported", never a good sign', () => {
-  const cs = checks(market({ liquidityUsd: null, pools: [] }), info({ mintAuthority: null, freezeAuthority: null, honeypot: null, holders: null }), NOW)
+  const cs = checks(
+    market({ liquidityUsd: null, pools: [] }),
+    info({ mintAuthority: null, freezeAuthority: null, honeypot: null, holders: null }),
+    NOW,
+  )
   assert.deepEqual(bad(cs), [])
   assert.equal(cs.filter((c) => c.tone === 'good').length, 0)
   assert.ok(cs.filter((c) => c.tone === 'unknown').length >= 5)
@@ -152,7 +227,10 @@ test('dollar amounts read short', () => {
 test('the verdict counts warning signs, and never calls missing data clear', () => {
   assert.deepEqual(verdict(checks(market(), info(), NOW)).tone, 'clear')
   assert.equal(verdict(checks(market(), info({ mintAuthority: 'yes' }), NOW)).title, '1 warning sign')
-  assert.equal(verdict(checks(market({ liquidityUsd: 1 }), info({ mintAuthority: 'yes' }), NOW)).title, '2 warning signs')
+  assert.equal(
+    verdict(checks(market({ liquidityUsd: 1 }), info({ mintAuthority: 'yes' }), NOW)).title,
+    '2 warning signs',
+  )
   assert.equal(verdict(checks(market(), info({ mintAuthority: null, freezeAuthority: null }), NOW)).tone, 'unknown')
   // Market only, info missing: three signs, all good, still enough to say no sign was found.
   assert.equal(verdict(checks(market(), null, NOW)).tone, 'clear')
