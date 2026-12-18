@@ -57,7 +57,10 @@ export const MIN_MOVER_VOLUME_USD = 100_000
 function events(body: Record<string, unknown>, key: string, now: string): BriefEvent[] | null {
   const list = body[key]
   if (!Array.isArray(list)) return null
-  return parseBrief({ items: list.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
+  const read = parseBrief({ items: list.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
+  // Items came back but none could be read: unreadable like a list that is not a list, never "nothing open"
+  // (adversary r6).
+  return list.length && !read.length ? null : read
 }
 
 export function parseDiscover(body: unknown): DiscoverLists {
@@ -85,12 +88,14 @@ export function parseTrending(body: unknown): TrendingPool[] {
   if (!isObj(body) || !Array.isArray(body.data))
     throw new Error('The trending list from the server was not in the expected shape.')
   const out: TrendingPool[] = []
+  const seen = new Set<string>()
   for (const row of body.data) {
     if (!isObj(row)) continue
     const a = isObj(row.attributes) ? row.attributes : null
     const name = typeof a?.name === 'string' ? a.name.trim() : ''
     const address = typeof a?.address === 'string' ? a.address : typeof row.id === 'string' ? row.id : ''
-    if (!a || !name || !address) continue
+    if (!a || !name || !address || seen.has(address)) continue
+    seen.add(address)
     const move = num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null)
     const price = num(a.base_token_price_usd)
     out.push({
@@ -126,7 +131,17 @@ export function parseMovers(body: unknown): Movers {
     const volume = num(c.total_volume)
     const symbol = typeof c.symbol === 'string' ? c.symbol.trim().toUpperCase() : ''
     const name = typeof c.name === 'string' ? c.name.trim() : ''
-    if (change !== null && priceUsd !== null && volume !== null) readable++
+    if (
+      change !== null &&
+      change >= -100 &&
+      priceUsd !== null &&
+      priceUsd > 0 &&
+      volume !== null &&
+      volume >= 0 &&
+      symbol &&
+      name
+    )
+      readable++
     if (
       change === null ||
       change < -100 ||
