@@ -152,6 +152,7 @@ CoinGecko is where every market event comes from; without it the brief has no to
 - **Prices now.** *Your tokens now* in the brief shows the price and 24 h move of each token you follow, each with the time it was read ([token-prices.tsx](app/src/features/brief/ui/token-prices.tsx)). The app asks our backend for all twelve at once, and any allowed request is answered from that one cached list, so all phones together cost about one CoinGecko call a minute; a lease in D1 lets one Worker instance at a time refresh it, so a burst of requests still makes one call ([proxy.ts:120](backend/src/proxy.ts#L120)). A token with no usable price says "No price right now", and a price over an hour old says so in its own row.
 - **Liquidity withdrawals.** Every 15 minutes it calls `/onchain/networks/solana/pools/{pool}/liquidity_events?kind=remove` on one tracked pool each for JUP, BONK and SOL ([liquidity.ts:122](backend/src/collectors/liquidity.ts#L122)) reads the first page of 50 rows and keeps one event per transaction, with the USD amount and signature; a transaction with an unreadable row is skipped rather than stored with a partial amount. No threshold is applied when storing; a withdrawal of at least $25,000 qualifies for ranking ([ranker.ts:25](backend/src/ranker.ts#L25)).
 - **Ranking input.** These events compete with opportunities and SDK releases in the same `rank()` call, so CoinGecko data decides what wins for a holder or follower.
+- **Token checker.** Any Solana token, by name, symbol or pasted address ([token-feature-check.tsx](app/src/features/token/token-feature-check.tsx)). The Worker answers it from six onchain endpoints and nothing else ([proxy.ts:13-26](backend/src/proxy.ts#L13)): `search/pools` to find the token and to look for other tokens using its name, `tokens/{address}?include=top_pools` for price, liquidity and pools, `tokens/{address}/info` for mint and freeze authority, the honeypot flag, launchpad state and holder share, `pools/{pool}/ohlcv/hour` for 4-hour candles over 7 days, and `top_holders` and `holders_chart` for the 10 biggest wallets and 30 days of holder counts. The last two need CoinGecko's Analyst plan or above; when the key's plan refuses them, the Worker remembers that for an hour and the app says "Not available on Sol Brief's current CoinGecko plan" instead of an error. Because these routes take any token, their calls to CoinGecko share one budget of 30 a minute and 3,000 a day across all phones ([proxy.ts:49](backend/src/proxy.ts#L49)); past it the app shows a "busy" error with **Try again**.
 - **Key safety.** The Pro API key is the Worker secret `COINGECKO_API_KEY`, sent only as the `x-cg-pro-api-key` header from the Worker ([coingecko.ts:19](backend/src/coingecko.ts#L19)). `/health` reports only whether it is set. No key is in the APK or the repo.
 - **Attribution.** Following [CoinGecko's attribution guide](https://brand.coingecko.com/resources/attribution-guide), the app credits live CoinGecko data as "Powered by CoinGecko API", a link to [coingecko.com/en/api](https://www.coingecko.com/en/api/) ([coingecko-credit.tsx](app/src/features/brief/ui/coingecko-credit.tsx), text and link in [describe-event.ts:144-145](app/src/features/brief/data/describe-event.ts#L145)). It sits beside the data it credits: under every live CoinGecko card in the feed ([brief-feature-feed.tsx:141](app/src/features/brief/brief-feature-feed.tsx#L141)); right under the prices in *Your tokens now* ([token-prices.tsx:119](app/src/features/brief/ui/token-prices.tsx#L119)); under the details of a live CoinGecko event page ([brief-feature-event.tsx:209](app/src/features/brief/brief-feature-event.tsx#L209)); in the *What waited* box when that line describes a CoinGecko event ([brief-feature-event.tsx:179](app/src/features/brief/brief-feature-event.tsx#L179)); and in Settings beside the other sources ([settings-feature-entry.tsx:76](app/src/features/settings/settings-feature-entry.tsx#L76)). Live Superteam and npm events keep their own source line, so CoinGecko is never credited for another provider's data. Demo replay events are fixed samples, not CoinGecko responses, so they carry no credit and their pages say "Sample event for Demo replay, not live data" instead ([brief-feature-event.tsx:212](app/src/features/brief/brief-feature-event.tsx#L212)).
 
@@ -168,13 +169,14 @@ CoinGecko is where every market event comes from; without it the brief has no to
 <details>
 <summary><b>The app</b>: tabs, screens and states</summary>
 
-Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Wallet**, **Settings**, plus a hidden event route.
+Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Wallet**, **Settings**, plus two hidden routes: an event and the token checker.
 
 | Screen | What you see and do | File |
 |---|---|---|
 | Setup | Connect a wallet or go on without one, how it works, your name, what to watch (Tokens and assets, Work and opportunities, Developer updates), up to 3 of 12 tokens (JUP, BONK, SOL, SKR, PENGU, WIF, PYTH, JTO, RAY, ORCA, RENDER, HNT; pulled liquidity is watched for the first three), 10 skills, 28 regions, 5 SDKs with your major version. Stored on the phone; the server keeps the answers only while alerts are on. | [brief-feature-setup.tsx](app/src/features/brief/brief-feature-setup.tsx), [profile.ts](app/src/features/brief/data/profile.ts) |
 | Your brief | *Today's one* with **See the evidence**, as the front card of a deck: swipe it, or tap the arrow, to go through the rest of your brief. Then *Your tokens now* (live CoinGecko prices of the tokens you follow), then *Also in your brief* (*What happened* when nothing was picked). Loading, error with **Try again**, and empty states ("Nothing needed you today"). Live briefs refresh on pull and every 5 minutes. | [brief-feature-feed.tsx](app/src/features/brief/brief-feature-feed.tsx), [deck.tsx](app/src/features/brief/ui/deck.tsx) |
 | Event | *Why this is your one*, *What waited*, *Details*, *What we don't know*, the Team response card, evidence links (Solscan, CoinGecko, the listing, the release). | [brief-feature-event.tsx](app/src/features/brief/brief-feature-event.tsx), [describe-event.ts](app/src/features/brief/data/describe-event.ts) |
+| Token checker | Search by name or symbol, or paste an address. A verdict line, then each warning sign: mint authority, freeze authority, honeypot flag, holder concentration, launchpad state, liquidity, pool age, buyers against sellers, and look-alike names. Then the last 7 days (price line with its high marked, 24 h volume against an average day) and holders (30-day count and the 10 biggest wallets). Opened from **Check a token before you buy** under *Your tokens now*. | [token-feature-check.tsx](app/src/features/token/token-feature-check.tsx), [token-report.ts](app/src/features/token/data/token-report.ts) |
 | Demo replay | The fixed batch (08:30 Solana Kit 3.0, 09:15 video bounty, 11:40 BONK +18%, 14:02 $1.2M pulled from a JUP pool) and four people to replay it for. | [brief-feature-replay.tsx](app/src/features/brief/brief-feature-replay.tsx) |
 | Wallet | Connect, account with `.skr` name and Seeker chip, balance, activity grouped by date with explorer links. | [wallet](app/src/features/wallet) |
 | Settings | Alerts on or off, Demo replay, start setup again (Cancel keeps your answers), cluster and RPC URL, notification test (gets this phone's push token), theme. | [settings-feature-entry.tsx](app/src/features/settings/settings-feature-entry.tsx) |
@@ -198,6 +200,29 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 </details>
 
 <details>
+<summary><b>Token checker</b>: what each sign means, and when it counts as a warning</summary>
+
+Every sign says what CoinGecko's data shows, or that CoinGecko did not report it. Missing data is never counted as a pass. The thresholds are in `RULES` ([token-report.ts:195](app/src/features/token/data/token-report.ts#L195)).
+
+| Sign | Warning when | Source field |
+|---|---|---|
+| Mint authority | Someone can still mint more | `info.mint_authority` |
+| Freeze authority | Someone can freeze holders' tokens | `info.freeze_authority` |
+| Honeypot | CoinGecko flags it as a honeypot | `info.is_honeypot` |
+| Holder concentration | The 10 largest wallets hold 50% or more, or 10 wallets or fewer hold all of it | `info.holders` |
+| Launchpad | It has not left its bonding curve | `info.launchpad_details` |
+| Liquidity | Under $50,000 in all its pools together | `token.total_reserve_in_usd` |
+| Pool age | Its oldest pool opened under 7 days ago | `pool_created_at` of its top pools |
+| Buyers and sellers | Sellers outnumber buyers 1.5 to 1 in its biggest pool over 24 h, with at least 20 traders | `transactions.h24` |
+| Name copies | A token with the same symbol or name has a pool 10 times bigger than all of this one's, and this one is not listed on CoinGecko | `search/pools` for its symbol and its name |
+
+The verdict on top ([token-report.ts:408](app/src/features/token/data/token-report.ts#L408)) counts the warnings. With none, it says "No warning signs found" only when every sign was reported; one unreported sign is named, and two or more give "Not enough data". It never says "safe".
+
+The 7-day section reads 4-hour candles from the token's biggest pool, priced in the token whichever side of the pool it is on. It shows how far the last close is under the week's high, and the last 24 hours' volume against an average earlier day ([token-report.ts:478](app/src/features/token/data/token-report.ts#L478)). A pool with under two days of candles, or with no trading all week, says so instead of drawing a flat line.
+
+</details>
+
+<details>
 <summary><b>Backend API</b>: routes and limits</summary>
 
 | Route | What it returns | File |
@@ -207,6 +232,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row; `?id=` gives one event, also when no brief shows it any more | [index.ts](backend/src/index.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool}` | An allowlisted, D1-cached proxy for the tracked tokens and pools only | [proxy.ts](backend/src/proxy.ts) |
+| `GET /coingecko/{search,token,tokeninfo,chart,holders,holderchart}` | The token checker's routes, for any Solana token: each input is checked, each answer is cached in D1 (1 to 60 minutes by route), one Worker refreshes a key at a time, and their CoinGecko calls share 30 a minute and 3,000 a day. A token CoinGecko does not know is remembered for 5 minutes; a route the key's plan refuses, for an hour. | [proxy.ts](backend/src/proxy.ts) |
 
 </details>
 
@@ -356,11 +382,12 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 ```
 app/                        Android app (Expo, React Native)
-  src/app/                  Routes: tabs Brief, Wallet, Settings; event/[id]
+  src/app/                  Routes: tabs Brief, Wallet, Settings; event/[id], token
   src/features/brief/       The brief: setup, feed, event card, replay, team response
     data/                   GET /brief client, profile, event wording
     memo/                   The solbrief:v1 memo format
     push/                   Alerts on this phone, push token and notification deep link
+  src/features/token/       The token checker: search, warning signs, 7-day chart, holders
   src/features/wallet/      MWA connect, balance, activity, .skr and Seeker chip, memo transaction
   src/features/cluster/     Devnet by default, custom RPC
   test/                     Jest screen and routing tests
@@ -425,7 +452,7 @@ The design for Sol Brief has more screens than this version. These are planned n
 |---|---|---|
 | Discover | Trending tokens, top movers, open opportunities, Solana jobs, new SDK releases, search | Opportunities and SDK releases that match you, inside your brief |
 | Holdings | What your wallet holds, with values | The Wallet tab: SOL balance and activity |
-| Token page | One token with its price chart | Price and 24 h move in *Your tokens now* |
+| Token page | One token with its price chart, for the tokens you follow | The token checker shows a 7-day chart for any token you look up |
 | Following | Deadlines you follow, with a countdown and reminders | Nothing yet |
 | Past briefs | Earlier days, one small deck each | Only the current brief |
 | Opportunity page | A page made for bounties, projects and hackathons | The same event page as every other event |
@@ -439,6 +466,8 @@ The design for Sol Brief has more screens than this version. These are planned n
 - **Team responses are not verified or read back.** Anyone's wallet can sign a note, and the app does not yet read notes back onto the card; it says so on the card.
 - **Twelve tokens, and a tracked pool for three of them (JUP, BONK, SOL).** CoinGecko's `liquidity_events` endpoint supports only PumpSwap and Meteora DAMM v2 pools, so the tracked pools are small: on 15 Dec 2026 the JUP one held about $40,000 and the BONK one about $400. A live withdrawal of $25,000 is therefore unlikely for JUP and not possible for BONK at that size; the Demo replay shows one with sample data.
 - **The live brief starts from 14 Dec 2026.** Earlier events were not collected, so a fresh live brief can be quiet. On 15 Dec JUP fell 11.2% in 24 hours and became the first live CoinGecko event a brief ranked; no withdrawal had reached $25,000 by then. The readings are stored and public at [`/events`](https://solbrief-backend.jesterkeri.workers.dev/events).
+
+- **The token checker reads CoinGecko's data and nothing else.** It does not read the chain itself, so a sign CoinGecko does not report is shown as not reported, and "No warning signs found" is never a promise that a token is safe. Top holders and holder history need CoinGecko's Analyst plan or above; on a lower plan those two parts say they are not available and the rest of the check still works. All phones share 3,000 new CoinGecko lookups a day, and a first look at a token costs up to seven.
 
 ## License
 
