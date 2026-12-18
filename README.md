@@ -417,6 +417,19 @@ Alerts need your own Firebase project, because Android push goes through it: sav
 | `COINGECKO_API_KEY` | Worker secret | CoinGecko collectors and the proxy |
 | `OPENROUTER_API_KEY` | Worker secret, optional | The daily discovery of web finds |
 
+### Updates without a reinstall
+
+The app takes new versions in place through [EAS Update](https://docs.expo.dev/eas-update/introduction/) ([`expo-updates`](app/package.json)). It checks when it starts and when it comes back to the front (at most every 30 minutes), downloads in the background, and offers **Restart now**; a version not applied that way opens at the next start ([`use-app-update.ts`](app/src/features/shell/data-access/use-app-update.ts), [`shell-ui-update-banner.tsx`](app/src/features/shell/ui/shell-ui-update-banner.tsx)).
+
+Each build profile in [`app/eas.json`](app/eas.json) has its own channel, and the runtime version is a fingerprint of the native code ([`app/app.json`](app/app.json)), so an update only reaches builds it can run on. Publish one to the phones running a `preview` build:
+
+```bash
+cd app
+eas update --channel preview --environment preview --message "What changed"
+```
+
+Only JavaScript and images travel this way. A change to native code (a new native package, a permission) changes the fingerprint and needs a new APK, and a phone with a build from before `expo-updates` was added needs that newer APK once.
+
 ## Designed, not built yet
 
 The design for Sol Brief has more screens than this version. These are planned next and are **not in the app today**. Most need live data the backend does not collect yet, and the app does not fill the gap with made-up data.
