@@ -10,13 +10,16 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '
 
 // A connection can stall without closing, so a request and its body get this long, then say so with a way to retry.
 const TIMEOUT_MS = 15_000
-class NotFound extends Error {}
+export class NotFound extends Error {}
+// 429: the backend is out of upstream budget for now (token checker routes); worth a retry in a minute.
+export class Busy extends Error {}
 export async function getJson(path: string, what: string): Promise<{ body: unknown; res: Response }> {
   const stop = new AbortController()
   const job = async () => {
     // Never from the phone's HTTP cache: the age of what it holds is not known here (Codex prices r3 F1).
     const res = await fetch(`${API_URL}${path}`, { headers: { 'cache-control': 'no-cache' }, signal: stop.signal })
     if (res.status === 404) throw new NotFound(`The server answered 404 for ${what}.`)
+    if (res.status === 429) throw new Busy(`Too many lookups right now. Try ${what} again in a minute.`)
     if (!res.ok) throw new Error(`The server answered ${res.status} for ${what}.`)
     return { body: await res.json(), res }
   }

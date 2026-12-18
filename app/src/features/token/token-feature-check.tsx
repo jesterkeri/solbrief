@@ -1,0 +1,341 @@
+import * as Clipboard from 'expo-clipboard'
+import { router } from 'expo-router'
+import { useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native'
+
+import { Busy } from '@/features/brief/data/brief-api'
+import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
+import {
+  Backdrop,
+  BackButton,
+  Body,
+  Box,
+  FONT,
+  Heading,
+  MainButton,
+  Notice,
+  Section,
+  T,
+  useInsets,
+  usePalette,
+} from '@/features/brief/ui/brief-ui'
+import { Icon } from '@/features/brief/ui/icons'
+import { ellipsify } from '@/features/wallet/util/ellipsify'
+
+import { looksLikeAddress, searchText, useTokenInfo, useTokenMarket, useTokenSearch } from './data/token-api'
+import { checks, type Check, type TokenHit, type TokenInfo, type TokenMarket, usd, verdict } from './data/token-report'
+
+const TONE = { bad: '#FF6E5C', clear: '#C6F36B', good: '#C6F36B', unknown: '#9A93A8' } as const
+
+// Price with enough digits to see a move on a sub-cent token.
+function price(n: number): string {
+  if (n >= 1) return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
+  return `$${n.toPrecision(4)}`
+}
+const pct = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}%`
+
+// The token checker: search by name, symbol or address, then one token's market and its warning signs.
+// `start` is an address to open straight away (a link from elsewhere in the app).
+export function TokenFeatureCheck({ start }: { start?: string }) {
+  const c = usePalette()
+  const insets = useInsets()
+  const [text, setText] = useState(start ?? '')
+  const [submitted, setSubmitted] = useState<string | null>(start ? searchText(start) : null)
+  const [address, setAddress] = useState<string | null>(start && looksLikeAddress(start) ? start.trim() : null)
+  const [bad, setBad] = useState(false)
+  const goBack = () => (address && !start ? setAddress(null) : router.canGoBack() ? router.back() : router.navigate('/'))
+
+  const submit = (raw: string) => {
+    const q = searchText(raw)
+    setBad(!q)
+    setSubmitted(q)
+    setAddress(q && looksLikeAddress(q) ? q : null)
+  }
+  const paste = async () => {
+    const s = (await Clipboard.getStringAsync()).trim()
+    setText(s)
+    submit(s)
+  }
+
+  return (
+    <View style={{ backgroundColor: c.bg, flex: 1 }}>
+      <Backdrop />
+      <ScrollView
+        contentContainerStyle={{ gap: 20, padding: 20, paddingBottom: 40 + insets.bottom, paddingTop: Math.max(insets.top, 24) + 8 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <BackButton color={c.ink} fill={c.chip} onPress={goBack} />
+        <Heading dim="Token checker" title="Check before you buy." />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <TextInput
+            accessibilityLabel="Token name, symbol or address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={60}
+            onChangeText={setText}
+            onSubmitEditing={() => submit(text)}
+            placeholder="Name, symbol or address"
+            placeholderTextColor={c.ink3}
+            returnKeyType="search"
+            style={{
+              backgroundColor: c.bg,
+              borderColor: c.outline,
+              borderRadius: 14,
+              borderWidth: 1,
+              color: c.ink,
+              flex: 1,
+              fontFamily: FONT.body,
+              fontSize: 16,
+              minHeight: 56,
+              paddingHorizontal: 16,
+            }}
+            value={text}
+          />
+          <Pressable
+            accessibilityLabel="Paste an address"
+            accessibilityRole="button"
+            onPress={() => void paste()}
+            style={({ pressed }) => ({
+              alignItems: 'center',
+              backgroundColor: c.chip,
+              borderRadius: 14,
+              justifyContent: 'center',
+              minHeight: 56,
+              opacity: pressed ? 0.7 : 1,
+              paddingHorizontal: 16,
+            })}
+          >
+            <T f="button" size={15}>
+              Paste
+            </T>
+          </Pressable>
+        </View>
+        <MainButton disabled={!text.trim()} label="Check" onPress={() => submit(text)} />
+        {bad ? <Notice body="Type at least 2 letters or numbers, or paste a Solana token address." title="Nothing to search for" /> : null}
+
+        {address ? (
+          <Report address={address} />
+        ) : submitted ? (
+          <Results onPick={(h) => setAddress(h.address)} query={submitted} />
+        ) : (
+          <Body muted>
+            Paste a token&apos;s address, or search by name. You get its price, liquidity and the warning signs CoinGecko&apos;s
+            data shows: who can mint or freeze it, how much the top wallets hold, how new it is and who is selling.
+          </Body>
+        )}
+      </ScrollView>
+    </View>
+  )
+}
+
+function Results({ query, onPick }: { query: string; onPick: (h: TokenHit) => void }) {
+  const c = usePalette()
+  const search = useTokenSearch(query)
+  if (search.isPending) return <ActivityIndicator color={c.primary} />
+  if (search.error) return <Failed error={search.error} retry={() => void search.refetch()} title="The search did not work" />
+  const hits = search.data
+  if (!hits.length) return <Notice body={`CoinGecko found no Solana pool for “${query}”.`} title="No tokens found" />
+  return (
+    <Section title="Pick the token">
+      <Box>
+        {hits.slice(0, 10).map((h, i) => (
+          <Pressable
+            accessibilityHint="Checks this token."
+            accessibilityRole="button"
+            key={h.address}
+            onPress={() => onPick(h)}
+            style={({ pressed }) => ({
+              alignItems: 'center',
+              borderBottomColor: c.line,
+              borderBottomWidth: i === Math.min(hits.length, 10) - 1 ? 0 : 1,
+              flexDirection: 'row',
+              gap: 12,
+              minHeight: 56,
+              opacity: pressed ? 0.7 : 1,
+              paddingVertical: 8,
+            })}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <T f="semi" size={16}>{`${h.symbol} · ${h.name}`}</T>
+              <T color={c.ink3} size={13}>
+                {`${ellipsify(h.address)}${h.liquidityUsd !== null ? ` · ${usd(h.liquidityUsd)} in its top pool` : ''}`}
+              </T>
+            </View>
+            <Icon color={c.ink2} name="chevron" size={18} />
+          </Pressable>
+        ))}
+      </Box>
+      <Body muted>Names and symbols can be copied by anyone. Check the address before you buy.</Body>
+      <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+    </Section>
+  )
+}
+
+function Report({ address }: { address: string }) {
+  const c = usePalette()
+  const market = useTokenMarket(address)
+  const info = useTokenInfo(address)
+  // Ages are counted from when the market answer was read, so they match the numbers beside them.
+  const now = market.dataUpdatedAt
+
+  if (market.isPending) return <ActivityIndicator color={c.primary} />
+  if (market.error) return <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
+  if (!market.data) {
+    return <Notice body={`CoinGecko has no Solana token at ${ellipsify(address)}. Check the address.`} title="Token not found" />
+  }
+  const m = market.data
+  const i: TokenInfo | null = info.data ?? null
+  const cs = checks(m, i, now)
+  const v = verdict(cs)
+  return (
+    <View style={{ gap: 20 }}>
+      <Summary m={m} />
+      <Box>
+        <T color={TONE[v.tone]} f="button" lh={27} size={22}>
+          {v.title}
+        </T>
+        <Body>{v.detail}</Body>
+      </Box>
+      {info.isPending ? <ActivityIndicator color={c.primary} /> : null}
+      {info.error ? (
+        <Failed error={info.error} retry={() => void info.refetch()} title="Safety details did not load: mint, freeze, honeypot and holders are not checked" />
+      ) : null}
+      {!info.isPending && !info.error && !info.data ? (
+        <Notice body="CoinGecko has no safety details for this token, so mint, freeze, honeypot and holders are not checked." title="Safety details missing" />
+      ) : null}
+      <Section title="What the data shows">
+        <Box>
+          {cs.map((x, n) => (
+            <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
+          ))}
+        </Box>
+      </Section>
+      <Facts info={i} m={m} />
+      <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+      <Body muted>
+        {i?.gtScore !== null && i?.gtScore !== undefined
+          ? `GeckoTerminal score ${Math.round(i.gtScore)} of 100${i.gtVerified ? ', verified' : ''}. `
+          : ''}
+        Not advice. A token can pass every check here and still lose its value.
+      </Body>
+    </View>
+  )
+}
+
+function Summary({ m }: { m: TokenMarket }) {
+  const c = usePalette()
+  return (
+    <View style={{ gap: 4 }}>
+      <T f="button" lh={30} size={26}>{`${m.symbol} · ${m.name}`}</T>
+      <T color={c.ink3} selectable size={13}>
+        {m.address}
+      </T>
+      <View style={{ alignItems: 'baseline', flexDirection: 'row', gap: 10, marginTop: 6 }}>
+        <T f="big" size={30}>
+          {m.priceUsd !== null ? price(m.priceUsd) : 'No price'}
+        </T>
+        {m.change24h !== null ? (
+          <T color={m.change24h < 0 ? TONE.bad : TONE.good} f="semi" size={16}>{`${pct(m.change24h)} in 24 h`}</T>
+        ) : null}
+      </View>
+    </View>
+  )
+}
+
+function CheckRow({ check, last }: { check: Check; last: boolean }) {
+  const c = usePalette()
+  const mark = check.tone === 'bad' ? '!' : check.tone === 'good' ? '✓' : '?'
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${check.tone === 'bad' ? 'Warning' : check.tone === 'good' ? 'Passed' : 'Not reported'}: ${check.title}. ${check.detail}`}
+      style={{ borderBottomColor: c.line, borderBottomWidth: last ? 0 : 1, flexDirection: 'row', gap: 12, paddingBottom: last ? 0 : 12 }}
+    >
+      <View
+        style={{
+          alignItems: 'center',
+          backgroundColor: TONE[check.tone],
+          borderRadius: 14,
+          height: 28,
+          justifyContent: 'center',
+          width: 28,
+        }}
+      >
+        <T color="#0E0B14" f="button" size={15}>
+          {mark}
+        </T>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T f="semi" size={16}>
+          {check.title}
+        </T>
+        <T color={c.ink2} lh={20} size={14}>
+          {check.detail}
+        </T>
+      </View>
+    </View>
+  )
+}
+
+function Facts({ m, info }: { m: TokenMarket; info: TokenInfo | null }) {
+  const c = usePalette()
+  const rows: [string, string][] = []
+  if (m.liquidityUsd !== null) rows.push(['Liquidity, all pools', usd(m.liquidityUsd)])
+  if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
+  if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
+  if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])
+  if (info?.holders?.count !== null && info?.holders?.count !== undefined) rows.push(['Holders', info.holders.count.toLocaleString('en-US')])
+  const pools = m.pools.slice(0, 3)
+  return (
+    <Section title="Market">
+      <Box>
+        {rows.length ? (
+          rows.map(([k, v]) => (
+            <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T color={c.ink2} size={15}>
+                {k}
+              </T>
+              <T f="semi" size={15}>
+                {v}
+              </T>
+            </View>
+          ))
+        ) : (
+          <Body muted>CoinGecko reported no market figures for this token.</Body>
+        )}
+      </Box>
+      {pools.length ? (
+        <Box>
+          <T f="button" size={15}>
+            Biggest pools
+          </T>
+          {pools.map((p) => (
+            <View key={p.address} style={{ gap: 2 }}>
+              <T f="semi" size={15}>
+                {p.name}
+              </T>
+              <T color={c.ink3} size={13}>
+                {[
+                  p.reserveUsd !== null ? `${usd(p.reserveUsd)} in the pool` : null,
+                  p.volume24h !== null ? `${usd(p.volume24h)} traded in 24 h` : null,
+                  p.createdAt ? `opened ${p.createdAt.slice(0, 10)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </T>
+            </View>
+          ))}
+        </Box>
+      ) : null}
+    </Section>
+  )
+}
+
+function Failed({ error, retry, title }: { error: Error; retry: () => void; title: string }) {
+  return (
+    <View style={{ gap: 10 }}>
+      <Notice body={error.message} title={error instanceof Busy ? 'Busy right now' : title} tone="bad" />
+      <MainButton kind="quiet" label="Try again" onPress={retry} />
+    </View>
+  )
+}

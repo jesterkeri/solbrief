@@ -1,0 +1,271 @@
+// The token checker's data: CoinGecko onchain answers (through our backend) turned into what the screen shows,
+// and the warning signs read from them. Pure functions, so every rule is tested without a phone.
+//   /coingecko/search    -> /onchain/search/pools (pools, with their base tokens included)
+//   /coingecko/token     -> /onchain/networks/solana/tokens/{address}?include=top_pools
+//   /coingecko/tokeninfo -> /onchain/networks/solana/tokens/{address}/info
+// Field names: https://docs.coingecko.com/reference/search-pools.md, token-data-contract-address.md,
+// token-info-contract-address.md (read 2026-12-18). A missing or unreadable field is null and the screen says
+// "not reported"; nothing is filled in.
+
+export type TokenHit = { address: string; liquidityUsd: number | null; name: string; symbol: string }
+
+export type Pool = {
+  address: string
+  buyers24h: number | null
+  // The pool's own 24 h price move, kept only when this token is the pool's base token (the move is the base token's).
+  change24h: number | null
+  createdAt: string | null
+  name: string
+  reserveUsd: number | null
+  sellers24h: number | null
+  volume24h: number | null
+}
+
+export type TokenInfo = {
+  bondingCurve: boolean | null
+  freezeAuthority: 'yes' | 'no' | null
+  gtScore: number | null
+  gtVerified: boolean | null
+  holders: { count: number | null; top10Pct: number | null; updatedAt: string | null } | null
+  honeypot: 'yes' | 'no' | null
+  mintAuthority: 'yes' | 'no' | null
+}
+
+export type TokenMarket = {
+  address: string
+  change24h: number | null
+  fdvUsd: number | null
+  liquidityUsd: number | null
+  marketCapUsd: number | null
+  name: string
+  pools: Pool[]
+  priceUsd: number | null
+  symbol: string
+  volume24h: number | null
+}
+
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null)
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+// CoinGecko sends most numbers as decimal strings.
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) ? n : null
+}
+const count = (v: unknown): number | null => {
+  const n = num(v)
+  return n !== null && n >= 0 && Number.isInteger(n) ? n : null
+}
+const date = (v: unknown): string | null => {
+  const s = str(v)
+  return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null
+}
+const yesNo = (v: unknown): 'yes' | 'no' | null => (v === 'yes' || v === 'no' ? v : null)
+// "solana_<address>" -> "<address>"
+const idAddress = (v: unknown): string | null => {
+  const s = str(v)
+  return s && s.startsWith('solana_') ? s.slice('solana_'.length) : null
+}
+
+function shapeError(what: string): Error {
+  return new Error(`The ${what} from the server were not in the expected shape.`)
+}
+
+// Search: each distinct base token once, with the most liquid pool it had in the results.
+export function parseSearch(body: unknown): TokenHit[] {
+  const root = obj(body)
+  if (!root || !Array.isArray(root.data)) throw shapeError('search results')
+  const tokens = new Map<string, { name: string; symbol: string }>()
+  for (const t of arr(root.included)) {
+    const a = obj(obj(t)?.attributes)
+    const address = str(a?.address)
+    const symbol = str(a?.symbol)
+    if (obj(t)?.type === 'token' && address && symbol) tokens.set(address, { name: str(a?.name) ?? symbol, symbol })
+  }
+  const out = new Map<string, TokenHit>()
+  for (const p of root.data) {
+    const base = idAddress(obj(obj(obj(obj(p)?.relationships)?.base_token)?.data)?.id)
+    const t = base ? tokens.get(base) : undefined
+    if (!base || !t) continue
+    const reserve = num(obj(obj(p)?.attributes)?.reserve_in_usd)
+    const seen = out.get(base)
+    if (!seen) out.set(base, { address: base, liquidityUsd: reserve, ...t })
+    else if (reserve !== null && (seen.liquidityUsd === null || reserve > seen.liquidityUsd)) seen.liquidityUsd = reserve
+  }
+  return [...out.values()].sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1))
+}
+
+export function parseMarket(body: unknown, address: string): TokenMarket {
+  const data = obj(obj(body)?.data)
+  const a = obj(data?.attributes)
+  if (!a || str(a.address) !== address) throw shapeError('token details')
+  const symbol = str(a.symbol) ?? '?'
+  const pools: Pool[] = []
+  for (const p of arr(obj(body)?.included)) {
+    const po = obj(p)
+    const pa = obj(po?.attributes)
+    const poolAddress = str(pa?.address)
+    if (po?.type !== 'pool' || !pa || !poolAddress) continue
+    const day = obj(obj(pa.transactions)?.h24)
+    const isBase = idAddress(obj(obj(obj(po.relationships)?.base_token)?.data)?.id) === address
+    const move = isBase ? num(obj(pa.price_change_percentage)?.h24) : null
+    pools.push({
+      address: poolAddress,
+      buyers24h: count(day?.buyers),
+      change24h: move !== null && move >= -100 ? move : null,
+      createdAt: date(pa.pool_created_at),
+      name: str(pa.name) ?? poolAddress,
+      reserveUsd: num(pa.reserve_in_usd),
+      sellers24h: count(day?.sellers),
+      volume24h: num(obj(pa.volume_usd)?.h24),
+    })
+  }
+  pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
+  const price = num(a.price_usd)
+  return {
+    address,
+    change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
+    fdvUsd: num(a.fdv_usd),
+    liquidityUsd: num(a.total_reserve_in_usd),
+    marketCapUsd: num(a.market_cap_usd),
+    name: str(a.name) ?? symbol,
+    pools,
+    priceUsd: price !== null && price > 0 ? price : null,
+    symbol,
+    volume24h: num(obj(a.volume_usd)?.h24),
+  }
+}
+
+export function parseInfo(body: unknown, address: string): TokenInfo {
+  const a = obj(obj(obj(body)?.data)?.attributes)
+  if (!a || str(a.address) !== address) throw shapeError('token safety details')
+  const h = obj(a.holders)
+  const top10 = num(obj(h?.distribution_percentage)?.top_10)
+  const launch = obj(a.launchpad_details)
+  const score = num(a.gt_score)
+  return {
+    bondingCurve: launch ? (typeof launch.completed === 'boolean' ? !launch.completed : null) : false,
+    freezeAuthority: yesNo(a.freeze_authority),
+    gtScore: score !== null && score >= 0 && score <= 100 ? score : null,
+    gtVerified: typeof a.gt_verified === 'boolean' ? a.gt_verified : null,
+    holders: h
+      ? { count: count(h.count), top10Pct: top10 !== null && top10 >= 0 && top10 <= 100 ? top10 : null, updatedAt: date(h.last_updated) }
+      : null,
+    honeypot: yesNo(a.is_honeypot),
+    mintAuthority: yesNo(a.mint_authority),
+  }
+}
+
+// Sol Brief's lines for a warning sign. Plain numbers, so the screen can say what each one means.
+export const RULES = {
+  // Top 10 wallets holding at least this share of the supply (CoinGecko counts exchanges and treasuries too).
+  concentratedPct: 50,
+  // Under this in all pools together, a sale moves the price a lot.
+  thinLiquidityUsd: 50_000,
+  // The oldest pool in the token's top pools is younger than this.
+  youngDays: 7,
+  // Sellers outnumber buyers by this much in the top pool over 24 h, with at least `minTraders` sellers.
+  sellerRatio: 1.5,
+  minTraders: 20,
+} as const
+
+export type Check = { detail: string; title: string; tone: 'bad' | 'good' | 'unknown' }
+
+export const usd = (n: number): string => {
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`
+  return `$${n.toFixed(n >= 1 ? 2 : 0)}`
+}
+
+const DAY = 86_400_000
+
+// Every sign, in a fixed order: each says what was found, or that CoinGecko did not report it.
+export function checks(m: TokenMarket, info: TokenInfo | null, now: number): Check[] {
+  const out: Check[] = []
+  const missing = (title: string): Check => ({ detail: 'CoinGecko did not report this.', title, tone: 'unknown' })
+
+  if (info) {
+    out.push(
+      info.mintAuthority === 'yes'
+        ? { detail: 'Someone can still create more of this token, which would dilute what you hold.', title: 'More can be minted', tone: 'bad' }
+        : info.mintAuthority === 'no'
+          ? { detail: 'Mint authority is off: the supply cannot grow.', title: 'No one can mint more', tone: 'good' }
+          : missing('Mint authority'),
+    )
+    out.push(
+      info.freezeAuthority === 'yes'
+        ? { detail: 'Someone can freeze holders’ tokens so they cannot be moved or sold.', title: 'Tokens can be frozen', tone: 'bad' }
+        : info.freezeAuthority === 'no'
+          ? { detail: 'Freeze authority is off: no one can lock your tokens.', title: 'No one can freeze it', tone: 'good' }
+          : missing('Freeze authority'),
+    )
+    if (info.honeypot === 'yes') out.push({ detail: 'CoinGecko flags it as a honeypot: you may be able to buy but not sell.', title: 'Flagged as a honeypot', tone: 'bad' })
+    else if (info.honeypot === 'no') out.push({ detail: 'CoinGecko’s honeypot check found nothing.', title: 'Not a honeypot', tone: 'good' })
+    const top10 = info.holders?.top10Pct ?? null
+    out.push(
+      top10 === null
+        ? missing('Holder concentration')
+        : top10 >= RULES.concentratedPct
+          ? { detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`, title: 'A few wallets hold most of it', tone: 'bad' }
+          : { detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`, title: 'Holdings are spread out', tone: 'good' },
+    )
+    if (info.bondingCurve) out.push({ detail: 'It has not graduated from its launchpad yet, so it trades on a bonding curve, not an open pool.', title: 'Still on a launchpad', tone: 'bad' })
+  }
+
+  const liq = m.liquidityUsd
+  out.push(
+    liq === null
+      ? missing('Liquidity')
+      : liq < RULES.thinLiquidityUsd
+        ? { detail: `${usd(liq)} of it sits in all its pools together, so a sale can move the price a lot.`, title: 'Thin liquidity', tone: 'bad' }
+        : { detail: `${usd(liq)} of it sits in its pools.`, title: 'Deep enough liquidity', tone: 'good' },
+  )
+
+  const born = m.pools.map((p) => (p.createdAt ? Date.parse(p.createdAt) : NaN)).filter((t) => !Number.isNaN(t) && t <= now)
+  if (born.length) {
+    const days = Math.floor((now - Math.min(...born)) / DAY)
+    out.push(
+      days < RULES.youngDays
+        ? { detail: `Its oldest pool opened ${days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`}.`, title: 'Very new', tone: 'bad' }
+        : { detail: `Its oldest pool opened ${days} days ago.`, title: 'Has some history', tone: 'good' },
+    )
+  } else out.push(missing('Pool age'))
+
+  const top = m.pools[0]
+  if (top && top.buyers24h !== null && top.sellers24h !== null) {
+    const { buyers24h: b, sellers24h: s } = top
+    out.push(
+      s >= RULES.minTraders && s >= b * RULES.sellerRatio
+        ? { detail: `In its biggest pool over 24 hours: ${s} sellers, ${b} buyers.`, title: 'More sellers than buyers', tone: 'bad' }
+        : { detail: `In its biggest pool over 24 hours: ${b} buyers, ${s} sellers.`, title: 'No rush to sell', tone: 'good' },
+    )
+  } else out.push(missing('Buyers and sellers'))
+
+  return out
+}
+
+export type Verdict = { detail: string; title: string; tone: 'bad' | 'clear' | 'unknown' }
+
+// One line on top of the checks. It never says "safe": no warning sign means only that the data shows none today, and
+// missing data is never counted as a pass.
+export function verdict(cs: Check[]): Verdict {
+  const bad = cs.filter((c) => c.tone === 'bad').length
+  const unknown = cs.filter((c) => c.tone === 'unknown').length
+  if (bad) {
+    return {
+      detail: 'Read each one below before you buy.',
+      title: bad === 1 ? '1 warning sign' : `${bad} warning signs`,
+      tone: 'bad',
+    }
+  }
+  if (unknown >= 2 || cs.length - unknown < 3) {
+    return { detail: `CoinGecko did not report ${unknown} of these checks, so there is too little to go on.`, title: 'Not enough data', tone: 'unknown' }
+  }
+  return {
+    detail: 'That does not make it safe. It is what CoinGecko’s data shows right now.',
+    title: 'No warning signs found',
+    tone: 'clear',
+  }
+}

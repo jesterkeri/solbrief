@@ -32,6 +32,8 @@ function AppTabs() {
           the tab hidden, and expo-router 58 sends a focused hidden tab straight back to the first tab, so a
           notification tap that navigated here showed home instead of the event card. */}
       <Tabs.Screen name="event/[id]" options={{ title: 'Event' }} />
+      {/* The token checker: not in the tab bar either, opened from the brief. */}
+      <Tabs.Screen name="token" options={{ title: 'Token checker' }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
     </Tabs>
   )
