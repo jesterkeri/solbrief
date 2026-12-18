@@ -21,8 +21,21 @@ const NO_BACKEND = 'This build has no backend address (EXPO_PUBLIC_API_URL), so 
 
 // Same rules as the backend (backend/src/proxy.ts isSolanaAddress, searchQuery), so the phone never sends what it would
 // refuse. The backend checks again; this only saves a request.
-const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
-export const looksLikeAddress = (s: string) => ADDRESS.test(s.trim())
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+// Base58 that decodes to exactly 32 bytes, as the backend checks: a long word made of base58 letters is not one.
+export function looksLikeAddress(raw: string): boolean {
+  const s = raw.trim()
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return false
+  let n = 0n
+  for (const ch of s) n = n * 58n + BigInt(B58.indexOf(ch))
+  let bytes = 0
+  for (; n > 0n; n >>= 8n) bytes++
+  for (const ch of s) {
+    if (ch !== '1') break
+    bytes++
+  }
+  return bytes === 32
+}
 export function searchText(raw: string): string | null {
   const t = raw.trim().replace(/\s+/g, ' ')
   if (looksLikeAddress(t)) return t

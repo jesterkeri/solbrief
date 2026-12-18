@@ -223,3 +223,16 @@ test('the verdict waits for the safety details instead of judging without them',
     global.fetch = real
   }
 })
+
+test('the app reads an address exactly as the backend does: 32 bytes of base58, not any long word', async () => {
+  const { looksLikeAddress } = require('@/features/token/data/token-api')
+  expect(looksLikeAddress(JUP)).toBe(true)
+  expect(looksLikeAddress('So11111111111111111111111111111111111111112')).toBe(true)
+  expect(looksLikeAddress('abcdefghijkmnopqrstuvwxyzabcdefgh')).toBe(false)
+  // So a long base58-looking word is searched as a name, not sent as an address the backend would refuse.
+  await show()
+  await fireEvent.changeText(screen.getByLabelText('Token name, symbol or address'), 'abcdefghijkmnopqrstuvwxyzabcdefg')
+  await fireEvent.press(screen.getByText('Check'))
+  await screen.findByText(/No tokens found|Pick the token/)
+  expect(asked[0]).toBe('https://api.example.invalid/coingecko/search?query=abcdefghijkmnopqrstuvwxyzabcdefg')
+})
