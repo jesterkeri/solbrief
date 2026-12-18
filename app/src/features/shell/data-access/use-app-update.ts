@@ -12,10 +12,15 @@ export const CHECK_EVERY_MS = 30 * 60_000
 export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
 
 export function useAppUpdate(): AppUpdate {
-  const { downloadedUpdate, isUpdatePending } = Updates.useUpdates()
-  // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again.
-  const pendingId = downloadedUpdate?.updateId ?? 'pending'
-  const [dismissed, setDismissed] = useState<string | null>(null)
+  const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates()
+  // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again. A roll back
+  // keeps the earlier update in downloadedUpdate, so it is told apart by its own commit time (adversary r2).
+  const pendingId =
+    availableUpdate && String(availableUpdate.type) === 'rollback'
+      ? `rollback:${availableUpdate.createdAt?.getTime?.() ?? 'pending'}`
+      : (downloadedUpdate?.updateId ?? 'pending')
+  // Every version Later was pressed for, so a later check that finds nothing does not bring an old one back.
+  const [dismissed, setDismissed] = useState<string[]>([])
   const [restarting, setRestarting] = useState(false)
   // Launch is a check (expo-updates does it), so the first one here waits CHECK_EVERY_MS from mount.
   const lastCheck = useRef(0)
@@ -26,10 +31,11 @@ export function useAppUpdate(): AppUpdate {
     if (!Updates.isEnabled) return
     lastCheck.current = Date.now()
     const sub = AppState.addEventListener('change', (state) => {
-      // A clock set back makes the time since the last check negative: that is due too, so the check never goes
-      // silent until the clock catches up (adversary r1).
+      // A clock set back makes the time since the last check negative. A step back of more than CHECK_EVERY_MS is
+      // due, so the check never goes silent until the clock catches up (adversary r1); a smaller one, such as a time
+      // sync, still waits (adversary r2).
       const since = Date.now() - lastCheck.current
-      if (state !== 'active' || checking.current || (since >= 0 && since < CHECK_EVERY_MS)) return
+      if (state !== 'active' || checking.current || (since > -CHECK_EVERY_MS && since < CHECK_EVERY_MS)) return
       checking.current = true
       lastCheck.current = Date.now()
       void (async () => {
@@ -49,8 +55,8 @@ export function useAppUpdate(): AppUpdate {
   }, [])
 
   return {
-    later: () => setDismissed(pendingId),
-    ready: Updates.isEnabled && isUpdatePending && dismissed !== pendingId,
+    later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
+    ready: Updates.isEnabled && isUpdatePending && !dismissed.includes(pendingId),
     restart: () => {
       setRestarting(true)
       // A failed reload leaves the downloaded update for the next cold start, which still applies it.

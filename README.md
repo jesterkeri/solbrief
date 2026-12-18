@@ -434,7 +434,7 @@ The runtime version is computed where the command runs, and the Firebase file `a
 npx expo-updates runtimeversion:resolve --platform android   # prints {"runtimeVersion": "…", …}
 ```
 
-Only JavaScript and images travel this way. A change to native code (a new native package, a permission) changes the fingerprint and needs a new APK, and a phone with a build from before `expo-updates` was added needs that newer APK once.
+Only JavaScript and images travel this way. A change to native code (a new native package, a permission) changes the fingerprint and needs a new APK. So can changes that look harmless: the fingerprint also covers `app.json`, the `package.json` scripts, `.gitignore`, fonts and icons, which is why the check above comes first. A phone with a build from before `expo-updates` was added needs that newer APK once.
 
 ## Designed, not built yet
 
