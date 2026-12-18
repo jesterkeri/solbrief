@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, View } from 'react-native'
 
 import type { BriefEvent } from '@/features/brief/data/brief-types'
+import { STARTER_TOKENS } from '@/features/brief/data/profile'
 import { describeEvent, pct, price, usd } from '@/features/brief/data/describe-event'
 import {
   useDiscoverLists,
@@ -44,6 +45,11 @@ function openEvent(id: string) {
 // What one section shows: a spinner while it loads, the error with a way to retry, a line when nothing came back,
 // or the rows. Each section has its own, so one failing feed never hides the others.
 type Feed = { data: unknown; error: Error | null; isFetching: boolean; isPending: boolean; refetch: () => unknown }
+// One list of the shared /discover answer: a list that came back unreadable is its own section's error alone.
+const partOf = (feed: Feed, list: BriefEvent[] | null | undefined): Feed =>
+  feed.data && list === null
+    ? { ...feed, data: undefined, error: new Error('This list from the server was not in the expected shape.') }
+    : feed
 function Feeding({
   children,
   empty,
@@ -123,10 +129,13 @@ function TokenRow({
   title,
   value,
   move,
+  verified,
 }: {
   first: boolean
   left?: string
   logo: string
+  // The app's logo is drawn only when the row is known to be that token; otherwise its first letter.
+  verified?: boolean
   move: number | null
   sub: string
   title: string
@@ -150,7 +159,7 @@ function TokenRow({
           {left}
         </T>
       ) : null}
-      <TokenLogo size={40} symbol={logo} />
+      <TokenLogo letter={!verified} size={40} symbol={logo} />
       <View style={{ flex: 1, gap: 2 }}>
         <T f="button" lh={21} size={16}>
           {title}
@@ -233,6 +242,7 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
               first={n === 0}
               key={m.id}
               logo={m.symbol}
+              verified={STARTER_TOKENS.some((t) => t.coingeckoId === m.id && t.symbol === m.symbol)}
               move={m.change24h}
               sub={`${m.symbol}, ${usd(m.volume24hUsd)} traded`}
               title={m.name}
@@ -371,8 +381,8 @@ export function BriefFeatureDiscover() {
           <Section title="Open opportunities">
             <Feeding
               empty="No open bounty or hackathon right now."
-              feed={lists}
-              isEmpty={!L?.opportunities.length}
+              feed={partOf(lists, L?.opportunities)}
+              isEmpty={!L?.opportunities?.length}
               what="the opportunities"
             >
               <EventList events={L?.opportunities ?? []} now={L?.now ?? ''} />
@@ -381,13 +391,13 @@ export function BriefFeatureDiscover() {
           <Section title="Solana jobs">
             <Feeding
               empty="No open Superteam project right now."
-              feed={lists}
-              isEmpty={!L?.jobs.length}
+              feed={partOf(lists, L?.jobs)}
+              isEmpty={!L?.jobs?.length}
               what="the jobs"
             >
               <EventList events={L?.jobs ?? []} now={L?.now ?? ''} />
             </Feeding>
-            {L?.jobs.length ? (
+            {L?.jobs?.length ? (
               <T color={c.ink3} size={13}>
                 Projects posted on Superteam Earn.
               </T>
@@ -400,8 +410,8 @@ export function BriefFeatureDiscover() {
         <Section title="New SDK releases">
           <Feeding
             empty="No new major release in the last 30 days."
-            feed={lists}
-            isEmpty={!L?.sdk.length}
+            feed={partOf(lists, L?.sdk)}
+            isEmpty={!L?.sdk?.length}
             what="the releases"
           >
             <EventList events={L?.sdk ?? []} now={L?.now ?? ''} />

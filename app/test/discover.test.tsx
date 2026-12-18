@@ -165,10 +165,12 @@ describe('parsers', () => {
     expect(m.gainers[0].change24h).toBe(20)
     expect(() => parseMovers({ data: [] })).toThrow(/not in the expected shape/)
   })
-  test('discover: a malformed listing is dropped, and a list that is not a list throws', () => {
+  test('discover: a malformed listing is dropped, a list that is not a list is null on its own, a bad answer throws', () => {
     const d = parseDiscover({ ...OK.lists, opportunities: [listing('ok'), { id: 5 }, null] })
-    expect(d.opportunities.map((e: { id: string }) => e.id)).toEqual(['ok'])
-    expect(() => parseDiscover({ now: NOW, jobs: [], sdk: [] })).toThrow(/not in the expected shape/)
+    expect(d.opportunities!.map((e: { id: string }) => e.id)).toEqual(['ok'])
+    // Only that section fails; the others still show (adversary r3).
+    expect(parseDiscover({ now: NOW, jobs: [], sdk: [] })).toEqual({ jobs: [], now: NOW, opportunities: null, sdk: [] })
+    expect(() => parseDiscover(null)).toThrow(/not in the expected shape/)
     expect(() => parseDiscover({ ...OK.lists, now: 5 })).toThrow(/not in the expected shape/)
   })
 })

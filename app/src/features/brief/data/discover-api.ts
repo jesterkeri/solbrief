@@ -6,7 +6,13 @@ import { parseBrief, type BriefEvent } from './brief-types'
 // The Discover tab's four feeds, each its own request so one failing never blanks the others. All come from our own
 // backend: /discover is what it stored (Superteam listings, SDK majors), the other two are CoinGecko through its proxy.
 
-export type DiscoverLists = { jobs: BriefEvent[]; now: string; opportunities: BriefEvent[]; sdk: BriefEvent[] }
+// A list that is not a list is null: that section shows an error and the other two still show (adversary r3).
+export type DiscoverLists = {
+  jobs: BriefEvent[] | null
+  now: string
+  opportunities: BriefEvent[] | null
+  sdk: BriefEvent[] | null
+}
 export type TrendingPool = {
   change24h: number | null
   id: string
@@ -44,9 +50,9 @@ export const MOVERS_SHOWN = 5
 export const MIN_MOVER_VOLUME_USD = 100_000
 
 // One list of stored events, read through the brief parser so a malformed item is dropped, not drawn half-filled.
-function events(body: Record<string, unknown>, key: string, now: string): BriefEvent[] {
+function events(body: Record<string, unknown>, key: string, now: string): BriefEvent[] | null {
   const list = body[key]
-  if (!Array.isArray(list)) throw new Error('The list from the server was not in the expected shape.')
+  if (!Array.isArray(list)) return null
   return parseBrief({ items: list.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
 }
 
