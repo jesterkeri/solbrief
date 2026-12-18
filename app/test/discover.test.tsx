@@ -85,7 +85,12 @@ const answering = jest.fn(async (url: string) => {
 global.fetch = answering as unknown as typeof fetch
 
 const { BriefFeatureDiscover } = require('@/features/brief/brief-feature-discover')
-const { parseDiscover, parseMovers, parseTrending } = require('@/features/brief/data/discover-api')
+const {
+  MIN_MOVER_VOLUME_USD,
+  parseDiscover,
+  parseMovers,
+  parseTrending,
+} = require('@/features/brief/data/discover-api')
 
 let qc: QueryClient
 const wrap = (ui: ReactNode) => <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
@@ -318,5 +323,49 @@ describe('the screen', () => {
     await qc.refetchQueries({ queryKey: ['discover', 'trending'] })
     await waitFor(() => expect(screen.getByText('We could not update the trending pools.')).toBeTruthy())
     expect(screen.getByText('SHACK / SOL')).toBeTruthy()
+  })
+})
+
+// Real answers, saved 2026-12-18 from CoinGecko's free public APIs with the same parameters the backend sends:
+// GeckoTerminal /networks/solana/trending_pools?duration=24h (same schema as the paid /onchain route) and
+// /coins/markets?category=solana-ecosystem&per_page=100&price_change_percentage=24h.
+describe('parsers on real CoinGecko answers', () => {
+  const trendingBody = require('../src/features/brief/data/fixtures/solana-trending-pools.json')
+  const marketsBody = require('../src/features/brief/data/fixtures/solana-ecosystem-markets.json')
+
+  test('trending: the first six real pools, in CoinGecko order, with every figure read', () => {
+    const pools = parseTrending(trendingBody)
+    expect(pools).toHaveLength(6)
+    expect(pools.map((p: { id: string }) => p.id)).toEqual(
+      trendingBody.data.slice(0, 6).map((r: { attributes: { address: string } }) => r.attributes.address),
+    )
+    for (const p of pools) {
+      expect(p.name).toMatch(/ \/ /)
+      expect(p.priceUsd).toBeGreaterThan(0)
+      expect(p.volume24hUsd).toBeGreaterThanOrEqual(0)
+      expect(p.liquidityUsd).toBeGreaterThanOrEqual(0)
+      expect(p.change24h).not.toBeNull()
+    }
+  })
+
+  test('movers: from 100 real Solana coins, gainers rise and losers fall, biggest first, each over the volume floor', () => {
+    const { gainers, losers } = parseMovers(marketsBody)
+    expect(gainers.length + losers.length).toBeGreaterThan(0)
+    expect(gainers.length).toBeLessThanOrEqual(5)
+    expect(losers.length).toBeLessThanOrEqual(5)
+    for (const m of [...gainers, ...losers]) expect(m.volume24hUsd).toBeGreaterThanOrEqual(MIN_MOVER_VOLUME_USD)
+    expect(gainers.every((m: { change24h: number }) => m.change24h > 0)).toBe(true)
+    expect(losers.every((m: { change24h: number }) => m.change24h < 0)).toBe(true)
+    const g = gainers.map((m: { change24h: number }) => m.change24h)
+    expect(g).toEqual([...g].sort((a, b) => b - a))
+    const top = marketsBody
+      .filter((c: { total_volume: number }) => c.total_volume >= MIN_MOVER_VOLUME_USD)
+      .sort(
+        (
+          a: { price_change_percentage_24h_in_currency: number },
+          b: { price_change_percentage_24h_in_currency: number },
+        ) => b.price_change_percentage_24h_in_currency - a.price_change_percentage_24h_in_currency,
+      )[0]
+    expect(gainers[0]?.id).toBe(top.id)
   })
 })

@@ -17,7 +17,10 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   const t = now.getTime();
   // json_valid guards a row whose evidence is not JSON; such a row has no listing type and is a bounty by default.
   const kind = `CASE WHEN json_valid(evidence) THEN json_extract(evidence, '$.listingType') END`;
-  const open = `type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?2) OR deadline > ?1)`;
+  // Rows whose stored JSON cannot be read are left out before the limit, so they never take a readable row's place
+  // (adversary r1). rowToEvent parses subject, evidence and, when set, requirements.
+  const readable = `json_valid(subject) AND json_valid(evidence) AND (requirements IS NULL OR requirements = '' OR json_valid(requirements))`;
+  const open = `type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?2) OR deadline > ?1) AND ${readable}`;
   const listings = (cond: string) =>
     env.DB.prepare(
       `SELECT * FROM events WHERE ${open} AND ${cond}
@@ -26,10 +29,10 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   const [ops, jobs, sdk] = await env.DB.batch([
     listings(`COALESCE(${kind}, '') != 'project'`),
     listings(`${kind} = 'project'`),
-    env.DB.prepare(`SELECT * FROM events WHERE type = 'sdk_major' AND observed_at > ?1 ORDER BY observed_at DESC, id LIMIT ?2`)
+    env.DB.prepare(`SELECT * FROM events WHERE type = 'sdk_major' AND observed_at > ?1 AND ${readable} ORDER BY observed_at DESC, id LIMIT ?2`)
       .bind(iso(t - 30 * DAY), DISCOVER_LIMIT),
   ]);
-  // A row whose stored JSON cannot be read is left out, so one bad row never blanks the whole tab.
+  // A backstop: a row that still fails to read is left out, so one bad row never blanks the whole tab.
   const events = (r: { results: unknown[] }) => r.results.flatMap((x) => {
     try { return [rowToEvent(x as Record<string, unknown>)]; } catch { return []; }
   });

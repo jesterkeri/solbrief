@@ -26,10 +26,16 @@ export type Mover = {
 export type Movers = { gainers: Mover[]; losers: Mover[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-// CoinGecko sends onchain numbers as strings and market numbers as numbers; either way only a finite one counts.
+// CoinGecko sends onchain numbers as decimal strings and market numbers as numbers; only a finite decimal counts
+// ("0x10" or "1e999" is not a figure it sends).
 const num = (v: unknown): number | null => {
-  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+  const n = typeof v === 'string' && /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) ? Number(v) : v
   return typeof n === 'number' && Number.isFinite(n) ? n : null
+}
+// An amount of money cannot be below zero; one that is, is shown as missing (adversary r1).
+const amount = (v: unknown): number | null => {
+  const n = num(v)
+  return n !== null && n >= 0 ? n : null
 }
 
 export const TRENDING_SHOWN = 6
@@ -72,10 +78,10 @@ export function parseTrending(body: unknown): TrendingPool[] {
       // Nothing can fall more than 100%, the same limit the price list applies.
       change24h: move !== null && move < -100 ? null : move,
       id: address,
-      liquidityUsd: num(a.reserve_in_usd),
+      liquidityUsd: amount(a.reserve_in_usd),
       name,
       priceUsd: price !== null && price > 0 ? price : null,
-      volume24hUsd: num(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
+      volume24hUsd: amount(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
     })
     if (out.length === TRENDING_SHOWN) break
   }
