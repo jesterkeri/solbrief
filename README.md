@@ -138,7 +138,7 @@ Your profile lives on the phone and travels in the query of `GET /brief`, which 
 
 **Every item explains itself in words.** Scores stay inside the engine. The app shows sentences built at the moment each event was scored ("You follow JUP.", "It closes in 20 hours."), plus a short *What we don't know* on market events, because a withdrawal does not tell you who made it or why.
 
-**The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app gets the brief and all CoinGecko data from that Worker, never from CoinGecko: `GET /brief` for the brief, `GET /coingecko/price` for the prices of the tokens you follow, `GET /events?id=` for an event page your loaded brief does not cover, and `/devices` when you turn alerts on or off and, while they are on, when the app starts, comes back to the front, stays open or your answers change. Turning alerts on also asks Expo's push service for this phone's push token, and alerts are delivered through Expo and Firebase. The wallet features talk to Solana RPC directly, with no key.
+**The API key never reaches the phone.** CoinGecko is called only by a small Cloudflare Worker that holds the key as a secret. The app gets the brief and all CoinGecko data from that Worker, never from CoinGecko: `GET /brief` for the brief, `GET /coingecko/price` for the prices of the tokens you follow, `GET /coingecko/trending`, `GET /coingecko/movers` and `GET /discover` for the Discover tab, `GET /events?id=` for an event page your loaded brief does not cover, and `/devices` when you turn alerts on or off and, while they are on, when the app starts, comes back to the front, stays open or your answers change. Turning alerts on also asks Expo's push service for this phone's push token, and alerts are delivered through Expo and Firebase. The wallet features talk to Solana RPC directly, with no key.
 
 **A response is a signed statement, not a payment.** On a market event's Team response card, the connected wallet signs a one-line SPL Memo on devnet, such as `solbrief:v1:<eventId>:planned_migration`. No tokens move, the statement is tied to the exact event, and a judge can try it for free with devnet SOL. This build does not check that the wallet belongs to the team, and the card says so.
 
@@ -150,6 +150,7 @@ CoinGecko is where every market event comes from; without it the brief has no to
 
 - **Price moves.** Every 15 minutes the Worker calls `/simple/price` once for twelve tokens ([config.ts:76](backend/src/config.ts#L76)) with 24 h change ([prices.ts:57](backend/src/collectors/prices.ts#L57)) and stores valid readings as `price_move` events without applying any threshold: one per token, per 6-hour window and per 4-point move bucket, keeping the first reading in each ([prices.ts:19](backend/src/collectors/prices.ts#L19)), so a calm token adds about one row per window. Only a move of at least 8% can be ranked ([ranker.ts:166](backend/src/ranker.ts#L166)).
 - **Prices now.** *Your tokens now* in the brief shows the price and 24 h move of each token you follow, each with the time it was read ([token-prices.tsx](app/src/features/brief/ui/token-prices.tsx)). The app asks our backend for all twelve at once, and any allowed request is answered from that one cached list, so all phones together cost about one CoinGecko call a minute; a lease in D1 lets one Worker instance at a time refresh it, so a burst of requests still makes one call ([proxy.ts:120](backend/src/proxy.ts#L120)). A token with no usable price says "No price right now", and a price over an hour old says so in its own row.
+- **Discover.** The Discover tab lists Solana's trending pools (`/onchain/networks/solana/trending_pools`) and the biggest 24 h movers of the Solana ecosystem category (`/coins/markets`), both through two parameter-free routes of our backend, cached for five minutes, with the credit beside each. Both work on every paid plan. A list that cannot load says so, and the other sections stay.
 - **Liquidity withdrawals.** Every 15 minutes it calls `/onchain/networks/solana/pools/{pool}/liquidity_events?kind=remove` on one tracked pool each for JUP, BONK and SOL ([liquidity.ts:122](backend/src/collectors/liquidity.ts#L122)) reads the first page of 50 rows and keeps one event per transaction, with the USD amount and signature; a transaction with an unreadable row is skipped rather than stored with a partial amount. No threshold is applied when storing; a withdrawal of at least $25,000 qualifies for ranking ([ranker.ts:25](backend/src/ranker.ts#L25)).
 - **Ranking input.** These events compete with opportunities and SDK releases in the same `rank()` call, so CoinGecko data decides what wins for a holder or follower.
 - **Key safety.** The Pro API key is the Worker secret `COINGECKO_API_KEY`, sent only as the `x-cg-pro-api-key` header from the Worker ([coingecko.ts:19](backend/src/coingecko.ts#L19)). `/health` reports only whether it is set. No key is in the APK or the repo.
@@ -168,7 +169,7 @@ CoinGecko is where every market event comes from; without it the brief has no to
 <details>
 <summary><b>The app</b>: tabs, screens and states</summary>
 
-Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Wallet**, **Settings**, plus a hidden event route.
+Expo Router tabs in [app/src/app](app/src/app): **Brief**, **Discover**, **Wallet**, **Settings**, plus a hidden event route.
 
 | Screen | What you see and do | File |
 |---|---|---|
@@ -356,7 +357,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 ```
 app/                        Android app (Expo, React Native)
-  src/app/                  Routes: tabs Brief, Wallet, Settings; event/[id]
+  src/app/                  Routes: tabs Brief, Discover, Wallet, Settings; event/[id]
   src/features/brief/       The brief: setup, feed, event card, replay, team response
     data/                   GET /brief client, profile, event wording
     memo/                   The solbrief:v1 memo format
