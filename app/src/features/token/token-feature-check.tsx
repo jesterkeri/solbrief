@@ -36,6 +36,7 @@ import {
   chartStats,
   checks,
   holderTrend,
+  listedShare,
   lookalike,
   type Check,
   type TokenHit,
@@ -60,7 +61,10 @@ function price(n: number): string {
   if (zeros < 0) return price(1)
   return `$0.${'0'.repeat(zeros)}${mantissa!.replace('.', '')}`
 }
-const pct = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}%`
+// One decimal, but a price still above zero is never shown as 100.0% down (adversary r5).
+const oneDecimal = (n: number) =>
+  Math.abs(n) < 100 && Math.abs(n) >= 99.95 ? (n < 0 ? '-99.9' : '99.9') : n.toFixed(1)
+const pct = (n: number) => `${n > 0 ? '+' : ''}${oneDecimal(n)}%`
 
 // The token checker: search by name, symbol or address, then one token's market and its warning signs.
 // `start` is an address to open straight away (a link from elsewhere in the app).
@@ -258,8 +262,11 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
           )
         : undefined
   const i: TokenInfo | null = info.data ?? null
-  const cs = checks(m, i, now, copy)
-  const checking = info.isPending || !copy
+  // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
+  const top = useTopHolders(m.address)
+  const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
+  const cs = checks(m, i, now, copy, listed)
+  const checking = info.isPending || !copy || top.isPending
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
     : verdict(cs)
@@ -328,7 +335,7 @@ function Week({ m }: { m: TokenMarket }) {
       const below =
         s.fromHighPct > -0.05
           ? 'at its 7-day high'
-          : `${Math.abs(s.fromHighPct).toFixed(1)}% below its 7-day high of ${price(s.high)}`
+          : `${oneDecimal(Math.abs(s.fromHighPct))}% below its 7-day high of ${price(s.high)}`
       const vol =
         s.volumeRatio === null
           ? `${usd(s.volume24h)} traded in the last 24 h, with no trading earlier in the week to compare.`

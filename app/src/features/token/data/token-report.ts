@@ -152,12 +152,16 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   }
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
   const price = num(a.price_usd)
+  // All pools together cannot hold less than one of them: a total under its biggest listed pool (1% allowed for the
+  // two being read at different moments) is contradictory, so it is not reported (adversary r5).
+  const total = money(a.total_reserve_in_usd)
+  const biggest = pools[0]?.reserveUsd ?? null
   return {
     address,
     change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
     coingeckoId: str(a.coingecko_coin_id),
     fdvUsd: money(a.fdv_usd),
-    liquidityUsd: money(a.total_reserve_in_usd),
+    liquidityUsd: total !== null && biggest !== null && total < biggest * 0.99 ? null : total,
     marketCapUsd: money(a.market_cap_usd),
     name: str(a.name) ?? symbol,
     pools,
@@ -220,7 +224,15 @@ const DAY = 86_400_000
 // Every sign, in a fixed order: each says what was found, or that CoinGecko did not report it.
 // `info` null means the safety details are missing (not found, failed or not loaded): each of their checks is then
 // listed as not reported, never left out. `copy` is the look-alike check (lookalike below), when it has been made.
-export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy?: Check): Check[] {
+// `listedTop10` is the share the top-holders list on the same screen adds up to (null when it is not loaded or not
+// on the plan): when it is more than the summary's top-10 share, the two answers disagree (adversary r5).
+export function checks(
+  m: TokenMarket,
+  info: TokenInfo | null,
+  now: number,
+  copy?: Check,
+  listedTop10: number | null = null,
+): Check[] {
   const out: Check[] = []
   const missing = (title: string): Check => ({ detail: 'CoinGecko did not report this.', title, tone: 'unknown' })
 
@@ -276,24 +288,30 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy
         holderCount < 1 ||
         (holderCount > 10 && top10 < 1000 / holderCount - 0.05)
         ? missing('Holder concentration')
-        : holderCount <= 10
-          ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
-            {
-              detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
-              title: 'A few wallets hold all of it',
-              tone: 'bad',
+        : listedTop10 !== null && listedTop10 > top10 + 1
+          ? {
+              detail: `CoinGecko’s answers disagree: the largest wallets listed below hold ${listedTop10.toFixed(1)}%, more than the ${top10.toFixed(1)}% it gives for the top 10.`,
+              title: 'Holder concentration',
+              tone: 'unknown',
             }
-          : top10 >= RULES.concentratedPct
-            ? {
-                detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
-                title: 'A few wallets hold most of it',
+          : holderCount <= 10
+            ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
+              {
+                detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
+                title: 'A few wallets hold all of it',
                 tone: 'bad',
               }
-            : {
-                detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
-                title: 'Holdings are spread out',
-                tone: 'good',
-              },
+            : top10 >= RULES.concentratedPct
+              ? {
+                  detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
+                  title: 'A few wallets hold most of it',
+                  tone: 'bad',
+                }
+              : {
+                  detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
+                  title: 'Holdings are spread out',
+                  tone: 'good',
+                },
     )
     // A launchpad block whose state cannot be read is said, not passed over (adversary r3).
     if (info.bondingCurve === null) out.push(missing('Launchpad state'))
@@ -371,10 +389,9 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
   const title = 'Name copies'
   if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-  // This token's liquidity is what its listed pools hold together (the pools the report shows), or CoinGecko's total
-  // when no pool has a figure. Not one pool alone (adversary r4), and unknown is never zero.
-  const reserves = m.pools.map((p) => p.reserveUsd).filter((r): r is number => r !== null)
-  const own = reserves.length ? reserves.reduce((a, b) => a + b, 0) : m.liquidityUsd
+  // This token's liquidity is CoinGecko's total for all its pools, the figure the report prints. Not one pool alone
+  // (adversary r4), not the sum of the few pools the answer lists (adversary r5), and unknown is never zero.
+  const own = m.liquidityUsd
   if (own === null)
     return { detail: 'CoinGecko did not report this token’s liquidity to compare.', title, tone: 'unknown' }
   const bigger = hits
@@ -395,7 +412,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
       tone: 'good',
     }
   return {
-    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} in this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
+    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
     title: 'May be a copy of another token',
     tone: 'bad',
   }
@@ -497,6 +514,15 @@ export function chartStats(cs: Candle[]): ChartStats | null {
     volumeRatio: perDay > 0 ? volume24h / perDay : null,
     volume24h,
   }
+}
+
+// What the first 10 listed holders hold together, or null when no share is listed.
+export function listedShare(holders: Holder[]): number | null {
+  const pcts = holders
+    .slice(0, 10)
+    .map((h) => h.pct)
+    .filter((p): p is number => p !== null)
+  return pcts.length ? pcts.reduce((a, b) => a + b, 0) : null
 }
 
 export type Holder = { address: string; label: string | null; pct: number | null; valueUsd: number | null }

@@ -198,6 +198,7 @@ test('a token with the same name as a far bigger, listed one is flagged as a pos
     symbol: 'PENGU',
   })
   for (const p of token.included) if (p.type === 'pool') p.attributes.reserve_in_usd = '1000'
+  token.data.attributes.total_reserve_in_usd = '3000'
   routes.token = { status: 200, body: token }
   routes.tokeninfo = { status: 404, body: { error: 'token not found' } }
   routes.search = { status: 200, body: PENGU_SEARCH }
