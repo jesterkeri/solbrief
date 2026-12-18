@@ -49,10 +49,12 @@ import { Spark } from './ui/token-spark'
 
 const TONE = { bad: '#FF6E5C', clear: '#C6F36B', good: '#C6F36B', unknown: '#9A93A8' } as const
 
-// Price with enough digits to see a move on a sub-cent token.
+// Price with enough digits to see a move on a sub-cent token: four significant digits, written out in full,
+// never in exponent form ($0.0000004567, not $4.567e-7; adversary r2).
 function price(n: number): string {
   if (n >= 1) return `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
-  return `$${n.toPrecision(4)}`
+  if (!(n > 0)) return '$0'
+  return `$${n.toFixed(Math.min(20, 3 - Math.floor(Math.log10(n))))}`
 }
 const pct = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}%`
 

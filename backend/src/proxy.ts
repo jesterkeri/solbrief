@@ -39,6 +39,8 @@ const PLAN_MARKER = "__not_on_plan__";
 const NOT_FOUND_TTL = 300;
 const BUSY_TTL = 10;
 const PLAN_TTL = 3600;
+// The refusal is the key's plan, not one token's: one row for every plan-only route and token (adversary r2).
+const PLAN_KEY = "plan:refused";
 const isMarker = (b: string) => b === FAILURE_MARKER || b === NOT_FOUND_MARKER || b === BUSY_MARKER || b === PLAN_MARKER;
 // The open routes take any token or query, so anyone could make every request a new cache key. Their upstream calls
 // share a budget per minute and per day (one counter row each in D1, across isolates); past it the answer is 429.
@@ -167,6 +169,7 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   const ttl = route === "price" ? 0 : built.ttl;
   const hit = await cached(env, key, now);
   if (hit !== null) return answer(hit, "HIT", ttl);
+  if (built.plan && (await cached(env, PLAN_KEY, now)) !== null) return answer(PLAN_MARKER, "HIT", ttl);
 
   // Identical concurrent requests in this isolate share one refresh.
   const pending = inFlight.get(key);
@@ -248,14 +251,18 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
 }
 
 // One upstream call from the open routes' budget, or false when this minute's or this day's is spent. Any doubt is a no.
+// The minute counts the calendar minute before it too: any 60 seconds lie within two calendar minutes, so no 60
+// seconds hold more than perMinute calls (adversary r2: 30 at 12:00:59 and 30 at 12:01:00 all went out). The day is
+// the calendar day. Each counter row lives one span past its own, so the minute before is still there to read.
 async function takeBudget(env: Env, now: number): Promise<boolean> {
   try {
-    for (const [span, limit] of [[60, OPEN_BUDGET.perMinute], [86400, OPEN_BUDGET.perDay]] as const) {
+    for (const [span, limit, sliding] of [[60, OPEN_BUDGET.perMinute, true], [86400, OPEN_BUDGET.perDay, false]] as const) {
       const slot = Math.floor(now / span);
+      const prev = sliding ? `COALESCE((SELECT CAST(body AS INTEGER) FROM cache WHERE key = ?4), 0)` : "0";
       const r = await env.DB.prepare(
-        `INSERT INTO cache (key, body, expires_at) VALUES (?1, '1', ?2)
-         ON CONFLICT(key) DO UPDATE SET body = CAST(CAST(body AS INTEGER) + 1 AS TEXT) WHERE CAST(cache.body AS INTEGER) < ?3`,
-      ).bind(`budget:${span}:${slot}`, (slot + 1) * span + span, limit).run();
+        `INSERT INTO cache (key, body, expires_at) SELECT ?1, '1', ?2 WHERE ${prev} < ?3
+         ON CONFLICT(key) DO UPDATE SET body = CAST(CAST(body AS INTEGER) + 1 AS TEXT) WHERE CAST(cache.body AS INTEGER) + ${prev} < ?3`,
+      ).bind(`budget:${span}:${slot}`, (slot + 1) * span + span, limit, ...(sliding ? [`budget:${span}:${slot - 1}`] : [])).run();
       if (r.meta?.changes !== 1) return false;
     }
     return true;
@@ -281,6 +288,11 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     }
     if (built.plan && e instanceof UpstreamError && e.kind === "status" && (e.status === 401 || e.status === 403)) {
       try { await store(env, key, PLAN_MARKER, now + PLAN_TTL, lease); } catch { /* still answered */ }
+      try {
+        await env.DB.prepare(
+          "INSERT INTO cache (key, body, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3",
+        ).bind(PLAN_KEY, PLAN_MARKER, now + PLAN_TTL).run();
+      } catch { /* the token's own marker still holds */ }
       return PLAN_MARKER;
     }
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);

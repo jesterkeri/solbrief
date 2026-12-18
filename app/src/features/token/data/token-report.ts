@@ -256,20 +256,29 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy
       out.push({ detail: 'CoinGecko’s honeypot check found nothing.', title: 'Not a honeypot', tone: 'good' })
     else out.push(missing('Honeypot check'))
     const top10 = info.holders?.top10Pct ?? null
+    const holderCount = info.holders?.count ?? null
     out.push(
-      top10 === null
+      // A share with no holder count, or with no holders at all, is not data to pass (adversary r2).
+      top10 === null || holderCount === null || holderCount < 1
         ? missing('Holder concentration')
-        : top10 >= RULES.concentratedPct
-          ? {
-              detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
-              title: 'A few wallets hold most of it',
+        : holderCount <= 10
+          ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
+            {
+              detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
+              title: 'A few wallets hold all of it',
               tone: 'bad',
             }
-          : {
-              detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
-              title: 'Holdings are spread out',
-              tone: 'good',
-            },
+          : top10 >= RULES.concentratedPct
+            ? {
+                detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
+                title: 'A few wallets hold most of it',
+                tone: 'bad',
+              }
+            : {
+                detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
+                title: 'Holdings are spread out',
+                tone: 'good',
+              },
     )
     if (info.bondingCurve)
       out.push({
@@ -439,6 +448,8 @@ export type ChartStats = {
 }
 
 const CANDLES_PER_DAY = 6
+const DAY_MS = 86_400_000
+const CANDLE_MS = DAY_MS / CANDLES_PER_DAY
 // Under two days of candles there is no "week" to compare with.
 export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 
@@ -446,10 +457,15 @@ export function chartStats(cs: Candle[]): ChartStats | null {
   if (cs.length < MIN_CANDLES) return null
   const high = Math.max(...cs.map((c) => c.high))
   const last = cs[cs.length - 1]!.close
-  const recent = cs.slice(-CANDLES_PER_DAY)
-  const before = cs.slice(0, -CANDLES_PER_DAY)
+  // By time, not by count: a candle parseChart dropped must not pull an older one into "the last 24 hours" (adversary r2).
+  const lastT = cs[cs.length - 1]!.t
+  const cut = lastT - DAY_MS
+  const recent = cs.filter((c) => c.t > cut)
+  const before = cs.filter((c) => c.t <= cut)
   const volume24h = recent.reduce((s, c) => s + c.volume, 0)
-  const perDay = (before.reduce((s, c) => s + c.volume, 0) / before.length) * CANDLES_PER_DAY
+  // The earlier candles start at before[0].t and run up to the first candle of the last day (cut + one candle).
+  const beforeDays = before.length ? (cut + CANDLE_MS - before[0]!.t) / DAY_MS : 0
+  const perDay = beforeDays >= 1 ? before.reduce((s, c) => s + c.volume, 0) / beforeDays : 0
   return {
     fromHighPct: ((last - high) / high) * 100,
     high,

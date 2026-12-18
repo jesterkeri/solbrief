@@ -24,12 +24,15 @@ describe("a retry after the 429 memory but inside the lease", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-  const run = async (startAt: string, retryAt: string) => {
+  // Round 2 made the minute budget hold over any 60 seconds (the calendar minute before counts too), so the 429 is
+  // asked for in the minute after the calls (overAt) and the budget is back in the minute after that.
+  const run = async (startAt: string, retryAt: string, overAt = startAt) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.setSystemTime(new Date(startAt));
     const { db } = makeD1();
     const f = vi.fn(async () => new Response(JSON.stringify(okBody))) as unknown as typeof fetch;
     for (let i = 0; i < OPEN_BUDGET.perMinute; i++) await handleProxy(env(db), "token", u(`/coingecko/token?address=${addr(i)}`), f);
+    vi.setSystemTime(new Date(overAt));
     const over = await handleProxy(env(db), "token", u(`/coingecko/token?address=${addr(99)}`), f);
     expect(over.status).toBe(429);
     vi.setSystemTime(new Date(retryAt)); // 15 s after the 429: its 10 s memory is over, its 30 s lease is not
@@ -39,7 +42,7 @@ describe("a retry after the 429 memory but inside the lease", () => {
   };
 
   it("is not a 502 when the budget is back in the new minute", async () => {
-    const r = await run("2026-12-18T12:00:50Z", "2026-12-18T12:01:05Z");
+    const r = await run("2026-12-18T12:00:50Z", "2026-12-18T12:02:05Z", "2026-12-18T12:01:50Z");
     expect(r.status).toBe(200);
   });
 

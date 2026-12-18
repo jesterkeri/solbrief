@@ -144,8 +144,9 @@ describe("open routes through the proxy", () => {
     // Already cached: answered with no call and no budget.
     expect((await handleProxy(env(db), "token", u(`/coingecko/token?address=${addr(0)}`), f)).status).toBe(200);
     expect(f).toHaveBeenCalledTimes(OPEN_BUDGET.perMinute);
-    // The next minute has a fresh budget, once the 429's short memory and the lease have run out.
-    vi.setSystemTime(new Date("2026-12-18T12:01:05Z"));
+    // The budget is back once no 60 seconds hold 30 calls: the minute after next (the minute before counts too,
+    // adversary r2), once the 429's short memory and the lease have run out.
+    vi.setSystemTime(new Date("2026-12-18T12:02:05Z"));
     expect((await handleProxy(env(db), "token", u(`/coingecko/token?address=${addr(99)}`), f)).status).toBe(200);
   });
 

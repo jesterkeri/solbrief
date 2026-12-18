@@ -181,7 +181,7 @@ test('each warning sign fires on its own', () => {
   assert.deepEqual(bad(checks(market(), info({ freezeAuthority: 'yes' }), NOW)), ['Tokens can be frozen'])
   assert.deepEqual(bad(checks(market(), info({ honeypot: 'yes' }), NOW)), ['Flagged as a honeypot'])
   assert.deepEqual(
-    bad(checks(market(), info({ holders: { count: 5, top10Pct: RULES.concentratedPct, updatedAt: null } }), NOW)),
+    bad(checks(market(), info({ holders: { count: 5000, top10Pct: RULES.concentratedPct, updatedAt: null } }), NOW)),
     ['A few wallets hold most of it'],
   )
   assert.deepEqual(bad(checks(market(), info({ bondingCurve: true }), NOW)), ['Still on a launchpad'])
