@@ -10,12 +10,32 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/pool-ohlcv-contract-address.md
 //   /coingecko/pool   -> GET /onchain/networks/solana/pools/{pool}                 (all paid plans)
 //        https://docs.coingecko.com/reference/pool-address.md
+// Token checker (any Solana token, so these three have an open key space: see OPEN_BUDGET below):
+//   /coingecko/token     -> GET /onchain/networks/solana/tokens/{address}?include=top_pools  (all paid plans)
+//        https://docs.coingecko.com/reference/token-data-contract-address.md
+//   /coingecko/tokeninfo -> GET /onchain/networks/solana/tokens/{address}/info               (all paid plans; holders in beta)
+//        https://docs.coingecko.com/reference/token-info-contract-address.md
+//   /coingecko/search    -> GET /onchain/search/pools?query=..&network=solana&include=base_token (all paid plans)
+//        https://docs.coingecko.com/reference/search-pools.md
 
 const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
-const TTL = { price: 60, ohlcv: 300, pool: 60 } as const;
+const TTL = { price: 60, ohlcv: 300, pool: 60, token: 60, tokeninfo: 900, search: 300 } as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
+// Open routes only: CoinGecko does not know the token (remembered NOT_FOUND_TTL), or the budget is spent (BUSY_TTL).
+const NOT_FOUND_MARKER = "__not_found__";
+const BUSY_MARKER = "__busy__";
+const NOT_FOUND_TTL = 300;
+const BUSY_TTL = 10;
+const isMarker = (b: string) => b === FAILURE_MARKER || b === NOT_FOUND_MARKER || b === BUSY_MARKER;
+// The open routes take any token or query, so anyone could make every request a new cache key. Their upstream calls
+// share a budget per minute and per day (one counter row each in D1, across isolates); past it the answer is 429.
+// 3,000 a day is at most 90,000 calls a month, well inside a paid plan's monthly credits beside the collectors.
+export const OPEN_BUDGET = { perMinute: 8, perDay: 3000 } as const;
+// Rows that ran out this long ago are deleted a few at a time after an open-route call, so the table cannot grow forever.
+const PRUNE_AFTER = 3600;
+const PRUNE_ROWS = 50;
 // One refresh of a key at a time across every Worker isolate: the isolate that takes the key's lease row in D1
 // makes the call. The lease is never released early, so even if the answer cannot be stored there is at most
 // one call per key in this many seconds.
@@ -28,7 +48,26 @@ const STALE_OK = 300;
 const WAIT_MS = 400;
 const WAITS = 22;
 
-type Built = { path: string; params: Record<string, string>; ttl: number };
+type Built = { path: string; params: Record<string, string>; ttl: number; open?: boolean };
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+// A Solana address: base58 that decodes to exactly 32 bytes.
+export function isSolanaAddress(s: string): boolean {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s)) return false;
+  let n = 0n;
+  for (const ch of s) n = n * 58n + BigInt(B58.indexOf(ch));
+  let bytes = 0;
+  for (; n > 0n; n >>= 8n) bytes++;
+  for (const ch of s) { if (ch !== "1") break; bytes++; }
+  return bytes === 32;
+}
+// A name or symbol to search for: trimmed, one space between words, lower case, a leading $ dropped. An address is kept as typed.
+export function searchQuery(raw: string): string | null {
+  const t = raw.trim().replace(/\s+/g, " ");
+  if (isSolanaAddress(t)) return t;
+  const q = t.replace(/^\$/, "").toLowerCase();
+  return /^[a-z0-9][a-z0-9 ._-]{1,31}$/.test(q) ? q : null;
+}
 export class BadRequest extends Error {}
 
 export function buildUpstream(route: string, q: URLSearchParams): Built {
@@ -64,6 +103,21 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
     case "pool": {
       allowedKeys(["pool"]);
       return { path: `/onchain/networks/${NETWORK}/pools/${pool()}`, params: {}, ttl: TTL.pool };
+    }
+    case "token":
+    case "tokeninfo": {
+      allowedKeys(["address"]);
+      const a = q.get("address") ?? "";
+      if (!isSolanaAddress(a)) throw new BadRequest("bad address");
+      return route === "token"
+        ? { path: `/onchain/networks/${NETWORK}/tokens/${a}`, params: { include: "top_pools" }, ttl: TTL.token, open: true }
+        : { path: `/onchain/networks/${NETWORK}/tokens/${a}/info`, params: {}, ttl: TTL.tokeninfo, open: true };
+    }
+    case "search": {
+      allowedKeys(["query"]);
+      const query = searchQuery(q.get("query") ?? "");
+      if (!query) throw new BadRequest("bad query");
+      return { path: "/onchain/search/pools", params: { query, network: NETWORK, include: "base_token", page: "1" }, ttl: TTL.search, open: true };
     }
     default:
       throw new BadRequest("not found");
@@ -103,6 +157,8 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
 }
 
 function answer(body: string | null, state: State, ttl: number): Response {
+  if (body === NOT_FOUND_MARKER) return json(JSON.stringify({ error: "token not found" }), 404, { "cache-control": "no-store" });
+  if (body === BUSY_MARKER) return json(JSON.stringify({ error: "busy" }), 429, { "cache-control": "no-store", "retry-after": String(BUSY_TTL * 3) });
   if (body === null || body === FAILURE_MARKER) return err(502, "upstream unavailable");
   return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}` });
 }
@@ -140,15 +196,39 @@ const store = (env: Env, key: string, body: string, expires: number, lease: stri
 
 async function refresh(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<Refreshed> {
   const lease = await takeLease(env, key, now);
-  if (lease) return { body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl), state: "MISS" };
+  if (lease) {
+    if (built.open && !(await takeBudget(env, now))) {
+      try { await store(env, key, BUSY_MARKER, now + BUSY_TTL, lease); } catch { /* the 429 still goes out */ }
+      return { body: BUSY_MARKER, state: "MISS" };
+    }
+    return { body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl), state: "MISS" };
+  }
   const stale = await cached(env, key, now - STALE_OK);
-  if (stale !== null && stale !== FAILURE_MARKER) return { body: stale, state: "STALE" };
+  if (stale !== null && !isMarker(stale)) return { body: stale, state: "STALE" };
   for (let i = 0; i < WAITS; i++) {
     await new Promise((r) => setTimeout(r, WAIT_MS));
     const body = await cached(env, key, now);
     if (body !== null) return { body, state: "SHARED" };
   }
   return { body: null, state: "MISS" };
+}
+
+// One upstream call from the open routes' budget, or false when this minute's or this day's is spent. Any doubt is a no.
+async function takeBudget(env: Env, now: number): Promise<boolean> {
+  try {
+    for (const [span, limit] of [[60, OPEN_BUDGET.perMinute], [86400, OPEN_BUDGET.perDay]] as const) {
+      const slot = Math.floor(now / span);
+      const r = await env.DB.prepare(
+        `INSERT INTO cache (key, body, expires_at) VALUES (?1, '1', ?2)
+         ON CONFLICT(key) DO UPDATE SET body = CAST(CAST(body AS INTEGER) + 1 AS TEXT) WHERE CAST(cache.body AS INTEGER) < ?3`,
+      ).bind(`budget:${span}:${slot}`, (slot + 1) * span + span, limit).run();
+      if (r.meta?.changes !== 1) return false;
+    }
+    return true;
+  } catch (e) {
+    console.error(`[proxy] budget failed: ${(e as Error)?.name}`);
+    return false;
+  }
 }
 
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
@@ -160,6 +240,11 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
     body = JSON.stringify(json);
   } catch (e) {
+    // An open route asking about a token CoinGecko does not have gets a 404: that is an answer, not a failure.
+    if (built.open && e instanceof UpstreamError && e.kind === "status" && e.status === 404) {
+      try { await store(env, key, NOT_FOUND_MARKER, now + NOT_FOUND_TTL, lease); } catch { /* still answered */ }
+      return NOT_FOUND_MARKER;
+    }
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {
       await store(env, key, FAILURE_MARKER, now + FAILURE_TTL, lease);
@@ -171,6 +256,11 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
   } catch (e) {
     // Upstream answered; a cache write failure must not turn that into an error for the client.
     console.error(`[proxy:${route}] cache write failed: ${(e as Error)?.name}`);
+  }
+  if (built.open) {
+    try {
+      await env.DB.prepare("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE expires_at < ?1 LIMIT ?2)").bind(now - PRUNE_AFTER, PRUNE_ROWS).run();
+    } catch { /* pruning is housekeeping */ }
   }
   return body;
 }
