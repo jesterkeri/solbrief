@@ -9,6 +9,7 @@ const mockUpdates = {
   fetchUpdateAsync: jest.fn(async () => ({ isNew: true })),
   isEnabled: true,
   pending: false,
+  updateId: 'u1',
   reloadAsync: jest.fn(async () => undefined),
 }
 jest.mock('expo-updates', () => ({
@@ -18,7 +19,10 @@ jest.mock('expo-updates', () => ({
   checkForUpdateAsync: () => mockUpdates.checkForUpdateAsync(),
   fetchUpdateAsync: () => mockUpdates.fetchUpdateAsync(),
   reloadAsync: () => mockUpdates.reloadAsync(),
-  useUpdates: () => ({ isUpdatePending: mockUpdates.pending }),
+  useUpdates: () => ({
+    downloadedUpdate: mockUpdates.pending ? { updateId: mockUpdates.updateId } : undefined,
+    isUpdatePending: mockUpdates.pending,
+  }),
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
@@ -30,6 +34,7 @@ let now: number
 beforeEach(() => {
   mockUpdates.isEnabled = true
   mockUpdates.pending = false
+  mockUpdates.updateId = 'u1'
   mockUpdates.checkForUpdateAsync.mockReset().mockResolvedValue({ isAvailable: false })
   mockUpdates.fetchUpdateAsync.mockReset().mockResolvedValue({ isNew: true })
   mockUpdates.reloadAsync.mockReset().mockResolvedValue(undefined)
@@ -116,4 +121,14 @@ test('a check that finds nothing downloads nothing, and a failed check is quiet 
   now += CHECK_EVERY_MS
   await backToApp()
   expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(3)
+})
+
+test('after Later, a newer version downloaded in the same session shows the card again', async () => {
+  mockUpdates.pending = true
+  const view = await render(<ShellUiUpdateBanner />)
+  await fireEvent.press(screen.getByText('Later'))
+  expect(screen.queryByText('A new version of Sol Brief is ready')).toBeNull()
+  mockUpdates.updateId = 'u2'
+  await view.rerender(<ShellUiUpdateBanner />)
+  expect(screen.getByText('A new version of Sol Brief is ready')).toBeTruthy()
 })

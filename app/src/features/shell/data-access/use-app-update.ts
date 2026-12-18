@@ -12,8 +12,10 @@ export const CHECK_EVERY_MS = 30 * 60_000
 export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
 
 export function useAppUpdate(): AppUpdate {
-  const { isUpdatePending } = Updates.useUpdates()
-  const [dismissed, setDismissed] = useState(false)
+  const { downloadedUpdate, isUpdatePending } = Updates.useUpdates()
+  // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again.
+  const pendingId = downloadedUpdate?.updateId ?? 'pending'
+  const [dismissed, setDismissed] = useState<string | null>(null)
   const [restarting, setRestarting] = useState(false)
   // Launch is a check (expo-updates does it), so the first one here waits CHECK_EVERY_MS from mount.
   const lastCheck = useRef(0)
@@ -24,13 +26,18 @@ export function useAppUpdate(): AppUpdate {
     if (!Updates.isEnabled) return
     lastCheck.current = Date.now()
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || checking.current || Date.now() - lastCheck.current < CHECK_EVERY_MS) return
+      // A clock set back makes the time since the last check negative: that is due too, so the check never goes
+      // silent until the clock catches up (adversary r1).
+      const since = Date.now() - lastCheck.current
+      if (state !== 'active' || checking.current || (since >= 0 && since < CHECK_EVERY_MS)) return
       checking.current = true
       lastCheck.current = Date.now()
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
-          if (found.isAvailable) await Updates.fetchUpdateAsync()
+          // A roll back to the build's own version (how a bad update is pulled) reports isAvailable false: it is
+          // fetched too (adversary r1).
+          if (found.isAvailable || found.isRollBackToEmbedded) await Updates.fetchUpdateAsync()
         } catch {
           // No network or the update server is down: the next launch or the next return to the app tries again.
         } finally {
@@ -42,8 +49,8 @@ export function useAppUpdate(): AppUpdate {
   }, [])
 
   return {
-    later: () => setDismissed(true),
-    ready: Updates.isEnabled && isUpdatePending && !dismissed,
+    later: () => setDismissed(pendingId),
+    ready: Updates.isEnabled && isUpdatePending && dismissed !== pendingId,
     restart: () => {
       setRestarting(true)
       // A failed reload leaves the downloaded update for the next cold start, which still applies it.

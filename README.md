@@ -428,6 +428,12 @@ cd app
 eas update --channel preview --environment preview --message "What changed"
 ```
 
+The runtime version is computed where the command runs, and the Firebase file `app/google-services.json` is part of it, so publish from a checkout that has the same file the build used. Before publishing, check that the runtime version matches the one on the build's page at expo.dev; if it does not, the update would reach no phone:
+
+```bash
+npx expo-updates runtimeversion:resolve --platform android   # prints {"runtimeVersion": "…", …}
+```
+
 Only JavaScript and images travel this way. A change to native code (a new native package, a permission) changes the fingerprint and needs a new APK, and a phone with a build from before `expo-updates` was added needs that newer APK once.
 
 ## Designed, not built yet
