@@ -224,6 +224,17 @@ function Report({ address }: { address: string }) {
   const now = market.dataUpdatedAt
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />
+  // A report already on screen stays when reading it again fails; it says so, with Try again (adversary r6).
+  if (market.data && market.error)
+    return (
+      <View style={{ gap: 12 }}>
+        <Body
+          muted
+        >{`Could not update just now, so these figures are from ${new Date(now).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.`}</Body>
+        <MainButton kind="quiet" label="Try again" onPress={() => void market.refetch()} />
+        <Loaded info={info} m={market.data} now={now} />
+      </View>
+    )
   if (market.error)
     return <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
   if (!market.data) {
@@ -261,6 +272,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
             searches.flatMap((s) => s.data ?? []),
           )
         : undefined
+  const searchError = searches.find((s) => s.error)?.error ?? null
   const i: TokenInfo | null = info.data ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
@@ -299,6 +311,14 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
             <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
           ))}
         </Box>
+        {searchError ? (
+          // The look-alike search can be tried again on its own (adversary r6).
+          <Failed
+            error={searchError}
+            retry={() => searches.forEach((s) => s.error && void s.refetch())}
+            title="The search for look-alike names did not load"
+          />
+        ) : null}
       </Section>
       <Week m={m} />
       <Holders address={m.address} />

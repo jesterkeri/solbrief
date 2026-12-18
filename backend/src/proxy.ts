@@ -229,7 +229,7 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
   if (lease) {
     // Pruning runs on every open-route refresh, called or refused, so lookups over budget cannot outgrow it.
     if (built.open) await prune(env, now);
-    if (built.open && !(await takeBudget(env, now))) {
+    if (built.open && !(await takeBudget(env))) {
       // Others asking meanwhile get the 429 too. No call was made, so the lease is given back: a retry once the
       // marker has run out asks the budget again instead of waiting on a lease that guards nothing (adversary r1).
       try { await store(env, key, BUSY_MARKER, now + BUSY_TTL, lease); } catch { /* the 429 still goes out */ }
@@ -254,7 +254,10 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
 // The minute counts the calendar minute before it too: any 60 seconds lie within two calendar minutes, so no 60
 // seconds hold more than perMinute calls (adversary r2: 30 at 12:00:59 and 30 at 12:01:00 all went out). The day is
 // the calendar day. Each counter row lives one span past its own, so the minute before is still there to read.
-async function takeBudget(env: Env, now: number): Promise<boolean> {
+// The slot is the minute the call goes out in, read now, not when the request arrived: a request slowed by D1 must
+// not count its call in a minute that is already over (adversary r6).
+async function takeBudget(env: Env): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000);
   try {
     for (const [span, limit, sliding] of [[60, OPEN_BUDGET.perMinute, true], [86400, OPEN_BUDGET.perDay, false]] as const) {
       const slot = Math.floor(now / span);

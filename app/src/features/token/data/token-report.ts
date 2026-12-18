@@ -142,7 +142,8 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     pools.push({
       address: poolAddress,
       buyers24h: buyers,
-      change24h: move !== null && move >= -100 ? move : null,
+      // -100% means a price of zero: beside a price above zero it is contradictory, so not reported (adversary r6).
+      change24h: move !== null && move > -100 ? move : null,
       createdAt: poolDate(pa.pool_created_at),
       name: str(pa.name) ?? poolAddress,
       reserveUsd: money(pa.reserve_in_usd),
