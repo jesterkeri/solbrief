@@ -191,3 +191,78 @@ describe("open routes through the proxy", () => {
     expect(keys).toContain("/recent");
   });
 });
+
+describe("token analytics routes: chart, holders, holderchart", () => {
+  it("build fixed upstream paths from validated addresses", () => {
+    expect(buildUpstream("chart", new URLSearchParams({ pool: WSOL, token: JUP }))).toEqual({
+      path: `/onchain/networks/solana/pools/${WSOL}/ohlcv/hour`,
+      params: { aggregate: "4", limit: "42", currency: "usd", token: JUP, include_empty_intervals: "true" },
+      ttl: 900, open: true,
+    });
+    expect(buildUpstream("holders", new URLSearchParams({ address: JUP }))).toEqual({
+      path: `/onchain/networks/solana/tokens/${JUP}/top_holders`, params: { holders: "10" }, ttl: 900, open: true, plan: true,
+    });
+    expect(buildUpstream("holderchart", new URLSearchParams({ address: JUP }))).toEqual({
+      path: `/onchain/networks/solana/tokens/${JUP}/holders_chart`, params: { days: "30" }, ttl: 3600, open: true, plan: true,
+    });
+  });
+
+  it("refuse a bad address, a missing one, or any other parameter", () => {
+    for (const q of [`pool=${WSOL}`, `token=${JUP}`, `pool=${WSOL}x&token=${JUP}`, `pool=${WSOL}&token=../x`,
+      `pool=${WSOL}&token=${JUP}&limit=1000`, `pool=${WSOL}&token=${JUP}&pool=${JUP}`]) {
+      expect(() => buildUpstream("chart", new URLSearchParams(q))).toThrow();
+    }
+    for (const route of ["holders", "holderchart"]) {
+      for (const q of ["", `address=${JUP}x`, `address=${JUP}&holders=max`, `address=${JUP}&days=max`]) {
+        expect(() => buildUpstream(route, new URLSearchParams(q))).toThrow();
+      }
+    }
+  });
+
+  it("a route the plan does not include answers 403, remembered for an hour, and costs no more calls", async () => {
+    const { db } = makeD1();
+    const f = upstream(() => new Response(JSON.stringify({ status: { error_code: 10005 } }), { status: 401 }));
+    const r1 = await handleProxy(env(db), "holders", u(`/coingecko/holders?address=${JUP}`), f);
+    expect(r1.status).toBe(403);
+    expect(await r1.json()).toEqual({ error: "not on plan" });
+    expect(r1.headers.get("cache-control")).toBe("no-store");
+    const r2 = await handleProxy(env(db), "holders", u(`/coingecko/holders?address=${JUP}`), f);
+    expect(r2.status).toBe(403);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(await r2.text())).not.toContain("SENTINEL_KEY_123");
+  });
+
+  it("a 401 on a route every plan has is a failure, not 'not on plan'", async () => {
+    const { db } = makeD1();
+    const f = upstream(() => new Response("{}", { status: 401 }));
+    const r = await handleProxy(env(db), "chart", u(`/coingecko/chart?pool=${WSOL}&token=${JUP}`), f);
+    expect(r.status).toBe(502);
+  });
+
+  it("each route draws on the shared budget", async () => {
+    const { db } = makeD1();
+    const f = ok();
+    for (let i = 0; i < OPEN_BUDGET.perMinute; i++) {
+      const route = ["chart", "holders", "holderchart"][i % 3]!;
+      const q = route === "chart" ? `pool=${addr(i)}&token=${JUP}` : `address=${addr(i)}`;
+      expect((await handleProxy(env(db), route, u(`/coingecko/${route}?${q}`), f)).status).toBe(200);
+    }
+    expect((await handleProxy(env(db), "holders", u(`/coingecko/holders?address=${addr(999)}`), f)).status).toBe(429);
+    expect(f).toHaveBeenCalledTimes(OPEN_BUDGET.perMinute);
+  });
+
+  it("the upstream URL carries the validated values and the key only in its header", async () => {
+    const { db } = makeD1();
+    const seen: string[] = [];
+    const f = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push(String(url));
+      expect(new Headers(init?.headers).get("x-cg-pro-api-key")).toBe("SENTINEL_KEY_123");
+      return new Response(JSON.stringify(okBody));
+    }) as unknown as typeof fetch;
+    await handleProxy(env(db), "chart", u(`/coingecko/chart?pool=${WSOL}&token=${JUP}`), f);
+    const url = new URL(seen[0]!);
+    expect(url.pathname).toBe(`/api/v3/onchain/networks/solana/pools/${WSOL}/ohlcv/hour`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ aggregate: "4", limit: "42", currency: "usd", token: JUP, include_empty_intervals: "true" });
+    expect(seen[0]).not.toContain("SENTINEL_KEY_123");
+  });
+});

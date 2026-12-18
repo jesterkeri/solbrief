@@ -17,22 +17,35 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/token-info-contract-address.md
 //   /coingecko/search    -> GET /onchain/search/pools?query=..&network=solana&include=base_token (all paid plans)
 //        https://docs.coingecko.com/reference/search-pools.md
+//   /coingecko/chart     -> GET /onchain/networks/solana/pools/{pool}/ohlcv/hour, 4 h candles for 7 days, priced in
+//                           the checked token (token=<address>)                                         (all paid plans)
+//        https://docs.coingecko.com/reference/pool-ohlcv-contract-address.md
+//   /coingecko/holders     -> GET /onchain/networks/solana/tokens/{address}/top_holders?holders=10 (Analyst and above)
+//        https://docs.coingecko.com/reference/top-token-holders-token-address.md
+//   /coingecko/holderchart -> GET /onchain/networks/solana/tokens/{address}/holders_chart?days=30 (Analyst and above)
+//        https://docs.coingecko.com/reference/token-holders-chart-token-address.md
+//   The last two answer 403 "not on plan" while CoinGecko refuses them for the key's plan (remembered PLAN_TTL).
 
 const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
-const TTL = { price: 60, ohlcv: 300, pool: 60, token: 60, tokeninfo: 900, search: 300 } as const;
+const TTL = { price: 60, ohlcv: 300, pool: 60, token: 60, tokeninfo: 900, search: 300, chart: 900, holders: 900, holderchart: 3600 } as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
 // Open routes only: CoinGecko does not know the token (remembered NOT_FOUND_TTL), or the budget is spent (BUSY_TTL).
 const NOT_FOUND_MARKER = "__not_found__";
 const BUSY_MARKER = "__busy__";
+// A route the key's plan does not include (CoinGecko answers 401 or 403): remembered, so it is not asked every time.
+const PLAN_MARKER = "__not_on_plan__";
 const NOT_FOUND_TTL = 300;
 const BUSY_TTL = 10;
-const isMarker = (b: string) => b === FAILURE_MARKER || b === NOT_FOUND_MARKER || b === BUSY_MARKER;
+const PLAN_TTL = 3600;
+const isMarker = (b: string) => b === FAILURE_MARKER || b === NOT_FOUND_MARKER || b === BUSY_MARKER || b === PLAN_MARKER;
 // The open routes take any token or query, so anyone could make every request a new cache key. Their upstream calls
 // share a budget per minute and per day (one counter row each in D1, across isolates); past it the answer is 429.
 // 3,000 a day is at most 90,000 calls a month, well inside a paid plan's monthly credits beside the collectors.
-export const OPEN_BUDGET = { perMinute: 8, perDay: 3000 } as const;
+// A first look at a token costs up to six calls (token, info, chart, holders, holder chart, look-alike search), so the
+// minute allows about five new tokens; the day is the cap that protects the plan.
+export const OPEN_BUDGET = { perMinute: 30, perDay: 3000 } as const;
 // Rows that ran out this long ago are deleted a few at a time after an open-route call, so the table cannot grow forever.
 const PRUNE_AFTER = 3600;
 const PRUNE_ROWS = 50;
@@ -48,7 +61,7 @@ const STALE_OK = 300;
 const WAIT_MS = 400;
 const WAITS = 22;
 
-type Built = { path: string; params: Record<string, string>; ttl: number; open?: boolean };
+type Built = { path: string; params: Record<string, string>; ttl: number; open?: boolean; plan?: boolean };
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 // A Solana address: base58 that decodes to exactly 32 bytes.
@@ -105,13 +118,26 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       return { path: `/onchain/networks/${NETWORK}/pools/${pool()}`, params: {}, ttl: TTL.pool };
     }
     case "token":
-    case "tokeninfo": {
+    case "tokeninfo":
+    case "holders":
+    case "holderchart": {
       allowedKeys(["address"]);
       const a = q.get("address") ?? "";
       if (!isSolanaAddress(a)) throw new BadRequest("bad address");
-      return route === "token"
-        ? { path: `/onchain/networks/${NETWORK}/tokens/${a}`, params: { include: "top_pools" }, ttl: TTL.token, open: true }
-        : { path: `/onchain/networks/${NETWORK}/tokens/${a}/info`, params: {}, ttl: TTL.tokeninfo, open: true };
+      const t = `/onchain/networks/${NETWORK}/tokens/${a}`;
+      if (route === "token") return { path: t, params: { include: "top_pools" }, ttl: TTL.token, open: true };
+      if (route === "tokeninfo") return { path: `${t}/info`, params: {}, ttl: TTL.tokeninfo, open: true };
+      if (route === "holders") return { path: `${t}/top_holders`, params: { holders: "10" }, ttl: TTL.holders, open: true, plan: true };
+      return { path: `${t}/holders_chart`, params: { days: "30" }, ttl: TTL.holderchart, open: true, plan: true };
+    }
+    case "chart": {
+      allowedKeys(["pool", "token"]);
+      const p = q.get("pool") ?? "";
+      const t = q.get("token") ?? "";
+      if (!isSolanaAddress(p) || !isSolanaAddress(t)) throw new BadRequest("bad address");
+      // 42 candles of 4 hours = 7 days; empty intervals filled, so the candles are evenly spaced.
+      const params = { aggregate: "4", limit: "42", currency: "usd", token: t, include_empty_intervals: "true" };
+      return { path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/hour`, params, ttl: TTL.chart, open: true };
     }
     case "search": {
       allowedKeys(["query"]);
@@ -158,6 +184,7 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
 
 function answer(body: string | null, state: State, ttl: number): Response {
   if (body === NOT_FOUND_MARKER) return json(JSON.stringify({ error: "token not found" }), 404, { "cache-control": "no-store" });
+  if (body === PLAN_MARKER) return json(JSON.stringify({ error: "not on plan" }), 403, { "cache-control": "no-store" });
   if (body === BUSY_MARKER) return json(JSON.stringify({ error: "busy" }), 429, { "cache-control": "no-store", "retry-after": String(BUSY_TTL * 3) });
   if (body === null || body === FAILURE_MARKER) return err(502, "upstream unavailable");
   return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}` });
@@ -197,8 +224,15 @@ const store = (env: Env, key: string, body: string, expires: number, lease: stri
 async function refresh(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<Refreshed> {
   const lease = await takeLease(env, key, now);
   if (lease) {
+    // Pruning runs on every open-route refresh, called or refused, so lookups over budget cannot outgrow it.
+    if (built.open) await prune(env, now);
     if (built.open && !(await takeBudget(env, now))) {
+      // Others asking meanwhile get the 429 too. No call was made, so the lease is given back: a retry once the
+      // marker has run out asks the budget again instead of waiting on a lease that guards nothing (adversary r1).
       try { await store(env, key, BUSY_MARKER, now + BUSY_TTL, lease); } catch { /* the 429 still goes out */ }
+      try {
+        await env.DB.prepare("DELETE FROM cache WHERE key = ?1 AND body = ?2").bind(`lease:${key}`, lease).run();
+      } catch { /* the lease runs out by itself */ }
       return { body: BUSY_MARKER, state: "MISS" };
     }
     return { body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl), state: "MISS" };
@@ -245,6 +279,10 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
       try { await store(env, key, NOT_FOUND_MARKER, now + NOT_FOUND_TTL, lease); } catch { /* still answered */ }
       return NOT_FOUND_MARKER;
     }
+    if (built.plan && e instanceof UpstreamError && e.kind === "status" && (e.status === 401 || e.status === 403)) {
+      try { await store(env, key, PLAN_MARKER, now + PLAN_TTL, lease); } catch { /* still answered */ }
+      return PLAN_MARKER;
+    }
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {
       await store(env, key, FAILURE_MARKER, now + FAILURE_TTL, lease);
@@ -257,10 +295,11 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     // Upstream answered; a cache write failure must not turn that into an error for the client.
     console.error(`[proxy:${route}] cache write failed: ${(e as Error)?.name}`);
   }
-  if (built.open) {
-    try {
-      await env.DB.prepare("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE expires_at < ?1 LIMIT ?2)").bind(now - PRUNE_AFTER, PRUNE_ROWS).run();
-    } catch { /* pruning is housekeeping */ }
-  }
   return body;
+}
+
+async function prune(env: Env, now: number): Promise<void> {
+  try {
+    await env.DB.prepare("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE expires_at < ?1 LIMIT ?2)").bind(now - PRUNE_AFTER, PRUNE_ROWS).run();
+  } catch { /* pruning is housekeeping */ }
 }
