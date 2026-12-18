@@ -18,8 +18,11 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   // json_valid guards a row whose evidence is not JSON; such a row has no listing type and is a bounty by default.
   const kind = `CASE WHEN json_valid(evidence) THEN json_extract(evidence, '$.listingType') END`;
   // Rows whose stored JSON cannot be read are left out before the limit, so they never take a readable row's place
-  // (adversary r1). rowToEvent parses subject, evidence and, when set, requirements.
-  const readable = `json_valid(subject) AND json_valid(evidence) AND (requirements IS NULL OR requirements = '' OR json_valid(requirements))`;
+  // (adversary r1). rowToEvent parses subject, evidence and, when set, requirements. The app drops an event whose
+  // subject or evidence is valid JSON but not an object, so those are left out here too (adversary r2). The CASE
+  // keeps json_type away from malformed JSON, where it would raise an error.
+  const isObject = (col: string) => `(CASE WHEN json_valid(${col}) THEN json_type(${col}) END) = 'object'`;
+  const readable = `${isObject("subject")} AND ${isObject("evidence")} AND (requirements IS NULL OR requirements = '' OR json_valid(requirements))`;
   const open = `type = 'opportunity' AND ((deadline IS NULL AND observed_at > ?2) OR deadline > ?1) AND ${readable}`;
   const listings = (cond: string) =>
     env.DB.prepare(

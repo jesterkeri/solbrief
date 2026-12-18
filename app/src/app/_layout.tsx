@@ -23,6 +23,8 @@ function AppTabs() {
 
   return (
     <Tabs
+      // Back from a page opened on another tab returns to that tab, not to the first one (adversary r2: back from an event opened on Discover landed on Brief).
+      backBehavior="history"
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor } }}
       tabBar={(props) => <ShellUiTabBar {...props} />}
     >
