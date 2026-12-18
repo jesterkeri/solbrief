@@ -65,6 +65,10 @@ const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
   return Number.isFinite(n) ? n : null
 }
+const money = (v: unknown): number | null => {
+  const n = num(v)
+  return n !== null && n >= 0 ? n : null
+}
 const count = (v: unknown): number | null => {
   const n = num(v)
   return n !== null && n >= 0 && Number.isInteger(n) ? n : null
@@ -107,7 +111,7 @@ export function parseSearch(body: unknown): TokenHit[] {
     const base = idAddress(obj(obj(obj(obj(p)?.relationships)?.base_token)?.data)?.id)
     const t = base ? tokens.get(base) : undefined
     if (!base || !t) continue
-    const reserve = num(obj(obj(p)?.attributes)?.reserve_in_usd)
+    const reserve = money(obj(obj(p)?.attributes)?.reserve_in_usd)
     const seen = out.get(base)
     if (!seen) out.set(base, { address: base, liquidityUsd: reserve, ...t })
     else if (reserve !== null && (seen.liquidityUsd === null || reserve > seen.liquidityUsd))
@@ -141,9 +145,9 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
       change24h: move !== null && move >= -100 ? move : null,
       createdAt: poolDate(pa.pool_created_at),
       name: str(pa.name) ?? poolAddress,
-      reserveUsd: num(pa.reserve_in_usd),
+      reserveUsd: money(pa.reserve_in_usd),
       sellers24h: sellers,
-      volume24h: num(obj(pa.volume_usd)?.h24),
+      volume24h: money(obj(pa.volume_usd)?.h24),
     })
   }
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
@@ -152,14 +156,14 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     address,
     change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
     coingeckoId: str(a.coingecko_coin_id),
-    fdvUsd: num(a.fdv_usd),
-    liquidityUsd: num(a.total_reserve_in_usd),
-    marketCapUsd: num(a.market_cap_usd),
+    fdvUsd: money(a.fdv_usd),
+    liquidityUsd: money(a.total_reserve_in_usd),
+    marketCapUsd: money(a.market_cap_usd),
     name: str(a.name) ?? symbol,
     pools,
     priceUsd: price !== null && price > 0 ? price : null,
     symbol,
-    volume24h: num(obj(a.volume_usd)?.h24),
+    volume24h: money(obj(a.volume_usd)?.h24),
   }
 }
 
@@ -202,11 +206,13 @@ export const RULES = {
 
 export type Check = { detail: string; title: string; tone: 'bad' | 'good' | 'unknown' }
 
+// The unit is picked after rounding, so $999,999 is $1.00M, not $1000.0K; under $1,000 it shows cents, so $0.40 is
+// not $0 (adversary r4).
 export const usd = (n: number): string => {
-  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`
-  return `$${n.toFixed(n >= 1 ? 2 : 0)}`
+  if (n >= 999_995_000) return `$${(n / 1e9).toFixed(2)}B`
+  if (n >= 999_950) return `$${(n / 1e6).toFixed(2)}M`
+  if (n >= 999.995) return `$${(n / 1e3).toFixed(1)}K`
+  return `$${n.toFixed(2)}`
 }
 
 const DAY = 86_400_000
@@ -265,7 +271,10 @@ export function checks(m: TokenMarket, info: TokenInfo | null, now: number, copy
     const holderCount = info.holders?.count ?? null
     out.push(
       // A share with no holder count, or with no holders at all, is not data to pass (adversary r2).
-      top10 === null || holderCount === null || holderCount < 1
+      top10 === null ||
+        holderCount === null ||
+        holderCount < 1 ||
+        (holderCount > 10 && top10 < 1000 / holderCount - 0.05)
         ? missing('Holder concentration')
         : holderCount <= 10
           ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
@@ -362,7 +371,12 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
   const title = 'Name copies'
   if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-  const own = m.pools[0]?.reserveUsd ?? m.liquidityUsd ?? 0
+  // This token's liquidity is what its listed pools hold together (the pools the report shows), or CoinGecko's total
+  // when no pool has a figure. Not one pool alone (adversary r4), and unknown is never zero.
+  const reserves = m.pools.map((p) => p.reserveUsd).filter((r): r is number => r !== null)
+  const own = reserves.length ? reserves.reduce((a, b) => a + b, 0) : m.liquidityUsd
+  if (own === null)
+    return { detail: 'CoinGecko did not report this token’s liquidity to compare.', title, tone: 'unknown' }
   const bigger = hits
     .filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
     .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= Math.max(own, 1) * COPY_RATIO)
@@ -381,7 +395,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
       tone: 'good',
     }
   return {
-    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} here, and this one is not listed on CoinGecko. Check you have the right address.`,
+    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} in this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
     title: 'May be a copy of another token',
     tone: 'bad',
   }
@@ -463,6 +477,8 @@ export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 
 export function chartStats(cs: Candle[]): ChartStats | null {
   if (cs.length < MIN_CANDLES) return null
+  // Empty intervals come back as flat candles with no volume: a week of them is no trading to read (adversary r4).
+  if (!cs.some((c) => c.volume > 0)) return null
   const high = Math.max(...cs.map((c) => c.high))
   const last = cs[cs.length - 1]!.close
   // By time, not by count: a candle parseChart dropped must not pull an older one into "the last 24 hours" (adversary r2).
