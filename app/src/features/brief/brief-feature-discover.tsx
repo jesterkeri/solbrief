@@ -9,6 +9,8 @@ import {
   useDiscoverLists,
   useMovers,
   useTrending,
+  type DiscoverListKey,
+  type DiscoverLists,
   type Mover,
   type TrendingPool,
 } from '@/features/brief/data/discover-api'
@@ -45,11 +47,17 @@ function openEvent(id: string) {
 // What one section shows: a spinner while it loads, the error with a way to retry, a line when nothing came back,
 // or the rows. Each section has its own, so one failing feed never hides the others.
 type Feed = { data: unknown; error: Error | null; isFetching: boolean; isPending: boolean; refetch: () => unknown }
-// One list of the shared /discover answer: a list that came back unreadable is its own section's error alone.
-const partOf = (feed: Feed, list: BriefEvent[] | null | undefined): Feed =>
-  feed.data && list === null
-    ? { ...feed, data: undefined, error: new Error('This list from the server was not in the expected shape.') }
-    : feed
+// One list of the shared /discover answer: a list that came back unreadable is its own section's error alone, with
+// the rows it showed before still there when it had some (then the section says it could not update).
+const partOf = (feed: Feed, key: DiscoverListKey): Feed => {
+  const L = feed.data as DiscoverLists | undefined
+  if (!L?.unreadable.includes(key)) return feed
+  return {
+    ...feed,
+    data: L[key] ?? undefined,
+    error: new Error('This list from the server was not in the expected shape.'),
+  }
+}
 function Feeding({
   children,
   empty,
@@ -381,7 +389,7 @@ export function BriefFeatureDiscover() {
           <Section title="Open opportunities">
             <Feeding
               empty="No open bounty or hackathon right now."
-              feed={partOf(lists, L?.opportunities)}
+              feed={partOf(lists, 'opportunities')}
               isEmpty={!L?.opportunities?.length}
               what="the opportunities"
             >
@@ -391,7 +399,7 @@ export function BriefFeatureDiscover() {
           <Section title="Solana jobs">
             <Feeding
               empty="No open Superteam project right now."
-              feed={partOf(lists, L?.jobs)}
+              feed={partOf(lists, 'jobs')}
               isEmpty={!L?.jobs?.length}
               what="the jobs"
             >
@@ -410,7 +418,7 @@ export function BriefFeatureDiscover() {
         <Section title="New SDK releases">
           <Feeding
             empty="No new major release in the last 30 days."
-            feed={partOf(lists, L?.sdk)}
+            feed={partOf(lists, 'sdk')}
             isEmpty={!L?.sdk?.length}
             what="the releases"
           >

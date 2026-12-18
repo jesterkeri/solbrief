@@ -169,7 +169,13 @@ describe('parsers', () => {
     const d = parseDiscover({ ...OK.lists, opportunities: [listing('ok'), { id: 5 }, null] })
     expect(d.opportunities!.map((e: { id: string }) => e.id)).toEqual(['ok'])
     // Only that section fails; the others still show (adversary r3).
-    expect(parseDiscover({ now: NOW, jobs: [], sdk: [] })).toEqual({ jobs: [], now: NOW, opportunities: null, sdk: [] })
+    expect(parseDiscover({ now: NOW, jobs: [], sdk: [] })).toEqual({
+      jobs: [],
+      now: NOW,
+      opportunities: null,
+      sdk: [],
+      unreadable: ['opportunities'],
+    })
     expect(() => parseDiscover(null)).toThrow(/not in the expected shape/)
     expect(() => parseDiscover({ ...OK.lists, now: 5 })).toThrow(/not in the expected shape/)
   })

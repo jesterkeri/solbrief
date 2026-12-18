@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
@@ -7,8 +7,12 @@ import { parseBrief, type BriefEvent } from './brief-types'
 // backend: /discover is what it stored (Superteam listings, SDK majors), the other two are CoinGecko through its proxy.
 
 // A list that is not a list is null: that section shows an error and the other two still show (adversary r3).
+// `unreadable` names the lists that came back unreadable this time; on a refresh, their rows from before are kept
+// in place of null, so the section says it could not update instead of dropping what it showed (adversary r4).
+export type DiscoverListKey = 'jobs' | 'opportunities' | 'sdk'
 export type DiscoverLists = {
   jobs: BriefEvent[] | null
+  unreadable: DiscoverListKey[]
   now: string
   opportunities: BriefEvent[] | null
   sdk: BriefEvent[] | null
@@ -59,12 +63,21 @@ function events(body: Record<string, unknown>, key: string, now: string): BriefE
 export function parseDiscover(body: unknown): DiscoverLists {
   if (!isObj(body) || typeof body.now !== 'string')
     throw new Error('The list from the server was not in the expected shape.')
-  return {
+  const out = {
     jobs: events(body, 'jobs', body.now),
     now: body.now,
     opportunities: events(body, 'opportunities', body.now),
     sdk: events(body, 'sdk', body.now),
   }
+  const keys: DiscoverListKey[] = ['jobs', 'opportunities', 'sdk']
+  return { ...out, unreadable: keys.filter((k) => out[k] === null) }
+}
+
+// A list that came back unreadable keeps the rows it had before, still marked unreadable.
+export function keepShown(next: DiscoverLists, before: DiscoverLists | undefined): DiscoverLists {
+  const out = { ...next }
+  for (const k of next.unreadable) out[k] = before?.[k] ?? null
+  return out
 }
 
 // CoinGecko's trending pools of Solana (onchain/networks/solana/trending_pools), in its own order.
@@ -144,6 +157,11 @@ function useFeed<T>(key: string, path: string, what: string, parse: (body: unkno
   })
 }
 
-export const useDiscoverLists = () => useFeed('lists', '/discover', 'the listings', parseDiscover)
+export function useDiscoverLists() {
+  const qc = useQueryClient()
+  return useFeed('lists', '/discover', 'the listings', (body) =>
+    keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
+  )
+}
 export const useTrending = () => useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending)
 export const useMovers = () => useFeed('movers', '/coingecko/movers', 'the movers', parseMovers)
