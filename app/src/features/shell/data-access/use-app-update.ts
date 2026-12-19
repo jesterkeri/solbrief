@@ -9,9 +9,9 @@ import { AppState } from 'react-native'
 // comes back to the front, at most once per CHECK_EVERY_MS, and offers a restart once an update is stored.
 // Only JavaScript and assets travel this way: a change to native code needs a new APK (runtimeVersion fingerprint).
 export const CHECK_EVERY_MS = 30 * 60_000
-// A check and fetch that has not answered by then is let go, so it cannot stop every later check (Codex updates r1, 6).
-// Native runs its calls one after another, so a new one waits behind a stuck one; the interval keeps that to one call
-// per CHECK_EVERY_MS, and each still runs if the stuck one ever ends.
+// A check and fetch that has not answered by then is given up (Codex updates r1, 6). Native runs its calls one after
+// another, so every later call would wait behind the stuck one until the app's process ends (Codex updates r2, 3): no
+// more are sent this session, and the next start checks again (expo-updates does it at launch).
 export const GIVE_UP_MS = 2 * 60_000
 // A restart that has not happened by then did not work (Codex updates r1, 4): the app is still here to say so.
 export const RESTART_GIVE_UP_MS = 15_000
@@ -29,16 +29,28 @@ export type AppUpdate = {
 }
 
 // What a restart would start instead of the version running now: a new update (its id) or a roll back to the build's
-// own version ("rollback:" and the directive's commit time). Only answers that show native stored it set it:
+// own version ("rollback:" and the directive's commit time). Android starts the stored version with the latest commit
+// time (a roll back gives the build's own version the directive's), not the last one downloaded, so a version stored
+// later with an earlier time does not take the place of the one waiting (Codex updates r2, 1). Only answers that show
+// native stored it set it:
 //   - fetchUpdateAsync's own result (isNew with its manifest, or isRollBackToEmbedded), and
 //   - an update native downloaded by itself at launch (downloadedUpdate appears or changes, with isUpdatePending).
 // The rest of the state (a roll back only seen by a check, a fetch that applied nothing, a launch snapshot) is not
 // proof of what the next start runs (Codex updates r1, 1 to 3), so it never sets or clears it. A fetch that applies
 // nothing leaves the last stored one waiting, as native does (Codex updates r1, 2).
-const rollbackId = (commitTime: unknown) => {
-  const ms = typeof commitTime === 'string' ? Date.parse(commitTime) : NaN
-  return `rollback:${Number.isFinite(ms) ? ms : 'unknown'}`
+type Candidate = { at: number | null; id: string }
+const time = (t: unknown) => {
+  const ms = t instanceof Date ? t.getTime() : typeof t === 'string' ? Date.parse(t) : NaN
+  return Number.isFinite(ms) ? ms : null
 }
+const rollback = (commitTime: unknown): Candidate => {
+  const at = time(commitTime)
+  return { at, id: `rollback:${at ?? 'unknown'}` }
+}
+// Whether Android would start `next` rather than `now`. With a time missing on either side it cannot be told, and the
+// last one stored is taken, as before.
+const startsBefore = (next: Candidate, now: Candidate | null) =>
+  now === null || next.at === null || now.at === null || next.at >= now.at
 // The same version as the one running is not new (Codex updates r1, 8). Update ids are UUIDs; expo-updates gives the
 // running one in lower case.
 const notRunning = (id: unknown) =>
@@ -59,6 +71,8 @@ const updatesLive = () => Updates.isEnabled && !__DEV__ && !devClient()
 // Time that only moves forward, where the platform has it. Deep sleep does not count in it, so the wall clock is read
 // too: the larger of the two is the time since the last check. A clock set back cannot make a check due, and setting
 // it back and forth again cannot either (Codex updates r1, 7); a clock set ahead looks like a long sleep, which is due.
+// So each change of the phone's clock ahead can bring one check sooner than 30 minutes (Codex updates r2, 5): a check
+// costs one small request and changes nothing unless a version is published, and counting deep sleep matters more.
 const steady = () => (typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now())
 
 export function useAppUpdate(): AppUpdate {
@@ -69,20 +83,26 @@ export function useAppUpdate(): AppUpdate {
     isUpdatePending && downloadedUpdate && String(downloadedUpdate.type) !== 'rollback'
       ? notRunning(downloadedUpdate.updateId)
       : null
-  const [waiting, setWaiting] = useState<string | null>(nativeId)
+  const nativeAt = nativeId ? time(downloadedUpdate?.createdAt) : null
+  const [candidate, setCandidate] = useState<Candidate | null>(nativeId ? { at: nativeAt, id: nativeId } : null)
+  const offer = (next: Candidate) => setCandidate((now) => (startsBefore(next, now) ? next : now))
   // Followed on change only: a later render with the same downloaded update (say beside a stored roll back) does not
   // take the roll back's place (adversary r5).
   const [lastNativeId, setLastNativeId] = useState(nativeId)
   if (nativeId !== lastNativeId) {
     setLastNativeId(nativeId)
-    if (nativeId) setWaiting(nativeId)
+    if (nativeId) offer({ at: nativeAt, id: nativeId })
   }
+  const waiting = candidate?.id ?? null
 
   const [dismissed, setDismissed] = useState<string[]>([])
   const [restarting, setRestarting] = useState(false)
   // The version whose restart failed: the latch is the session's, the words are that version's (adversary updates r15).
   const [failedFor, setFailedFor] = useState<string | null>(null)
   const check = useRef<() => void>(() => {})
+  // The launch's roll back still to be confirmed: a confirmation that fails (offline) is asked again at the next return
+  // to the front, whenever that is (Codex updates r2, 4).
+  const confirm = useRef(false)
 
   useEffect(() => {
     // Off in development, in a development client and in Expo Go, where every call rejects.
@@ -105,21 +125,30 @@ export function useAppUpdate(): AppUpdate {
         if (!settled) busy = false
         settled = true
       }
-      const timer = setTimeout(release, GIVE_UP_MS)
+      const timer = setTimeout(() => {
+        // Stuck in native: later calls would only queue behind it (Codex updates r2, 3).
+        if (!settled) off = true
+        release()
+      }, GIVE_UP_MS)
       giveUp = timer
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
           // A roll back to the build's own version (how a bad update is pulled) reports isAvailable false: it is
           // fetched too (adversary r1).
-          if (!found.isAvailable && !found.isRollBackToEmbedded) return
+          if (!found.isAvailable && !found.isRollBackToEmbedded) {
+            confirm.current = false
+            return
+          }
           const seen = Updates.latestContext?.rollback?.commitTime
           const got = await Updates.fetchUpdateAsync()
+          confirm.current = false
           if (!mounted) return
-          if (got.isRollBackToEmbedded) setWaiting(rollbackId(Updates.latestContext?.rollback?.commitTime ?? seen))
+          if (got.isRollBackToEmbedded) offer(rollback(Updates.latestContext?.rollback?.commitTime ?? seen))
           else if (got.isNew) {
-            const id = notRunning((got.manifest as { id?: unknown } | undefined)?.id)
-            if (id) setWaiting(id)
+            const manifest = got.manifest as { createdAt?: unknown; id?: unknown } | undefined
+            const id = notRunning(manifest?.id)
+            if (id) offer({ at: time(manifest?.createdAt), id })
           }
         } catch (e) {
           // A development client says so on the first call: no more calls this session.
@@ -133,7 +162,8 @@ export function useAppUpdate(): AppUpdate {
     }
     check.current = run
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
+      if (state !== 'active') return
+      if (confirm.current || Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
     })
     return () => {
       mounted = false
@@ -159,6 +189,7 @@ export function useAppUpdate(): AppUpdate {
   useEffect(() => {
     if (!launchSawRollback || askedAfterLaunch.current) return
     askedAfterLaunch.current = true
+    confirm.current = true
     check.current()
   }, [launchSawRollback])
 

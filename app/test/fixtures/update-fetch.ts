@@ -100,3 +100,13 @@ export async function returnToFront() {
   })
   await act(async () => {})
 }
+
+// The app comes back to the front only a minute on, before a check is due by time (Codex updates r2, 4).
+export async function returnSoon() {
+  now += 60_000
+  await act(async () => {
+    onChange?.('background')
+    onChange?.('active')
+  })
+  await act(async () => {})
+}

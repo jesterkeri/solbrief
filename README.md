@@ -420,9 +420,9 @@ Alerts need your own Firebase project, because Android push goes through it: sav
 
 ### Updates without a reinstall
 
-The app takes new versions in place through [EAS Update](https://docs.expo.dev/eas-update/introduction/) ([`expo-updates`](app/package.json)). It checks when it starts and when it comes back to the front (at most every 30 minutes), downloads in the background, and offers **Restart now**; a version not applied that way opens at the next start ([`use-app-update.ts`](app/src/features/shell/data-access/use-app-update.ts), [`shell-ui-update-banner.tsx`](app/src/features/shell/ui/shell-ui-update-banner.tsx)).
+The app takes new versions in place through [EAS Update](https://docs.expo.dev/eas-update/introduction/) ([`expo-updates`](app/package.json)). It checks when it starts and when it comes back to the front (at most every 30 minutes, though setting the phone's clock ahead can bring a check sooner), downloads in the background, and offers **Restart now**; a version not applied that way opens at the next start. A check that has not answered after 2 minutes stops the checks until the app is started again, because Android runs them one at a time ([`use-app-update.ts`](app/src/features/shell/data-access/use-app-update.ts), [`shell-ui-update-banner.tsx`](app/src/features/shell/ui/shell-ui-update-banner.tsx)).
 
-Each build profile in [`app/eas.json`](app/eas.json) has its own channel, and the runtime version is a fingerprint of the native code ([`app/app.json`](app/app.json)), so an update only reaches builds it can run on. A published update reaches every phone on its channel at its next check, so only the project owner publishes, and only after both checks below. It uses the [EAS CLI](https://docs.expo.dev/eas-update/getting-started/) (`npm install -g eas-cli`, then `eas login`).
+Each build profile in [`app/eas.json`](app/eas.json) has its own channel, and the runtime version is a fingerprint of the native code ([`app/app.json`](app/app.json)), so an update only reaches builds it can run on. A published update reaches every phone on its channel at its next check, so only the project owner publishes, and only after the check below. It uses the [EAS CLI](https://docs.expo.dev/eas-update/getting-started/) (`npm install -g eas-cli`, then `eas login`).
 
 1. The runtime version is computed where the command runs, and the Firebase file `app/google-services.json` is part of it, so publish from a checkout that has the same file the build used. Check that the runtime version matches the one on the build's page at expo.dev; if it does not, the update would reach no phone:
 
@@ -431,11 +431,7 @@ Each build profile in [`app/eas.json`](app/eas.json) has its own channel, and th
    npx expo-updates runtimeversion:resolve --platform android   # prints {"runtimeVersion": "…", …}
    ```
 
-2. With `--environment preview`, the bundle takes its settings from the EAS `preview` environment and not from a local `.env`. The backend address is not part of the runtime version, so an update bundled without it still reaches every phone, and each then says "This build has no backend address". Check that `EXPO_PUBLIC_API_URL` is set there:
-
-   ```bash
-   eas env:list --environment preview   # must list EXPO_PUBLIC_API_URL
-   ```
+2. With `--environment preview`, the bundle is made on your computer with the settings of the EAS `preview` environment, not a local `.env`. The backend address is not part of the runtime version, so an update bundled without it would still reach every phone. The bundler checks the address it actually gets: a release bundle stops unless `EXPO_PUBLIC_API_URL` is an `https://` address ([`release-api-url.js`](app/scripts/release-api-url.js), run from [`metro.config.js`](app/metro.config.js)). A variable with Secret visibility is listed by `eas env:list` but cannot be read on your computer, so give it Plain text or Sensitive visibility.
 
 3. Publish to the phones running a `preview` build:
 

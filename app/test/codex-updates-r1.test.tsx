@@ -188,12 +188,13 @@ test('6: a check that never answers stops only itself, not every later check', a
   // While it is out, a return does not ask again.
   await F.returnToFront()
   expect(check).toHaveBeenCalledTimes(1)
-  // Once it has been out GIVE_UP_MS, it is let go, and the next due return asks again.
+  // Once it has been out GIVE_UP_MS, it is let go. Overruled by Codex updates r2, 3: native would queue any later call
+  // behind the stuck one, so none is sent this session (was: the next due return asks again).
   await act(async () => {
     jest.advanceTimersByTime(GIVE_UP_MS)
   })
   await F.returnToFront()
-  expect(check).toHaveBeenCalledTimes(2)
+  expect(check).toHaveBeenCalledTimes(1)
 })
 
 test('9: JavaScript bundled for release inside a development client asks no update server', async () => {
