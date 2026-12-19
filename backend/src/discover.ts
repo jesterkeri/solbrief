@@ -61,7 +61,9 @@ const httpsUrl = (u: string) => {
   const host = `(CASE WHEN ${colon} > 0 THEN substr(${auth}, 1, ${colon} - 1) ELSE ${auth} END)`;
   const port = `(CASE WHEN ${colon} > 0 THEN substr(${auth}, ${colon} + 1) END)`;
   const dotted = `('.' || ${host} || '.')`;
-  return `(typeof(${u}) = 'text' AND substr(${u}, 1, 8) = 'https://'
+  // substr and friends stop at a NUL, so a NUL anywhere in the link (which the app refuses) refuses it here first,
+  // counted on its bytes (adversary discover r21).
+  return `(typeof(${u}) = 'text' AND instr(CAST(${u} AS BLOB), x'00') = 0 AND substr(${u}, 1, 8) = 'https://'
     AND ${host} != '' AND length(CAST(${host} AS BLOB)) = length(${host}) AND ${host} NOT GLOB '*[^A-Za-z0-9.-]*'
     AND ${dotted} NOT GLOB '*..*' AND ${dotted} NOT GLOB '*.-*' AND ${dotted} NOT GLOB '*-.*'
     AND (${port} IS NULL OR (length(CAST(${port} AS BLOB)) BETWEEN 1 AND 5 AND length(CAST(${port} AS BLOB)) = length(${port})
