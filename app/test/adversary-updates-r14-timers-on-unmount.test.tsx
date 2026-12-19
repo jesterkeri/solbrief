@@ -77,7 +77,8 @@ test('a check that never answers leaves no timer behind once the card is gone', 
     onChange?.('active')
   })
   expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(1)
-  expect(hookTimers).toHaveLength(1)
+  // The check's give-up timer is gone: the hook waits for the call itself (adversary updates r17), so none is set.
+  expect(hookTimers).toHaveLength(0)
   await view.unmount()
   expect(pending()).toHaveLength(0)
 })

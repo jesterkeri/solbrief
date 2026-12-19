@@ -9,10 +9,9 @@ import { AppState } from 'react-native'
 // comes back to the front, at most once per CHECK_EVERY_MS, and offers a restart once an update is stored.
 // Only JavaScript and assets travel this way: a change to native code needs a new APK (runtimeVersion fingerprint).
 export const CHECK_EVERY_MS = 30 * 60_000
-// A check and fetch that has not answered by then is given up (Codex updates r1, 6). Native runs its calls one after
-// another, so every later call would wait behind the stuck one until the app's process ends (Codex updates r2, 3): no
-// more are sent this session, and the next start checks again (expo-updates does it at launch).
-export const GIVE_UP_MS = 2 * 60_000
+// Native runs its calls one after another, so while a check or download is out, any later call would only wait behind
+// it (Codex updates r2, 3): none is sent until it answers. One stuck in native stops the checks until the app starts
+// again (expo-updates checks at launch); a slow download that does finish lets them go on (adversary updates r17).
 // A restart that has not happened by then did not work (Codex updates r1, 4): the app is still here to say so.
 export const RESTART_GIVE_UP_MS = 15_000
 
@@ -113,24 +112,11 @@ export function useAppUpdate(): AppUpdate {
     let busy = false
     let off = false
     let mounted = true
-    // A check still out when the screen goes keeps no timer alive behind it (adversary updates r14).
-    let giveUp: ReturnType<typeof setTimeout> | undefined
     const run = () => {
       if (busy || off) return
       busy = true
       wall = Date.now()
       mono = steady()
-      let settled = false
-      const release = () => {
-        if (!settled) busy = false
-        settled = true
-      }
-      const timer = setTimeout(() => {
-        // Stuck in native: later calls would only queue behind it (Codex updates r2, 3).
-        if (!settled) off = true
-        release()
-      }, GIVE_UP_MS)
-      giveUp = timer
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
@@ -155,19 +141,21 @@ export function useAppUpdate(): AppUpdate {
           if ((e as { code?: unknown } | null)?.code === 'ERR_NOT_AVAILABLE_IN_DEV_CLIENT') off = true
           // Otherwise no network or the update server is down: the next launch or the next return tries again.
         } finally {
-          clearTimeout(timer)
-          release()
+          busy = false
         }
       })()
     }
     check.current = run
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return
-      if (confirm.current || Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
+      // The launch's roll back is asked about once more, at this return; after that the 30 minutes apply (adversary
+      // updates r17).
+      const retry = confirm.current
+      confirm.current = false
+      if (retry || Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
     })
     return () => {
       mounted = false
-      clearTimeout(giveUp)
       check.current = () => {}
       sub.remove()
     }

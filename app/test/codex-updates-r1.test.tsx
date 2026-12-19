@@ -39,7 +39,8 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
-const { GIVE_UP_MS } = require('@/features/shell/data-access/use-app-update')
+// How long the old give-up timer waited; the hook now waits for the call itself (adversary updates r17).
+const GIVE_UP_MS = 2 * 60_000
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
 const F = require('./fixtures/update-fetch')
 

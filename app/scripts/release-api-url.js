@@ -9,9 +9,13 @@ function releaseApiUrlProblem(env) {
   if (typeof raw !== 'string' || raw.trim() === '') {
     return 'EXPO_PUBLIC_API_URL is empty where the bundle is made. In EAS, give it Plain text or Sensitive visibility in the environment you publish with, not Secret.'
   }
+  // The app sends `${address}/brief` with trailing slashes cut (brief-api.ts), so that is what is checked. It must be
+  // a web address exactly as written: a stray space, a bare "?" or a backslash would change where the request goes
+  // (adversary updates r17).
+  const api = raw.replace(/\/+$/, '')
   let url
   try {
-    url = new URL(raw)
+    url = new URL(`${api}/brief`)
   } catch {
     return 'EXPO_PUBLIC_API_URL is not a web address.'
   }
@@ -19,6 +23,9 @@ function releaseApiUrlProblem(env) {
     return 'EXPO_PUBLIC_API_URL must be an https:// address with no user name or password.'
   }
   if (url.search !== '' || url.hash !== '') return 'EXPO_PUBLIC_API_URL must not have a query or a fragment.'
+  if (url.href !== `${api}/brief`) {
+    return `EXPO_PUBLIC_API_URL must be written as a plain web address, with no spaces: ${JSON.stringify(url.href.slice(0, -'/brief'.length))}`
+  }
   return null
 }
 
