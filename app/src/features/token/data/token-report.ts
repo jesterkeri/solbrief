@@ -753,6 +753,8 @@ export function chartStats(cs: Candle[], now?: number, createdAt?: string | null
   const opened = createdAt ? Date.parse(createdAt) : NaN
   const age = Number.isFinite(opened) ? Math.floor((lastT + CANDLE_MS - opened) / DAY_MS) : 7
   const days = Math.min(7, age, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
+  // Under two whole days there is no day before the last to compare with, so no week to show (adversary r26).
+  if (days < 2) return null
   return {
     days,
     fromHighPct: ((last - high) / high) * 100,
