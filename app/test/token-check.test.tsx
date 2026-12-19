@@ -68,7 +68,7 @@ test('pasting an address opens its report straight away: price, verdict, every c
   expect(screen.getByText(/The 10 largest wallets hold/)).toBeTruthy()
   expect(screen.getByText('Liquidity, all pools')).toBeTruthy()
   expect(screen.getByText('Biggest pools')).toBeTruthy()
-  expect(screen.getByText('Powered by CoinGecko API')).toBeTruthy()
+  expect(screen.getAllByText('Powered by CoinGecko API').length).toBeGreaterThan(0)
   expect(screen.getByText(/Not advice/)).toBeTruthy()
   // No verdict ever says "safe".
   expect(screen.queryByText(/^(Safe|Looks safe)/)).toBeNull()

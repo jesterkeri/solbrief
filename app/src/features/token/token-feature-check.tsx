@@ -339,6 +339,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
             title="The search for look-alike names did not load"
           />
         ) : null}
+        <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       </Section>
       <Week m={m} />
       <Holders address={m.address} />

@@ -63,6 +63,19 @@ type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null)
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+// CoinGecko sends some names HTML-escaped ("Trump Media &amp; Technology"); a person reads the character (adversary r14).
+const ENTITIES: Record<string, string> = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' }
+const unescape = (s: string) =>
+  s.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|amp|apos|gt|lt|quot);/gi, (all, e: string) => {
+    const k = e.toLowerCase()
+    if (k in ENTITIES) return ENTITIES[k]
+    const n = k.startsWith('#x') ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10)
+    return n > 0x1f && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : all
+  })
+const label = (v: unknown): string | null => {
+  const t = str(v)
+  return t === null ? null : str(unescape(t))
+}
 // CoinGecko sends most numbers as decimal strings.
 const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
@@ -116,9 +129,9 @@ export function parseSearch(body: unknown): TokenHit[] {
   for (const t of arr(root.included)) {
     const a = obj(obj(t)?.attributes)
     const address = str(a?.address)
-    const symbol = str(a?.symbol)
+    const symbol = label(a?.symbol)
     if (obj(t)?.type === 'token' && address && symbol)
-      tokens.set(address, { coingeckoId: str(a?.coingecko_coin_id), name: str(a?.name) ?? symbol, symbol })
+      tokens.set(address, { coingeckoId: str(a?.coingecko_coin_id), name: label(a?.name) ?? symbol, symbol })
   }
   const out = new Map<string, TokenHit>()
   for (const p of root.data) {
@@ -137,7 +150,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   const data = obj(obj(body)?.data)
   const a = obj(data?.attributes)
   if (!a || str(a.address) !== address) throw shapeError('token details')
-  const symbol = str(a.symbol) ?? '?'
+  const symbol = label(a.symbol) ?? '?'
   const pools: Pool[] = []
   // What the pools that name this token as a side hold and trade together; the totals cannot be less (adversary r12).
   let listed = 0
@@ -173,7 +186,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
       // -100% means a price of zero: beside a price above zero it is contradictory, so not reported (adversary r6).
       change24h: change !== null && change > -100 ? change : null,
       createdAt: poolDate(pa.pool_created_at),
-      name: str(pa.name) ?? poolAddress,
+      name: label(pa.name) ?? poolAddress,
       reserveUsd: money(pa.reserve_in_usd),
       sellers24h: sellers,
       volume24h: money(obj(pa.volume_usd)?.h24),
@@ -199,7 +212,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     fdvUsd: clash ? null : fdv,
     liquidityUsd: total !== null && total < listed * 0.99 ? null : total,
     marketCapUsd: clash ? null : cap,
-    name: str(a.name) ?? symbol,
+    name: label(a.name) ?? symbol,
     pools,
     priceUsd: price !== null && price > 0 ? price : null,
     symbol,
@@ -398,8 +411,15 @@ export function checks(
   const born = m.pools
     .map((p) => (p.createdAt ? Date.parse(p.createdAt) : NaN))
     .filter((t) => !Number.isNaN(t) && t <= now)
-  if (born.length) {
-    const days = Math.floor((now - Math.min(...born)) / DAY)
+  // A pool whose opening date is missing or impossible may be the oldest: young pools alone then say nothing about the
+  // token's age, and old ones only that it is at least that old (adversary r14).
+  const partial = born.length < m.pools.length
+  const oldest = born.length ? Math.floor((now - Math.min(...born)) / DAY) : null
+  if (oldest !== null && partial && oldest < RULES.youngDays) out.push(missing('Pool age'))
+  else if (oldest !== null && partial)
+    out.push({ detail: `One of its pools opened ${oldest} days ago.`, title: 'Has some history', tone: 'good' })
+  else if (oldest !== null) {
+    const days = oldest
     out.push(
       days < RULES.youngDays
         ? {

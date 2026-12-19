@@ -477,7 +477,9 @@ async function takeBudget(env: Env): Promise<boolean> {
         .run();
       if (r.meta?.changes !== 1) return false;
     }
-    return true;
+    // A write slowed past the minute's end counted this call in a minute that is over, where the new minute's calls
+    // never saw it: refused, and the count it took is only stricter (adversary r14).
+    return Math.floor(Date.now() / 60_000) === Math.floor(now / 60);
   } catch (e) {
     console.error(`[proxy] budget failed: ${(e as Error)?.name}`);
     return false;
