@@ -26,8 +26,10 @@ const sub = (path: string) => `(CASE WHEN json_valid(subject) THEN json_extract(
 // SQLite keeps an hour of 24 ("T24:30") that JavaScript rejects, so the hour is checked too (Codex discover r3, 6).
 const isIso = (x: string) =>
   `(typeof(${x}) = 'text' AND strftime('%Y-%m-%dT%H:%M:%fZ', ${x}) = ${x} AND substr(${x}, 12, 2) < '24')`;
-// Text with something besides spaces, tabs and line breaks in it.
-const filled = (x: string) => `(typeof(${x}) = 'text' AND trim(${x}, ' ' || char(9, 10, 13)) != '')`;
+// Text with something in it besides the white space JavaScript's trim() removes, so the Worker and the app agree on
+// what is blank (adversary discover r14).
+const BLANK = "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)";
+const filled = (x: string) => `(typeof(${x}) = 'text' AND trim(${x}, ${BLANK}) != '')`;
 // SQLite reads the first of two same-named members, JavaScript the last: such an object has no single meaning, so it
 // is not readable (Codex r2 N3).
 const oneEach = (col: string) =>
@@ -57,9 +59,11 @@ const VALID = [
   `(requirements IS NULL OR requirements = '' OR json_valid(requirements))`,
 ].join(" AND ");
 
-// where: the row's place in the list by its columns and its kind; extra: what a readable row must also be to be listed.
-// valid: what makes a row readable for this list (VALID unless said).
-type Part = { where: string; extra: string; order: string; args: unknown[]; valid?: string };
+// where: the row's place in the list by its columns and its kind; member: what else makes the row belong to the list;
+// readable: what a row that belongs must also have for the app to draw it; valid: what makes any row readable (VALID
+// unless said). A row that belongs but lacks what the app needs is unreadable, so a list of only such rows is an
+// error, never "nothing open" (adversary discover r14).
+type Part = { where: string; member: string; readable: string; order: string; args: unknown[]; valid?: string };
 
 // Rows for one list, and how many rows that list should have had (the listed ones, plus every unreadable row that
 // belongs to it). Rows came back for none of them: the list is unreadable (null).
@@ -68,9 +72,12 @@ async function part(env: Env, name: string, p: Part): Promise<Event[] | null> {
     const n = p.args.length;
     const valid = p.valid ?? VALID;
     const [rows, count] = await env.DB.batch([
-      env.DB.prepare(`SELECT * FROM events WHERE ${p.where} AND ${valid} AND ${p.extra} ORDER BY ${p.order} LIMIT ?${n + 1}`)
-        .bind(...p.args, DISCOVER_LIMIT),
-      env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${p.where} AND (NOT (${valid}) OR ${p.extra})`).bind(...p.args),
+      env.DB.prepare(
+        `SELECT * FROM events WHERE ${p.where} AND ${valid} AND ${p.member} AND ${p.readable} ORDER BY ${p.order} LIMIT ?${n + 1}`,
+      ).bind(...p.args, DISCOVER_LIMIT),
+      // IS 1: a member test that is NULL (a field missing) does not count the row, as before.
+      env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${p.where} AND (NOT (${valid}) OR (${p.member}) IS 1)`)
+        .bind(...p.args),
     ]);
     // A backstop: a row that still fails to read is left out.
     const read = rows!.results.flatMap((x) => {
@@ -95,11 +102,12 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   // says "nothing open" while one of its rows cannot be read.
   const kind = `COALESCE(kind, ${said})`;
   const open = `type = 'opportunity' AND ((deadline IS NULL AND COALESCE(created_at, observed_at) > ?2) OR deadline > ?1)`;
-  const listing = (isKind: string, extra: string): Part => ({
+  const listing = (isKind: string, member: string, readable: string): Part => ({
     where: `${open} AND (${kind} IS NULL OR ${isKind})`,
     // Evidence that now names another kind than the stored one is not readable as either.
     valid: `${VALID} AND (kind IS NULL OR kind IS ${said})`,
-    extra,
+    member,
+    readable,
     order: "deadline IS NULL, deadline ASC, observed_at DESC, id",
     args: [iso(t), iso(t - 14 * DAY)],
   });
@@ -107,12 +115,13 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     // Each source as its writer stores it (Codex r2 N5): a Superteam listing has a known type; a web find
     // has the verifier's https link, title, the page's own words for the deadline, who found it, each with text in it,
     // and that deadline (Codex discover r3, 8).
-    part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon') AND (
+    part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon')`, `(
       ${ev("$.source")} = 'superteam'
       OR (${ev("$.source")} = 'web' AND typeof(${ev("$.url")}) = 'text' AND ${ev("$.url")} GLOB 'https://?*'
         AND ${filled(ev("$.title"))} AND ${filled(ev("$.deadlineQuote"))} AND ${filled(ev("$.foundBy"))}
         AND deadline IS NOT NULL))`)),
-    part(env, "jobs", listing(`${kind} = 'project'`, `${kind} = 'project' AND ${ev("$.source")} = 'superteam'`)),
+    // A project from another known source (a web find) is not a job at all; one whose source is lost may be.
+    part(env, "jobs", listing(`${kind} = 'project'`, `${kind} = 'project' AND ${ev("$.source")} IS NOT 'web'`, `${ev("$.source")} = 'superteam'`)),
     // observed_at can be when we noticed the major, long after its release (Codex discover r1 F2), so the window and
     // the order use npm's publish time of the stored version. That time is never after we noticed it, so a listed row
     // always has observed_at in the window too, and the window on observed_at alone finds every candidate.
@@ -121,8 +130,10 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     // whole numbers, the first its stored major, a whole number too (a major of "%" matched any version with LIKE).
     part(env, "sdk", {
       where: `type = 'sdk_major' AND observed_at > ?1`,
-      // Only a watched package (Codex r2 N5).
-      extra: `${ev("$.source")} = 'npm' AND ${sub("$.pkg")} IN (${WATCHED_PACKAGES.map((p) => `'${p}'`).join(", ")})
+      // Only a watched package (Codex r2 N5). A release without npm's date stays in the brief only, so it does not
+      // belong to this list and is not counted against it: every test is a member test here.
+      readable: "1",
+      member: `${ev("$.source")} = 'npm' AND ${sub("$.pkg")} IN (${WATCHED_PACKAGES.map((p) => `'${p}'`).join(", ")})
         AND ${isIso(ev("$.publishedAt"))} AND ${ev("$.publishedAt")} > ?1 AND ${ev("$.publishedAt")} <= ?2
         AND ${version(ev("$.version"), ev("$.major"))}`,
       order: `${ev("$.publishedAt")} DESC, id`,
