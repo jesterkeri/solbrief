@@ -285,11 +285,14 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         info.data?.coingeckoId ?? null,
       )
     : null
-  const copy = searches.some((s) => s.isPending && !s.error)
-    ? undefined
-    : found && (!partial || found.tone === 'bad')
-      ? found
-      : lookalike(m, null)
+  // Not made until the safety details are in too: they are the second source of the coin id that clears a token
+  // (adversary r17). Without them a copy cannot be called either.
+  const copy =
+    searches.some((s) => s.isPending && !s.error) || info.isPending
+      ? undefined
+      : found && (!partial || found.tone === 'bad') && !(found.tone === 'bad' && info.error)
+        ? found
+        : lookalike(m, null)
   const searchError = searches.find((s) => s.error)?.error ?? null
   const i: TokenInfo | null = info.data ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
@@ -297,10 +300,18 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
   const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
+  // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
   const cs = checks(m, i, now, copy, listed, wallets).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
-      : x,
+      : top.isPending && HOLDER_ROWS.includes(x.title)
+        ? {
+            detail: 'Still loading from CoinGecko.',
+            loading: true,
+            title: 'Holder concentration',
+            tone: 'unknown' as const,
+          }
+        : x,
   )
   const checking = info.isPending || !copy || top.isPending
   const v: Verdict = checking
@@ -529,6 +540,13 @@ function Summary({ m }: { m: TokenMarket }) {
 
 // The checks built from the safety details (token-report.ts checks), shown as loading while those are on their way.
 const INFO_ROWS = ['Mint authority', 'Freeze authority', 'Honeypot check', 'Holder concentration']
+// Every title the holder row can have (token-report.ts checks).
+const HOLDER_ROWS = [
+  'Holder concentration',
+  'A few wallets hold all of it',
+  'A few wallets hold most of it',
+  'Holdings are spread out',
+]
 
 function CheckRow({ check, last }: { check: Check & { loading?: boolean }; last: boolean }) {
   const c = usePalette()

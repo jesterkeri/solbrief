@@ -45,7 +45,9 @@ export const MAX_QUERY_CHARS = 64
 export function searchText(raw: string): string | null {
   const t = [...raw].filter(visibleChar).join('').trim().replace(/\s+/g, ' ')
   if (looksLikeAddress(t)) return t
-  const q = [...t.replace(/^\$/, '').toLowerCase()].slice(0, MAX_QUERY_CHARS).join('').trim()
+  // Every leading "$" goes, with any space after it, the same rule as the Worker's searchQuery, so the Worker gets back
+  // the same text from what is sent (adversary r17).
+  const q = [...t.replace(/^[$\s]+/, '').toLowerCase()].slice(0, MAX_QUERY_CHARS).join('').trim()
   return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null
 }
 

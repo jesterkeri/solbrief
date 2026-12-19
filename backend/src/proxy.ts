@@ -125,7 +125,9 @@ const visible = (ch: string) => {
 export function searchQuery(raw: string): string | null {
   const t = [...raw].filter(visible).join("").trim().replace(/\s+/g, " ");
   if (isSolanaAddress(t)) return t;
-  const q = [...t.replace(/^\$/, "").toLowerCase()]
+  // Every leading "$" goes, with any space after it, so what this returns gives the same answer again: the phone
+  // sends its own normal form, which is normalised here once more (adversary r17).
+  const q = [...t.replace(/^[$\s]+/, "").toLowerCase()]
     .slice(0, MAX_QUERY_CHARS)
     .join("")
     .trim();
