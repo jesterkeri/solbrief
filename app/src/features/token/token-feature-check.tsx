@@ -491,9 +491,11 @@ function Week({ m }: { m: TokenMarket }) {
           ? `CoinGecko's history for this pool misses part of the last 24 h, so its trading then is not shown here.`
           : clash
             ? `CoinGecko's trading figures for this pool disagree, so its last 24 h are not shown here.`
-            : s.volumeRatio === null
-              ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
-              : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
+            : s.earlierMissing
+              ? `${usd(s.volume24h)} traded in the last 24 h. Part of CoinGecko's history ${earlier} is missing, so there is no average to compare.`
+              : s.volumeRatio === null
+                ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
+                : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
       const head = moved
         ? `Last 4-hour close ${price(s.last)}, in the 4 hours from ${observedLabel(new Date(s.lastAt).toISOString())}, ${below}.`
         : `Now ${price(s.last)}, ${below}.`

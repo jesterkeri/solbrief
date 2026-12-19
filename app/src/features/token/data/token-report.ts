@@ -761,6 +761,9 @@ export function parseChart(body: unknown, address: string): Candle[] {
 }
 
 export type ChartStats = {
+  // A 4-hour candle is missing from the days before the last 24 hours, so they have no average: not the same as no
+  // trading in them (adversary r30).
+  earlierMissing: boolean
   // Whole days the candles cover, at most 7. A pool opened 3 days ago has 3, and the screen says so (adversary r10).
   days: number
   // Below zero: how far the last close is under the highest price of the 7 days, in percent.
@@ -836,6 +839,7 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
   if (days < 2) return null
   return {
     days,
+    earlierMissing: gaps,
     fromHighPct: ((last - high) / high) * 100,
     high,
     last,
