@@ -4,7 +4,9 @@ import type { Env, Event } from "./types";
 // GET /discover: the stored Superteam listings and SDK releases the Discover tab lists, no personal profile.
 //   opportunities  open bounties and hackathons: Superteam's, and the verified ones found on the web
 //   jobs           open Superteam projects (a project is a job: evidence.listingType "project")
-//   sdk            major releases of the watched packages whose release time is known, released in the last 30 days
+//   sdk            each newly found major of a watched package, as the exact version the collector saw, when npm says
+//                  that version was published in the last 30 days (newest publish first); without npm's date it
+//                  stays in the brief only
 // "Open" means the deadline is still ahead, or there is none and we first found the listing in the last 14 days
 // (created_at: a listing published long ago but found today is new to us; Codex discover r1 F3).
 // Soonest deadline first for listings, newest first for releases. Each list is capped, in its own query.
@@ -73,13 +75,14 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   const [opportunities, jobs, sdk] = await Promise.all([
     part(env, "opportunities", listing(`${kind} != 'project'`, `${ev("$.source")} IN ('superteam', 'web')`)),
     part(env, "jobs", listing(`${kind} = 'project'`, `${ev("$.source")} = 'superteam'`)),
-    // A major's observed_at is its release time only when the stored version is the major's own X.0.0 and npm gave
-    // its publish time; otherwise it is when we noticed the major, which can be long after its release. Only releases
-    // with a known time are listed, so none is shown as newer than it is (Codex discover r1 F2).
+    // observed_at can be when we noticed the major, long after its release (Codex discover r1 F2), so the window and
+    // the order use npm's publish time of the stored version. That time is never after we noticed it, so a listed row
+    // always has observed_at in the window too, and the window on observed_at alone finds every candidate.
     part(env, "sdk", {
       where: `type = 'sdk_major' AND observed_at > ?1`,
-      extra: `${ev("$.source")} = 'npm' AND ${ev("$.version")} = (${ev("$.major")} || '.0.0') AND ${ev("$.publishedAt")} = observed_at`,
-      order: "observed_at DESC, id",
+      extra: `${ev("$.source")} = 'npm' AND typeof(${ev("$.publishedAt")}) = 'text' AND ${ev("$.publishedAt")} > ?1
+        AND ${ev("$.version")} LIKE (${ev("$.major")} || '.%')`,
+      order: `${ev("$.publishedAt")} DESC, id`,
       args: [iso(t - 30 * DAY)],
     }),
   ]);

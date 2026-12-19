@@ -420,12 +420,12 @@ export function BriefFeatureDiscover() {
       ) : null}
 
       {show('code') ? (
-        <Section title="New SDK releases">
+        <Section title="Recent SDK versions">
           <Feeding
-            empty="No new major release in the last 30 days."
+            empty="No new SDK version in the last 30 days."
             feed={partOf(lists, 'sdk')}
             isEmpty={!L?.sdk?.length}
-            what="the releases"
+            what="the SDK versions"
           >
             <EventList events={L?.sdk ?? []} now={L?.asOf.sdk ?? ''} />
           </Feeding>

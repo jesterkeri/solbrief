@@ -234,17 +234,29 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
     const pkg = e.subject.pkg ?? 'A package'
     const name = Object.hasOwn(PACKAGE_NAMES, pkg) ? PACKAGE_NAMES[pkg]! : pkg
     const version = ev.version ?? (num(ev.major) ? `${ev.major}.0.0` : undefined)
+    // npm's publish time of the exact version we saw: then the card names that version and its real date. Without
+    // it, the time we noticed the major is labelled as such, never as its release (Codex discover r1 F2).
+    const published = ev.version && ev.publishedAt ? new Date(ev.publishedAt) : null
+    const dated = published !== null && !Number.isNaN(published.getTime())
+    if (dated) {
+      const sameYear = published.getUTCFullYear() === now.getUTCFullYear()
+      chips.push(
+        `Released ${published.getUTCDate()} ${MONTHS[published.getUTCMonth()]}${sameYear ? '' : ` ${published.getUTCFullYear()}`}`,
+      )
+    }
     if (version) chips.push(`${version} on npm`)
     details.push({ label: 'Package', value: pkg })
     if (version) details.push({ label: 'New version', value: version })
-    details.push({ label: 'Released', value: observed })
+    details.push(
+      dated ? { label: 'Released', value: observedLabel(ev.publishedAt!) } : { label: 'Noticed', value: observed },
+    )
     return {
       chips,
       details,
       kind: 'SDK release',
       market: false,
       source: sourceOf(),
-      title: num(ev.major) ? `${name} ${ev.major}.0 is out` : `New ${name} release`,
+      title: dated ? `${name} ${ev.version}` : num(ev.major) ? `${name} ${ev.major}.0 is out` : `New ${name} release`,
       ...(ev.url ? { link: { label: 'Read the release notes', url: ev.url } } : {}),
     }
   }

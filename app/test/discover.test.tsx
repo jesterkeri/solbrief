@@ -62,7 +62,7 @@ const OK = {
     ],
     sdk: [
       {
-        evidence: { major: 3, source: 'npm', version: '3.0.0' },
+        evidence: { major: 3, publishedAt: '2026-12-16T12:00:00.000Z', source: 'npm', version: '3.0.0' },
         id: 'sdk1',
         observedAt: '2026-12-16T12:00:00.000Z',
         subject: { pkg: '@solana/kit' },
@@ -195,7 +195,8 @@ describe('the screen', () => {
     expect(screen.getByText('Listing bounty1')).toBeTruthy()
     expect(screen.getByText('Seeker hackathon')).toBeTruthy()
     expect(screen.getByText('Build a wallet UI')).toBeTruthy()
-    expect(screen.getByText('Solana Kit 3.0 is out')).toBeTruthy()
+    expect(screen.getByText('Solana Kit 3.0.0')).toBeTruthy()
+    expect(screen.getByText('Released 16 Dec')).toBeTruthy()
     expect(screen.getAllByText('3 days left').length).toBeGreaterThan(0)
     expect(urls.sort()).toEqual(
       [
@@ -238,7 +239,7 @@ describe('the screen', () => {
     for (const [title, id] of [
       ['Listing bounty1', 'bounty1'],
       ['Build a wallet UI', 'job1'],
-      ['Solana Kit 3.0 is out', 'sdk1'],
+      ['Solana Kit 3.0.0', 'sdk1'],
     ]) {
       await fireEvent.press(await screen.findByText(title!))
       expect(mockNavigate).toHaveBeenLastCalledWith({ params: { id }, pathname: '/event/[id]' })
@@ -252,12 +253,12 @@ describe('the screen', () => {
     await render(wrap(<BriefFeatureDiscover />))
     await screen.findByText('SHACK / SOL')
     await fireEvent.press(screen.getByText('Builders'))
-    expect(screen.getByText('New SDK releases')).toBeTruthy()
+    expect(screen.getByText('Recent SDK versions')).toBeTruthy()
     expect(screen.queryByText('Trending')).toBeNull()
     expect(screen.queryByText('Open opportunities')).toBeNull()
     await fireEvent.press(screen.getByText('Tokens'))
     expect(screen.getByText('Trending')).toBeTruthy()
-    expect(screen.queryByText('New SDK releases')).toBeNull()
+    expect(screen.queryByText('Recent SDK versions')).toBeNull()
     await fireEvent.press(screen.getByText('All'))
     expect(screen.getByText('Solana jobs')).toBeTruthy()
   })
@@ -269,7 +270,7 @@ describe('the screen', () => {
     expect(screen.getByLabelText('Loading the top movers')).toBeTruthy()
     expect(screen.getByLabelText('Loading the opportunities')).toBeTruthy()
     expect(screen.getByLabelText('Loading the jobs')).toBeTruthy()
-    expect(screen.getByLabelText('Loading the releases')).toBeTruthy()
+    expect(screen.getByLabelText('Loading the SDK versions')).toBeTruthy()
   })
 
   test('a failing CoinGecko list is a clear error for that section only, and Try again asks again', async () => {
@@ -294,7 +295,7 @@ describe('the screen', () => {
     await render(wrap(<BriefFeatureDiscover />))
     expect(await screen.findByText('We could not load the opportunities')).toBeTruthy()
     expect(screen.getByText('We could not load the jobs')).toBeTruthy()
-    expect(screen.getByText('We could not load the releases')).toBeTruthy()
+    expect(screen.getByText('We could not load the SDK versions')).toBeTruthy()
     expect(await screen.findByText('SHACK / SOL')).toBeTruthy()
   })
 
@@ -316,7 +317,7 @@ describe('the screen', () => {
     expect(screen.getByText('No Solana coin traded enough to rank.')).toBeTruthy()
     expect(screen.getByText('No open bounty or hackathon right now.')).toBeTruthy()
     expect(screen.getByText('No open Superteam project right now.')).toBeTruthy()
-    expect(screen.getByText('No new major release in the last 30 days.')).toBeTruthy()
+    expect(screen.getByText('No new SDK version in the last 30 days.')).toBeTruthy()
     expect(screen.queryByText('Powered by CoinGecko API')).toBeNull()
   })
 

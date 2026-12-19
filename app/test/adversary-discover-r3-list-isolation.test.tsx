@@ -46,7 +46,7 @@ test('a releases list that is not a list does not blank the opportunities and jo
     sdk: 'not a list',
   }
   await render(wrap(<BriefFeatureDiscover />))
-  expect(await screen.findByText('We could not load the releases')).toBeTruthy()
+  expect(await screen.findByText('We could not load the SDK versions')).toBeTruthy()
   expect(screen.getByText('Listing bounty1')).toBeTruthy()
   expect(screen.getByText('Listing job1')).toBeTruthy()
 })
