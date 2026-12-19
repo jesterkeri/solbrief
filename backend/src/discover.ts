@@ -78,9 +78,11 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     // observed_at can be when we noticed the major, long after its release (Codex discover r1 F2), so the window and
     // the order use npm's publish time of the stored version. That time is never after we noticed it, so a listed row
     // always has observed_at in the window too, and the window on observed_at alone finds every candidate.
+    // A publishedAt that is not the collector's exact ISO form is an unknown date, so the row stays out (r9).
     part(env, "sdk", {
       where: `type = 'sdk_major' AND observed_at > ?1`,
-      extra: `${ev("$.source")} = 'npm' AND typeof(${ev("$.publishedAt")}) = 'text' AND ${ev("$.publishedAt")} > ?1
+      extra: `${ev("$.source")} = 'npm' AND typeof(${ev("$.publishedAt")}) = 'text'
+        AND strftime('%Y-%m-%dT%H:%M:%fZ', ${ev("$.publishedAt")}) = ${ev("$.publishedAt")} AND ${ev("$.publishedAt")} > ?1
         AND ${ev("$.version")} LIKE (${ev("$.major")} || '.%')`,
       order: `${ev("$.publishedAt")} DESC, id`,
       args: [iso(t - 30 * DAY)],

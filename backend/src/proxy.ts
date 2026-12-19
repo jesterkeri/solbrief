@@ -174,8 +174,13 @@ const figure = (v: unknown) => {
 };
 const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
-  trending: (j) => obj(j) && Array.isArray(j.data) && j.data.some((r) =>
-    obj(r) && obj(r.attributes) && text(r.attributes.name) && (text(r.attributes.address) || text(r.id))),
+  // Same address rule as the app's parseTrending: the attribute when it is a non-empty string, else the resource id
+  // with its "solana_" prefix cut, so an id that is only the prefix names no pool (Discover adversary r9).
+  trending: (j) => obj(j) && Array.isArray(j.data) && j.data.some((r) => {
+    if (!obj(r) || !obj(r.attributes) || !text(r.attributes.name)) return false;
+    const a = r.attributes.address;
+    return (typeof a === "string" && a !== "" ? a : typeof r.id === "string" ? r.id.replace(/^solana_/, "") : "") !== "";
+  }),
   movers: (j) => Array.isArray(j) && j.some((c) => {
     if (!obj(c) || typeof c.id !== "string" || !text(c.symbol) || !text(c.name)) return false;
     const change = figure(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h);

@@ -31,4 +31,24 @@ describe("GET /discover: recent SDK versions", () => {
       expect(d.sdk[1]!.evidence).toMatchObject({ version: "12.1.0", publishedAt: iso(-10) });
     } finally { vi.useRealTimers(); }
   });
+  it("leaves out a stored publish date that is not a real ISO time (unknown date: brief only)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const { db } = makeD1();
+      const now = new Date(NOW);
+      const ok = parseLatest("@solana/kit", { version: "12.1.0" }, now, iso(-2)).event;
+      const rows = [
+        { id: "good", ...ok },
+        ...["zzz", "2026-13-45T00:00:00.000Z", "2026-12-17"].map((p, i) => ({
+          id: `bad${i}`, ...ok, evidence: { ...ok.evidence, publishedAt: p },
+        })),
+      ];
+      await insertEvents({ DB: db } as Env, rows);
+      const d = (await (await worker.fetch(new Request("http://x/discover"), { DB: db } as Env)).json()) as {
+        sdk: { id: string }[];
+      };
+      expect(d.sdk.map((e) => e.id)).toEqual(["good"]);
+    } finally { vi.useRealTimers(); }
+  });
 });
