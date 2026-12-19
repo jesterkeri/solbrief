@@ -89,6 +89,8 @@ export function useAppUpdate(): AppUpdate {
     let busy = false
     let off = false
     let mounted = true
+    // A check still out when the screen goes keeps no timer alive behind it (adversary updates r14).
+    let giveUp: ReturnType<typeof setTimeout> | undefined
     const run = () => {
       if (busy || off) return
       busy = true
@@ -100,6 +102,7 @@ export function useAppUpdate(): AppUpdate {
         settled = true
       }
       const timer = setTimeout(release, GIVE_UP_MS)
+      giveUp = timer
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
@@ -130,6 +133,7 @@ export function useAppUpdate(): AppUpdate {
     })
     return () => {
       mounted = false
+      clearTimeout(giveUp)
       check.current = () => {}
       sub.remove()
     }
@@ -145,6 +149,9 @@ export function useAppUpdate(): AppUpdate {
     String(availableUpdate.type) === 'rollback' &&
     !Updates.isEmbeddedLaunch
   const askedAfterLaunch = useRef(false)
+  // Restart's give-up timer goes with the screen too (adversary updates r14).
+  const restartGiveUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(restartGiveUp.current), [])
   useEffect(() => {
     if (!launchSawRollback || askedAfterLaunch.current) return
     askedAfterLaunch.current = true
@@ -169,6 +176,7 @@ export function useAppUpdate(): AppUpdate {
         setRestarting(false)
         setFailed(true)
       }, RESTART_GIVE_UP_MS)
+      restartGiveUp.current = timer
       Updates.reloadAsync().catch(() => {
         clearTimeout(timer)
         setRestarting(false)

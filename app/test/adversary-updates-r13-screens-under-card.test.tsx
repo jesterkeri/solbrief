@@ -45,4 +45,6 @@ test('the event page lets its last lines scroll clear of the update card', async
   expect(scroll).toBeTruthy()
   const pad = StyleSheet.flatten(scroll!.props.contentContainerStyle).paddingBottom as number
   expect(pad).toBeGreaterThanOrEqual(SPACE)
+  // Harness only (adversary updates r14): a client left uncleared keeps a --runInBand run alive for 5 minutes.
+  qc.clear()
 })
