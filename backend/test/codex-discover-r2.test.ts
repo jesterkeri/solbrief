@@ -17,8 +17,8 @@ function add(raw: ReturnType<typeof makeD1>["raw"], id: string, evidence: string
   raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
     .run(id, type, iso(-1), subject, evidence, deadline, iso(-1));
 }
-const bounty = JSON.stringify({ source: "superteam", listingType: "bounty" });
-const job = JSON.stringify({ source: "superteam", listingType: "project" });
+const bounty = JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" });
+const job = JSON.stringify({ source: "superteam", title: "A listing", listingType: "project" });
 const web = { source: "web", listingType: "bounty", url: "https://example.org/b", title: "A bounty", deadlineQuote: "Deadline: soon", foundBy: "model" };
 const get = async (db: D1Database) => {
   const r = await worker.fetch(new Request("http://x/discover"), { DB: db } as Env);
@@ -77,7 +77,7 @@ describe("Codex discover r2", () => {
 
   it("N5: a Superteam listing of no known type, and a web find without its verification, are not listed", () => at(async () => {
     const { db, raw } = makeD1();
-    add(raw, "untyped", JSON.stringify({ source: "superteam" }), iso(1));
+    add(raw, "untyped", JSON.stringify({ source: "superteam", title: "A listing" }), iso(1));
     add(raw, "bare_web", JSON.stringify({ source: "web", listingType: "bounty" }), iso(1));
     add(raw, "web_no_deadline", JSON.stringify(web), null);
     add(raw, "web_ok", JSON.stringify(web), iso(2));

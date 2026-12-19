@@ -36,7 +36,7 @@ describe("GET /discover against a model", () => {
           // Each row as its writer stores it (fixtures made realistic for Codex discover r2 N5): a release names its watched
           // package, and a web find carries the verifier's link, title, quote and model.
           const web = src === "web" ? { url: "https://example.org/x", title: "A listing", deadlineQuote: "Deadline: soon", foundBy: "model" } : {};
-          const good = type === "sdk_major" ? { source: "npm", version: "4.0.0", major: 4, publishedAt: iso(observed) } : { source: src, ...web, ...(kind ? { listingType: kind } : {}) };
+          const good = type === "sdk_major" ? { source: "npm", version: "4.0.0", major: 4, publishedAt: iso(observed) } : { source: src, title: "A listing", ...web, ...(kind ? { listingType: kind } : {}) };
           const evidence = readable ? JSON.stringify(good) : pick(["not json", "[]", '"x"', "{bad"]);
           raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
             .run(id, type, iso(observed), type === "sdk_major" ? '{"pkg":"@solana/kit"}' : "{}", evidence, deadline === null ? null : iso(deadline), iso(observed));

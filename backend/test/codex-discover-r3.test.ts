@@ -19,8 +19,8 @@ function add(raw: Raw, id: string, evidence: string, deadline: string | null, su
   raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
     .run(id, type, observed, subject, evidence, deadline, observed);
 }
-const bounty = JSON.stringify({ source: "superteam", listingType: "bounty" });
-const job = JSON.stringify({ source: "superteam", listingType: "project" });
+const bounty = JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" });
+const job = JSON.stringify({ source: "superteam", title: "A listing", listingType: "project" });
 const web = { source: "web", listingType: "hackathon", url: "https://example.org/h", title: "A hackathon", deadlineQuote: "Submissions close 1 Jan", foundBy: "model" };
 const release = (version: string, major: unknown, publishedAt: string) =>
   JSON.stringify({ source: "npm", url: `https://www.npmjs.com/package/@solana/kit/v/${version}`, version, major, publishedAt });
@@ -67,7 +67,7 @@ describe("Codex discover r3, the stored lists", () => {
   it("4: insertEvents stores the kind, and the migration fills it for rows stored before it", () => at(async () => {
     const { db, raw } = makeD1();
     await insertEvents({ DB: db } as Env, [
-      { id: "st_1", type: "opportunity", observedAt: iso(-1), subject: {}, evidence: { source: "superteam", listingType: "project" }, deadline: iso(2) },
+      { id: "st_1", type: "opportunity", observedAt: iso(-1), subject: {}, evidence: { source: "superteam", title: "A listing", listingType: "project" }, deadline: iso(2) },
     ]);
     expect(raw.prepare("SELECT kind FROM events WHERE id = 'st_1'").get()).toEqual({ kind: "project" });
   }));

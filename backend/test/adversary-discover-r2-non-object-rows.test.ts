@@ -13,7 +13,7 @@ describe("GET /discover: stored rows whose JSON is valid but not an object", () 
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
       .run(id, "opportunity", at(-1), subject, evidence, at(hours), at(-1));
   const good = (raw: ReturnType<typeof makeD1>["raw"], id: string, hours: number) =>
-    insert(raw, id, hours, "{}", JSON.stringify({ source: "superteam", listingType: "bounty" }));
+    insert(raw, id, hours, "{}", JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" }));
   const get = async (db: D1Database) =>
     (await (await worker.fetch(new Request("http://x/discover"), { DB: db } as Env)).json()) as { opportunities: { id: string }[] };
 
@@ -21,8 +21,8 @@ describe("GET /discover: stored rows whose JSON is valid but not an object", () 
     ["evidence null", "{}", "null"],
     ["evidence a list", "{}", "[]"],
     ["evidence a string", "{}", '"x"'],
-    ["subject null", "null", JSON.stringify({ source: "superteam" })],
-    ["subject a list", "[]", JSON.stringify({ source: "superteam" })],
+    ["subject null", "null", JSON.stringify({ source: "superteam", title: "A listing" })],
+    ["subject a list", "[]", JSON.stringify({ source: "superteam", title: "A listing" })],
   ])("ten rows with %s and the soonest deadlines do not push out the good rows behind them", async (_n, subject, evidence) => {
     const { db, raw } = makeD1();
     for (let i = 0; i < 10; i++) insert(raw, `bad_${i}`, 1 + i, subject, evidence);

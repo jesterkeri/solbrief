@@ -16,7 +16,7 @@ function add(raw: ReturnType<typeof makeD1>["raw"], id: unknown, type: string, o
   raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
     .run(id as string, type, observed, "{}", evidence, deadline, created);
 }
-const bounty = JSON.stringify({ source: "superteam", listingType: "bounty" });
+const bounty = JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" });
 const get = async (db: D1Database) => {
   const r = await worker.fetch(new Request("http://x/discover"), { DB: db } as Env);
   expect(r.status).toBe(200);

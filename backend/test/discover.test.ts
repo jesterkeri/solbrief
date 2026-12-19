@@ -77,14 +77,14 @@ describe("GET /discover", () => {
     vi.setSystemTime(NOW);
     try {
       const { db, raw } = makeD1();
-      add(raw, "op_bounty", "opportunity", iso(-1), { source: "superteam", listingType: "bounty" }, iso(5));
+      add(raw, "op_bounty", "opportunity", iso(-1), { source: "superteam", title: "A listing", listingType: "bounty" }, iso(5));
       add(raw, "op_hack", "opportunity", iso(-1), { source: "web", listingType: "hackathon", url: "https://example.org/h", title: "A hackathon", deadlineQuote: "Ends soon", foundBy: "model" }, iso(2));
-      add(raw, "op_untyped", "opportunity", iso(-1), { source: "superteam" }, iso(9));
-      add(raw, "op_job", "opportunity", iso(-1), { source: "superteam", listingType: "project" }, iso(3));
-      add(raw, "op_expired", "opportunity", iso(-9), { source: "superteam", listingType: "bounty" }, iso(-1));
-      add(raw, "op_expired_job", "opportunity", iso(-9), { source: "superteam", listingType: "project" }, iso(-1));
-      add(raw, "op_nodl_new", "opportunity", iso(-3), { source: "superteam", listingType: "bounty" });
-      add(raw, "op_nodl_old", "opportunity", iso(-20), { source: "superteam", listingType: "bounty" });
+      add(raw, "op_untyped", "opportunity", iso(-1), { source: "superteam", title: "A listing" }, iso(9));
+      add(raw, "op_job", "opportunity", iso(-1), { source: "superteam", title: "A listing", listingType: "project" }, iso(3));
+      add(raw, "op_expired", "opportunity", iso(-9), { source: "superteam", title: "A listing", listingType: "bounty" }, iso(-1));
+      add(raw, "op_expired_job", "opportunity", iso(-9), { source: "superteam", title: "A listing", listingType: "project" }, iso(-1));
+      add(raw, "op_nodl_new", "opportunity", iso(-3), { source: "superteam", title: "A listing", listingType: "bounty" });
+      add(raw, "op_nodl_old", "opportunity", iso(-20), { source: "superteam", title: "A listing", listingType: "bounty" });
       add(raw, "sdk_new", "sdk_major", iso(-2), { source: "npm", version: "3.0.0", major: 3, publishedAt: iso(-2) });
       add(raw, "sdk_old", "sdk_major", iso(-40), { source: "npm", version: "2.0.0", major: 2, publishedAt: iso(-40) });
       add(raw, "px", "price_move", iso(-1), { source: "coingecko" });
@@ -110,7 +110,7 @@ describe("GET /discover", () => {
 
   it("each list is capped at 10, and a row with unreadable evidence is left out, not a failure", async () => {
     const { db, raw } = makeD1();
-    for (let i = 0; i < 14; i++) add(raw, `op_${i}`, "opportunity", new Date().toISOString(), { source: "superteam", listingType: "project" }, new Date(Date.now() + (i + 1) * 3_600_000).toISOString());
+    for (let i = 0; i < 14; i++) add(raw, `op_${i}`, "opportunity", new Date().toISOString(), { source: "superteam", title: "A listing", listingType: "project" }, new Date(Date.now() + (i + 1) * 3_600_000).toISOString());
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES ('bad','opportunity',?,'{}','not json',?,?)")
       .run(new Date().toISOString(), new Date(Date.now() + 86_400_000).toISOString(), new Date().toISOString());
     const d = (await (await get(db)).json()) as { jobs: { id: string }[]; opportunities: unknown[] };

@@ -36,7 +36,7 @@ describe("GET /discover against a model, dates independent", () => {
             const kind = pick([null, "bounty", "hackathon", "project", "project"]);
             const src = pick(["superteam", "web", "superteam"]);
             raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
-              .run(id, "opportunity", iso(observed), "{}", JSON.stringify({ source: src, ...(src === "web" ? WEB : {}), ...(kind ? { listingType: kind } : {}) }), deadline === null ? null : iso(deadline), iso(created));
+              .run(id, "opportunity", iso(observed), "{}", JSON.stringify({ source: src, title: "A listing", ...(src === "web" ? WEB : {}), ...(kind ? { listingType: kind } : {}) }), deadline === null ? null : iso(deadline), iso(created));
             ops.push({ id, created, observed, deadline, kind, src });
           } else {
             const published = t();

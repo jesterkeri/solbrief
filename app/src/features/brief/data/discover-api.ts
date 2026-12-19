@@ -74,15 +74,16 @@ const time = (v: string | undefined) => (v === undefined ? NaN : Date.parse(v))
 
 // What the Worker checks before listing a row, checked again here, so a row the screens could not describe is never
 // drawn (Codex discover r3, 6 to 8): a deadline JavaScript can read; a release with a publish time it can read, no
-// later than the list's own time; a web find with its https link, title and the page's words for the deadline.
+// later than the list's own time; a listing with a title (adversary discover r16), and a web find also with its https
+// link and the page's words for the deadline.
 function listable(e: BriefEvent, now: string): boolean {
   if (e.deadline !== undefined && !Number.isFinite(time(e.deadline))) return false
   if (e.type === 'sdk_major') {
     const published = time(e.evidence.publishedAt)
     return Number.isFinite(published) && published <= time(now)
   }
-  if (e.evidence.source === 'web')
-    return e.evidence.url !== undefined && filled(e.evidence.title) && filled(e.evidence.deadlineQuote)
+  if (!filled(e.evidence.title)) return false
+  if (e.evidence.source === 'web') return e.evidence.url !== undefined && filled(e.evidence.deadlineQuote)
   return true
 }
 

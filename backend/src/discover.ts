@@ -116,16 +116,17 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     args: [iso(t), iso(t - 14 * DAY)],
   });
   const [opportunities, jobs, sdk] = await Promise.all([
-    // Each source as its writer stores it (Codex r2 N5): a Superteam listing has a known type; a web find
+    // Each source as its writer stores it (Codex r2 N5): a Superteam listing has a known type and a title (the app
+    // draws no listing without one: adversary discover r16); a web find
     // has the verifier's https link, title, the page's own words for the deadline, who found it, each with text in it,
     // and that deadline (Codex discover r3, 8).
     part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon')`, `(
-      ${ev("$.source")} = 'superteam'
+      (${ev("$.source")} = 'superteam' AND ${filledText("$.title")})
       OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${ev("$.url")} GLOB 'https://?*'
         AND ${filledText("$.title")} AND ${filledText("$.deadlineQuote")} AND ${filledText("$.foundBy")}
         AND deadline IS NOT NULL))`)),
     // A project from another known source (a web find) is not a job at all; one whose source is lost may be.
-    part(env, "jobs", listing(`${kind} = 'project'`, `${kind} = 'project' AND ${ev("$.source")} IS NOT 'web'`, `${ev("$.source")} = 'superteam'`)),
+    part(env, "jobs", listing(`${kind} = 'project'`, `${kind} = 'project' AND ${ev("$.source")} IS NOT 'web'`, `(${ev("$.source")} = 'superteam' AND ${filledText("$.title")})`)),
     // observed_at can be when we noticed the major, long after its release (Codex discover r1 F2), so the window and
     // the order use npm's publish time of the stored version. That time is never after we noticed it, so a listed row
     // always has observed_at in the window too, and the window on observed_at alone finds every candidate.

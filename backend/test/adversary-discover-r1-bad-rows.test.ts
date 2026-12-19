@@ -11,10 +11,10 @@ describe("GET /discover: unreadable rows cost only themselves", () => {
   const at = (hours: number) => new Date(Date.now() + hours * H).toISOString();
   const good = (raw: ReturnType<typeof makeD1>["raw"], id: string, hours: number) =>
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(id, "opportunity", at(-1), "{}", JSON.stringify({ source: "superteam", listingType: "bounty" }), at(hours), at(-1));
+      .run(id, "opportunity", at(-1), "{}", JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" }), at(hours), at(-1));
   const bad = (raw: ReturnType<typeof makeD1>["raw"], id: string, hours: number) =>
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(id, "opportunity", at(-1), "not json", JSON.stringify({ source: "superteam", listingType: "bounty" }), at(hours), at(-1));
+      .run(id, "opportunity", at(-1), "not json", JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" }), at(hours), at(-1));
   const get = async (db: D1Database) =>
     (await (await worker.fetch(new Request("http://x/discover"), { DB: db } as Env)).json()) as { opportunities: { id: string }[] };
 

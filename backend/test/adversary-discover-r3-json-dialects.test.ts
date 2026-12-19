@@ -10,7 +10,7 @@ import { makeD1 } from "./support/d1";
 describe("GET /discover: text that SQLite reads as JSON but JSON.parse does not", () => {
   const H = 3_600_000;
   const at = (hours: number) => new Date(Date.now() + hours * H).toISOString();
-  const GOOD = JSON.stringify({ source: "superteam", listingType: "bounty" });
+  const GOOD = JSON.stringify({ source: "superteam", title: "A listing", listingType: "bounty" });
   const insert = (raw: ReturnType<typeof makeD1>["raw"], id: string, hours: number, subject: string, evidence: string, requirements: string | null = null) =>
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, requirements, created_at) VALUES (?,?,?,?,?,?,?,?)")
       .run(id, "opportunity", at(-1), subject, evidence, at(hours), requirements, at(-1));
