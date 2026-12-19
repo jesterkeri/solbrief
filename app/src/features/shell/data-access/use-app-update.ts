@@ -11,35 +11,48 @@ export const CHECK_EVERY_MS = 30 * 60_000
 
 export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
 
+const rollbackId = (ms: number | undefined) => `rollback:${ms !== undefined && Number.isFinite(ms) ? ms : 'pending'}`
+const manifestId = (m: unknown) =>
+  m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' ? (m as { id: string }).id : null
+
 export function useAppUpdate(): AppUpdate {
-  const { availableUpdate, downloadError, downloadedUpdate, isDownloading, isUpdatePending } = Updates.useUpdates()
-  // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again. A roll back
-  // keeps the earlier update in downloadedUpdate, so it is told apart by its own commit time (adversary r2).
-  const rollbackKey =
-    availableUpdate && String(availableUpdate.type) === 'rollback'
-      ? `rollback:${availableUpdate.createdAt?.getTime?.() ?? 'pending'}`
-      : null
-  // A roll back only found by a check is not downloaded yet, so the version waiting is still the earlier one (adversary
-  // r4). It is downloaded when it is the only thing in downloadedUpdate, or once a download finishes without an error
-  // while it is the one available (Download, then DownloadCompleteWithRollback).
-  const [wasDownloading, setWasDownloading] = useState(false)
-  const [rollbackDone, setRollbackDone] = useState<string | null>(null)
-  if (isDownloading !== wasDownloading) {
-    setWasDownloading(isDownloading)
-    if (wasDownloading && !isDownloading && !downloadError && rollbackKey) setRollbackDone(rollbackKey)
+  const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates()
+  // Which version is downloaded and waiting for the next start, followed event by event, never from one render's
+  // context: a check that finds nothing clears the context's roll back but not the waiting roll back (adversary r5),
+  // a roll back only found is not downloaded (adversary r4), and Download and DownloadCompleteWithRollback can reach
+  // React in one render, so only the events themselves show that a download finished (adversary r5). A roll back
+  // keeps the earlier update in downloadedManifest, so it is told apart by its own commit time (adversary r2).
+  const [pendingId, setPendingId] = useState<string>(() => {
+    const rb = availableUpdate && String(availableUpdate.type) === 'rollback' ? availableUpdate : null
+    if (downloadedUpdate && String(downloadedUpdate.type) !== 'rollback') return downloadedUpdate.updateId ?? 'pending'
+    return rb && isUpdatePending ? rollbackId(rb.createdAt?.getTime?.()) : 'pending'
+  })
+  // A new update in downloadedUpdate is also read from the render, where it is the same update the events name.
+  const renderedId =
+    downloadedUpdate && String(downloadedUpdate.type) !== 'rollback' ? (downloadedUpdate.updateId ?? null) : null
+  const [lastRenderedId, setLastRenderedId] = useState(renderedId)
+  if (renderedId !== lastRenderedId) {
+    setLastRenderedId(renderedId)
+    if (renderedId) setPendingId(renderedId)
   }
-  const rollbackReady =
-    rollbackKey !== null && (String(downloadedUpdate?.type) === 'rollback' || rollbackDone === rollbackKey)
-  const seen = rollbackReady
-    ? rollbackKey
-    : downloadedUpdate && String(downloadedUpdate.type) !== 'rollback'
-      ? (downloadedUpdate.updateId ?? null)
-      : null
-  // A later check that finds nothing clears what the context says is waiting, but not the waiting itself: the last
-  // version seen is still the one pending (adversary r3).
-  const [lastSeen, setLastSeen] = useState<string | null>(null)
-  if (seen !== null && seen !== lastSeen) setLastSeen(seen)
-  const pendingId = seen ?? lastSeen ?? 'pending'
+  useEffect(() => {
+    let downloading = Updates.latestContext?.isDownloading === true
+    let downloadedId = manifestId(Updates.latestContext?.downloadedManifest)
+    // Absent where expo-updates is stubbed out (some tests); the context alone then decides, as before.
+    const sub = Updates.addUpdatesStateChangeListener?.(({ context: c }) => {
+      const rb = c.rollback ? rollbackId(Date.parse(c.rollback.commitTime)) : null
+      const id = manifestId(c.downloadedManifest)
+      // A new update downloaded.
+      if (id && id !== downloadedId) setPendingId(id)
+      // A download that finished without an error while a roll back was the answer: the roll back is downloaded.
+      else if (downloading && !c.isDownloading && !c.downloadError && rb) setPendingId(rb)
+      // Nothing else downloaded and a roll back waiting (the launch's own check and download).
+      else if (!id && rb && c.isUpdatePending) setPendingId(rb)
+      downloadedId = id ?? downloadedId
+      downloading = c.isDownloading
+    })
+    return () => sub?.remove()
+  }, [])
   // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
   const noChange = pendingId.startsWith('rollback:') && Updates.isEmbeddedLaunch
   // Every version Later was pressed for, so a later check that finds nothing does not bring an old one back.
