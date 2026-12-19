@@ -751,7 +751,10 @@ export function chartStats(cs: Candle[], now?: number, createdAt?: string | null
   // By time, like the last day: from the first candle's start to the last candle's end. The small allowance keeps a
   // full week whose newest 4 hours are still open at 7.
   const opened = createdAt ? Date.parse(createdAt) : NaN
-  const age = Number.isFinite(opened) ? Math.floor((lastT + CANDLE_MS - opened) / DAY_MS) : 7
+  // To the real clock when it is known: the newest candle may still be open, so its end can be hours ahead, and
+  // the pool-age check counts to now (adversary r27).
+  const end = now !== undefined ? Math.min(now, lastT + CANDLE_MS) : lastT + CANDLE_MS
+  const age = Number.isFinite(opened) ? Math.floor((end - opened) / DAY_MS) : 7
   const days = Math.min(7, age, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
   // Under two whole days there is no day before the last to compare with, so no week to show (adversary r26).
   if (days < 2) return null
@@ -775,13 +778,12 @@ export function holderClash(count: number | null, listedWallets: number | null):
   return count !== null && listedWallets !== null && listedWallets > count
 }
 
-// What the first 10 listed holders hold together, or null when no share is listed.
+// What the first 10 listed holders hold together, or null when any of them has no share: the sum of some of them
+// is not what the ten hold (adversary r27).
 export function listedShare(holders: Holder[]): number | null {
-  const pcts = holders
-    .slice(0, 10)
-    .map((h) => h.pct)
-    .filter((p): p is number => p !== null)
-  return pcts.length ? pcts.reduce((a, b) => a + b, 0) : null
+  const pcts = holders.slice(0, 10).map((h) => h.pct)
+  if (!pcts.length || pcts.some((p) => p === null)) return null
+  return (pcts as number[]).reduce((a, b) => a + b, 0)
 }
 
 // A holder's share of the supply, never rounded to nothing or to all of it (adversary r10).
