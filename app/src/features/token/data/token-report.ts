@@ -18,6 +18,8 @@ export type TokenHit = {
   liquidityUsd: number | null
   name: string
   symbol: string
+  // Some pool this answer lists for the token had no reported reserve, so liquidityUsd leaves it out (adversary r32).
+  unreported?: boolean
 }
 
 export type Pool = {
@@ -172,9 +174,10 @@ export function parseSearch(body: unknown, query?: string): TokenHit[] {
           [quote!, qt],
         ] as const)
       : ([[base, t]] as const)) {
-      const seen = out.get(address)
-      if (!seen) out.set(address, { address, liquidityUsd: reserve, ...tok })
-      else if (reserve !== null) seen.liquidityUsd = (seen.liquidityUsd ?? 0) + reserve
+      const seen = out.get(address) ?? { address, liquidityUsd: null, ...tok }
+      out.set(address, seen)
+      if (reserve === null) seen.unreported = true
+      else seen.liquidityUsd = (seen.liquidityUsd ?? 0) + reserve
     }
   }
   return [...out.values()].sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1))
@@ -651,8 +654,9 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
     return { detail: 'CoinGecko did not report this token’s liquidity to compare.', title, tone: 'unknown' }
   // The search lists this token too. If it calls it a CoinGecko coin and the token answer does not, the two disagree,
   // so whether it is listed is not known (adversary r12).
-  const self = hits.find((h) => h.address === m.address)
-  if (!m.coingeckoId && (self?.coingeckoId || listedAs))
+  // Both searches (symbol and name) can list it, and their cached answers can differ: read every listing (adversary r32).
+  const selves = hits.filter((h) => h.address === m.address)
+  if (!m.coingeckoId && (selves.some((h) => h.coingeckoId) || listedAs))
     return {
       detail: 'CoinGecko’s answers disagree on whether this token is listed, so it is not compared.',
       title,
@@ -660,7 +664,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
     }
   // The search's figure for this token covers only the pools it found, so it is at most the total. If it is more,
   // the two answers contradict each other and neither is a fact to compare against (adversary r31).
-  if (self?.liquidityUsd != null && self.liquidityUsd > own * 1.01)
+  if (selves.some((h) => h.liquidityUsd !== null && h.liquidityUsd > own * 1.01))
     return {
       detail: 'CoinGecko’s answers disagree on this token’s liquidity, so it is not compared.',
       title,
@@ -672,11 +676,12 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
     .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= own * COPY_RATIO && h.liquidityUsd > own)
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
-  // (adversary r10). A token listed on CoinGecko is still not called a copy.
-  const unmeasured = others.find((h) => h.liquidityUsd === null)
+  // (adversary r10). So could one with some pools unreported, below ten times on the pools it did report (adversary r32).
+  // A token listed on CoinGecko is still not called a copy.
+  const unmeasured = others.find((h) => h.liquidityUsd === null || h.unreported)
   if (!bigger && unmeasured && !m.coingeckoId)
     return {
-      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report its liquidity to compare.`,
+      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : 'the liquidity of all its pools'} to compare.`,
       title,
       tone: 'unknown',
     }

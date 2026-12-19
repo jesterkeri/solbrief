@@ -92,17 +92,21 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
   const c = usePalette()
   const insets = useInsets()
   const [text, setText] = useState(start ?? '')
-  const [submitted, setSubmitted] = useState<string | null>(start ? searchText(start) : null)
-  const [address, setAddress] = useState<string | null>(start && looksLikeAddress(start) ? start.trim() : null)
+  // An address is opened, never searched as a name, so Back from its report does not search it (adversary r32). The
+  // same cleaning as a typed one, so a link's address with an invisible character in it still opens.
+  const opened = start ? searchText(start) : null
+  const [submitted, setSubmitted] = useState<string | null>(opened && looksLikeAddress(opened) ? null : opened)
+  const [address, setAddress] = useState<string | null>(opened && looksLikeAddress(opened) ? opened : null)
   const [bad, setBad] = useState(false)
   const goBack = () =>
     address && !start ? setAddress(null) : router.canGoBack() ? router.back() : router.navigate('/')
 
   const submit = (raw: string) => {
     const q = searchText(raw)
+    const isAddress = q !== null && looksLikeAddress(q)
     setBad(!q)
-    setSubmitted(q)
-    setAddress(q && looksLikeAddress(q) ? q : null)
+    setSubmitted(isAddress ? null : q)
+    setAddress(isAddress ? q : null)
   }
   const paste = async () => {
     const s = (await Clipboard.getStringAsync()).trim()
