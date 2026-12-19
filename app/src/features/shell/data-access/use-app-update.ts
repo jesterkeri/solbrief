@@ -102,6 +102,15 @@ export function useAppUpdate(): AppUpdate {
   // The launch's roll back still to be confirmed: a confirmation that fails (offline) is asked again at the next return
   // to the front, whenever that is (Codex updates r2, 4).
   const confirm = useRef(false)
+  // The app's own checks: after one has gone out, a roll back in the state is that check's, not the launch's
+  // (adversary updates r18).
+  const checked = useRef(false)
+  // Native's launch check and download hold its queue until they finish, so no check is sent meanwhile (adversary
+  // updates r18).
+  const starting = useRef(isStartupProcedureRunning === true)
+  useEffect(() => {
+    starting.current = isStartupProcedureRunning === true
+  }, [isStartupProcedureRunning])
 
   useEffect(() => {
     // Off in development, in a development client and in Expo Go, where every call rejects.
@@ -113,8 +122,9 @@ export function useAppUpdate(): AppUpdate {
     let off = false
     let mounted = true
     const run = () => {
-      if (busy || off) return
+      if (busy || off || starting.current) return
       busy = true
+      checked.current = true
       wall = Date.now()
       mono = steady()
       void (async () => {
@@ -175,7 +185,7 @@ export function useAppUpdate(): AppUpdate {
   const restartGiveUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(restartGiveUp.current), [])
   useEffect(() => {
-    if (!launchSawRollback || askedAfterLaunch.current) return
+    if (!launchSawRollback || askedAfterLaunch.current || checked.current) return
     askedAfterLaunch.current = true
     confirm.current = true
     check.current()
