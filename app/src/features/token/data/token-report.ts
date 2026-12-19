@@ -65,9 +65,12 @@ const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
   return Number.isFinite(n) ? n : null
 }
+// No dollar figure of one token reaches a quadrillion (about ten times all the money in the world): a bigger one is a
+// broken answer, shown as missing, never as "$1e+21B" (adversary r8).
+const MAX_USD = 1e15
 const money = (v: unknown): number | null => {
   const n = num(v)
-  return n !== null && n >= 0 ? n : null
+  return n !== null && n >= 0 && n < MAX_USD ? n : null
 }
 const count = (v: unknown): number | null => {
   const n = num(v)
@@ -222,6 +225,7 @@ export type Check = { detail: string; title: string; tone: 'bad' | 'good' | 'unk
 // The unit is picked after rounding, so $999,999 is $1.00M, not $1000.0K; under $1,000 it shows cents, so $0.40 is
 // not $0 (adversary r4).
 export const usd = (n: number): string => {
+  if (n >= 999_995_000_000) return `$${(n / 1e12).toFixed(2)}T`
   if (n >= 999_995_000) return `$${(n / 1e9).toFixed(2)}B`
   if (n >= 999_950) return `$${(n / 1e6).toFixed(2)}M`
   if (n >= 999.995) return `$${(n / 1e3).toFixed(1)}K`
@@ -413,7 +417,8 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
       title: 'No bigger token with this name',
       tone: 'good',
     }
-  const them = `${bigger.symbol} (${bigger.name}, ${bigger.address.slice(0, 4)}…${bigger.address.slice(-4)})`
+  // The whole address, so the right token can be checked from this warning (adversary r8).
+  const them = `${bigger.symbol} (${bigger.name}, ${bigger.address})`
   if (m.coingeckoId)
     return {
       detail: `${them} trades far more, but this one is listed on CoinGecko too.`,
@@ -547,7 +552,7 @@ export function parseHolders(body: unknown, address: string): { holders: Holder[
     const who = str(o?.address)
     if (!who) continue
     const pct = num(o?.percentage)
-    const value = num(o?.value)
+    const value = money(o?.value)
     holders.push({
       address: who,
       label: str(o?.label),

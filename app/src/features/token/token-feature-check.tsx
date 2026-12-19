@@ -328,7 +328,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
       </Section>
       <Week m={m} />
       <Holders address={m.address} />
-      <Facts info={i} m={m} />
+      <Facts info={i} m={m} now={now} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
         {i?.gtScore !== null && i?.gtScore !== undefined
@@ -533,7 +533,7 @@ function CheckRow({ check, last }: { check: Check; last: boolean }) {
   )
 }
 
-function Facts({ m, info }: { m: TokenMarket; info: TokenInfo | null }) {
+function Facts({ m, info, now }: { m: TokenMarket; info: TokenInfo | null; now: number }) {
   const c = usePalette()
   const rows: [string, string][] = []
   if (m.liquidityUsd !== null) rows.push(['Liquidity, all pools', usd(m.liquidityUsd)])
@@ -575,7 +575,8 @@ function Facts({ m, info }: { m: TokenMarket; info: TokenInfo | null }) {
                 {[
                   p.reserveUsd !== null ? `${usd(p.reserveUsd)} in the pool` : null,
                   p.volume24h !== null ? `${usd(p.volume24h)} traded in 24 h` : null,
-                  p.createdAt ? `opened ${p.createdAt.slice(0, 10)}` : null,
+                  // A date after now is refused here as in the pool age check (adversary r8).
+                  p.createdAt && Date.parse(p.createdAt) <= now ? `opened ${p.createdAt.slice(0, 10)}` : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}

@@ -53,7 +53,7 @@ test('the real PENGU copy (same name, unlisted, a small pool) is flagged; the re
   const hits = parseSearch(load('pengu-search.json'))
   const copy = lookalike(as(hits, PENGU_COPY, null), hits)
   assert.equal(copy.tone, 'bad')
-  assert.match(copy.detail, /2zMM…uauv/)
+  assert.match(copy.detail, /2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv/)
   assert.match(copy.detail, /right address/)
   assert.equal(lookalike(as(hits, PENGU, 'pudgy-penguins'), hits).tone, 'good')
 })

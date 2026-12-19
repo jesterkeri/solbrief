@@ -204,7 +204,7 @@ test('a token with the same name as a far bigger, listed one is flagged as a pos
   routes.search = { status: 200, body: PENGU_SEARCH }
   await show(COPY)
   expect(await screen.findByText('May be a copy of another token')).toBeTruthy()
-  expect(screen.getByText(/2zMM…uauv/)).toBeTruthy()
+  expect(screen.getByText(/2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv/)).toBeTruthy()
   expect(asked).toContain('https://api.example.invalid/coingecko/search?query=pengu')
 })
 
