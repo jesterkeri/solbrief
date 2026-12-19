@@ -24,10 +24,18 @@ chart.data.attributes.ohlcv_list = chart.data.attributes.ohlcv_list
   .slice(0, 18)
   .map((r: number[], i: number) => [newest - i * CANDLE_S, ...r.slice(1)])
 
+// The token answer says the same: its biggest pool opened with its first candle. The saved answer dates it 2024, and
+// an old pool with only 3 days of candles is missing history, not young (adversary r36).
+const token = JSON.parse(JSON.stringify(require('../src/features/token/data/fixtures/jup-token.json')))
+const biggest = token.included.reduce((a: any, b: any) =>
+  Number(b.attributes.reserve_in_usd) > Number(a.attributes.reserve_in_usd) ? b : a,
+)
+biggest.attributes.pool_created_at = new Date((newest - 17 * CANDLE_S) * 1000).toISOString()
+
 const routes: Record<string, { status: number; body?: unknown }> = {
   chart: { body: chart, status: 200 },
   search: { body: { data: [], included: [] }, status: 200 },
-  token: { body: require('../src/features/token/data/fixtures/jup-token.json'), status: 200 },
+  token: { body: token, status: 200 },
   tokeninfo: { body: require('../src/features/token/data/fixtures/jup-info.json'), status: 200 },
 }
 global.fetch = jest.fn(async (url: string) => {

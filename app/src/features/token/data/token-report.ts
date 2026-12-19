@@ -655,6 +655,8 @@ export const nameKey = (s: string) =>
     .toLowerCase()
 
 // How much more a token of the same name must trade before this one looks like its copy.
+// "At least 10 times" is compared with a hair of slack: 12345.02 * 10 is 123450.20000000001 in binary floating point, so
+// exactly ten times would fail a plain >= (adversary r36).
 export const COPY_RATIO = 10
 
 // Does another token use this one's symbol or name and trade far more? `hits` is a search for the symbol (parseSearch),
@@ -692,7 +694,11 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
     // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
     // Only a namesake whose every pool was reported: a part of its liquidity is not what it holds (Codex token r2, 4).
     .filter(
-      (h) => !h.unreported && h.liquidityUsd !== null && h.liquidityUsd >= own * COPY_RATIO && h.liquidityUsd > own,
+      (h) =>
+        !h.unreported &&
+        h.liquidityUsd !== null &&
+        h.liquidityUsd >= own * COPY_RATIO * (1 - 1e-9) &&
+        h.liquidityUsd > own,
     )
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
@@ -887,14 +893,18 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
   // known to be old enough to have it; with no opening date the pool may be younger, so only the whole days the
   // candles cover are claimed (adversary r35).
   const short = span < rounded
-  const days = short && !Number.isFinite(opened) ? Math.floor(span) : rounded
+  // A pool that opened before the 42-candle window should have every candle of it: when its chart starts later, its
+  // oldest candles are missing, however many (adversary r36), and the period is still the week.
+  const windowStart = lastT - (7 * CANDLES_PER_DAY - 1) * CANDLE_MS
+  const frontMissing = Number.isFinite(opened) && opened <= windowStart && cs[0]!.t > windowStart
+  const days = frontMissing ? 7 : short && !Number.isFinite(opened) ? Math.floor(span) : rounded
   // Under two whole days there is no day before the last to compare with, so no week to show (adversary r26).
   if (days < 2) return null
   return {
     days,
-    earlierMissing: gaps,
+    earlierMissing: gaps || frontMissing,
     fromHighPct: ((last - high) / high) * 100,
-    gapped: cs.length < Math.round((lastT - cs[0]!.t) / CANDLE_MS) + 1 || (short && days === rounded),
+    gapped: cs.length < Math.round((lastT - cs[0]!.t) / CANDLE_MS) + 1 || frontMissing || (short && days === rounded),
     high,
     last,
     lastAt: lastT,
