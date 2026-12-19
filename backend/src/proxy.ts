@@ -449,10 +449,14 @@ async function refresh(
       }
       return { body: BUSY_MARKER, state: "MISS" };
     }
-    return {
-      body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl),
-      state: "MISS",
-    };
+    // Pruning and the budget are D1 writes too: when they were slow enough that the call could outlive the lease,
+    // another isolate may take the key while it runs, so no call is made (adversary r20). The answer is then what
+    // anyone without the lease gets.
+    if (Date.now() / 1000 < now + LEASE - CALL_MAX)
+      return {
+        body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl),
+        state: "MISS",
+      };
   }
   const stale = await cached(env, key, now - STALE_OK);
   if (stale !== null && !isMarker(stale))

@@ -26,6 +26,7 @@ import {
   looksLikeAddress,
   searchText,
   useHolderChart,
+  serverTime,
   useTokenChart,
   useTokenInfo,
   useTokenMarket,
@@ -232,7 +233,8 @@ function Report({ address }: { address: string }) {
   const market = useTokenMarket(address)
   const info = useTokenInfo(address)
   // Ages are counted from when the market answer was read, so they match the numbers beside them.
-  const now = market.dataUpdatedAt
+  // On the Worker's clock, not the phone's (adversary r20).
+  const now = serverTime(market.dataUpdatedAt)
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />
   // A report already on screen stays when reading it again fails; it says so, with Try again (adversary r6).
@@ -386,7 +388,7 @@ function Week({ m }: { m: TokenMarket }) {
   else {
     const candles = chart.data === 'not-on-plan' ? null : chart.data
     // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15).
-    const s = candles ? chartStats(candles, chart.dataUpdatedAt) : null
+    const s = candles ? chartStats(candles, serverTime(chart.dataUpdatedAt)) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else {
       const peak = candles.findIndex((x) => x.high === s.high)
@@ -404,8 +406,12 @@ function Week({ m }: { m: TokenMarket }) {
         : before === 'the day before'
           ? before
           : `an average day of ${before}`
-      const vol =
-        s.volumeRatio === null
+      // The chart is this pool's, so its last 24 h cannot have traded much more than the pool's own 24 h figure: when
+      // it did, one of the two is wrong, and the chart's is not shown (adversary r20).
+      const clash = pool.volume24h !== null && s.volume24h > pool.volume24h * 1.5 + 1
+      const vol = clash
+        ? `CoinGecko's trading figures for this pool disagree, so its last 24 h are not shown here.`
+        : s.volumeRatio === null
           ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
           : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
       body = (
@@ -439,7 +445,9 @@ function Holders({ address, count, countPending }: { address: string; count: num
   const c = usePalette()
   const top = useTopHolders(address)
   const history = useHolderChart(address)
-  const problem = Array.isArray(history.data) ? holderHistoryProblem(history.data, history.dataUpdatedAt, count) : null
+  const problem = Array.isArray(history.data)
+    ? holderHistoryProblem(history.data, serverTime(history.dataUpdatedAt), count)
+    : null
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
   return (

@@ -66,6 +66,22 @@ export function useTokenSearch(query: string | null) {
   })
 }
 
+// How far the phone's clock is from the Worker's, from the Date header of the last answer: ages and "now" are counted
+// on the Worker's clock, so a phone set days ahead never makes a new pool look old (adversary r20). The prices feature
+// does the same.
+let skewMs = 0
+function noteServerDate(res: { headers?: { get?: (name: string) => string | null } }) {
+  const server = Date.parse(res.headers?.get?.('date') ?? '')
+  if (Number.isFinite(server)) skewMs = server - Date.now()
+}
+// A time read on the phone's clock (such as a query's dataUpdatedAt), on the Worker's.
+export const serverTime = (phoneMs: number) => phoneMs + skewMs
+const read = async (path: string, what: string) => {
+  const r = await getJson(path, what)
+  noteServerDate(r.res)
+  return r
+}
+
 // The market answer is required; without it there is nothing to check. Null when CoinGecko has no such token.
 export function useTokenMarket(address: string | null) {
   return useQuery({
@@ -73,7 +89,7 @@ export function useTokenMarket(address: string | null) {
     queryFn: async (): Promise<TokenMarket | null> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
-        const { body } = await getJson(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
+        const { body } = await read(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
         return parseMarket(body, address!)
       } catch (e) {
         if (e instanceof NotFound) return null
@@ -94,7 +110,7 @@ export function useTokenInfo(address: string | null) {
     queryFn: async (): Promise<TokenInfo | null> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
-        const { body } = await getJson(
+        const { body } = await read(
           `/coingecko/tokeninfo?address=${encodeURIComponent(address!)}`,
           'the safety details',
         )
@@ -115,7 +131,7 @@ type Answer<T> = T | null | 'not-on-plan'
 async function lookup<T>(path: string, what: string, parse: (body: unknown) => T): Promise<Answer<T>> {
   if (!API_URL) throw new Error(NO_BACKEND)
   try {
-    return parse((await getJson(path, what)).body)
+    return parse((await read(path, what)).body)
   } catch (e) {
     if (e instanceof NotFound) return null
     if (e instanceof NotOnPlan) return 'not-on-plan'
