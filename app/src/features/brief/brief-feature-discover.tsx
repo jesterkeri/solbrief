@@ -227,6 +227,11 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
     return `${(known?.name ?? m.name).toLowerCase()}|${(known?.symbol ?? m.symbol).toLowerCase()}`
   }
   const twice = new Set([...gainers, ...losers].map(shownAs).filter((k, i, all) => all.indexOf(k) !== i))
+  // A coin we do not know by its id, shown under the name and symbol of one we do, is told apart too, whether or not
+  // the one we know is ranked (Codex discover r5, 6).
+  const ours = new Set(STARTER_TOKENS.map((t) => `${t.name.toLowerCase()}|${t.symbol.toLowerCase()}`))
+  const qualify = (m: Mover) =>
+    twice.has(shownAs(m)) || (!STARTER_TOKENS.some((t) => t.coingeckoId === m.id) && ours.has(shownAs(m)))
   return (
     <View style={{ gap: 10 }}>
       <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
@@ -265,7 +270,7 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
                 logo={symbol}
                 verified={!!known}
                 move={m.change24h}
-                sub={`${symbol}${twice.has(shownAs(m)) ? ` (CoinGecko id ${m.id})` : ''}, ${usd(m.volume24hUsd)} traded`}
+                sub={`${symbol}${qualify(m) ? ` (CoinGecko id ${m.id})` : ''}, ${usd(m.volume24hUsd)} traded`}
                 title={known?.name ?? m.name}
                 value={m.priceUsd !== null ? price(m.priceUsd) : null}
               />

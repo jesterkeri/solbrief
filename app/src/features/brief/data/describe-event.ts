@@ -1,4 +1,5 @@
 import type { BriefEvent } from './brief-types.ts'
+import { httpsLink } from './https-link.ts'
 
 // Turns a ranked event into what a card and the event page print. Pure, so it is tested on node.
 // No Intl: number and date formatting are done by hand so the result is the same on Hermes and node.
@@ -287,7 +288,8 @@ export function describeEvent(e: BriefEvent, now: Date): EventView {
     market: false,
     source: sourceOf(),
     title: ev.title?.trim() || 'Untitled listing',
-    ...(ev.url && where ? { link: { label: `Open on ${where}`, url: ev.url } } : {}),
+    // Only a link a browser can open becomes a button (Codex discover r5, 1).
+    ...(ev.url && where && httpsLink(ev.url) ? { link: { label: `Open on ${where}`, url: ev.url } } : {}),
   }
 }
 

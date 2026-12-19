@@ -16,6 +16,8 @@ export type BriefState = 'failed' | 'has it' | 'left' | 'loading'
 export function useBriefEvent(id: string | undefined): {
   item?: BriefItem
   brief?: Brief
+  // The server time of the read the item's event comes from.
+  at?: string
   briefState?: BriefState
   loading: boolean
   error?: Error
@@ -44,8 +46,10 @@ export function useBriefEvent(id: string | undefined): {
 
   // Discover reads stored events on its own, so it can hold a newer read of this event than the brief or than the
   // event's own read, such as a release whose npm date came in since (Codex discover r4, 1), and it holds events the
-  // brief does not. Whichever read is newer wins: by the server's clock first, then by when the phone got it. The
-  // reasons stay the brief's (adversary discover r18).
+  // brief does not. Of the live brief's, the event's own and Discover's reads of it, the newest gives the event: by
+  // the server's clock first, then by when the phone got it, Discover winning a tie. The reasons stay the brief's
+  // (adversary discover r18), and `at` is that read's time, so the page counts a deadline from it (Codex discover
+  // r5, 2). The event's own read is weighed even when the brief has the event (Codex discover r5, 3).
   const lists = id ? qc.getQueryState<DiscoverLists>(['discover', 'lists']) : undefined
   const L = lists?.data
   // A list kept from an earlier read after a failed refresh keeps that read's time (asOf), so the row is as old as
@@ -60,20 +64,21 @@ export function useBriefEvent(id: string | undefined): {
       break
     }
   }
-  const discNewer = (b: Brief, at: number) => {
-    if (!disc || !discAt) return false
-    const ours = Date.parse(discAt)
-    const theirs = Date.parse(b.now)
-    if (ours !== theirs && Number.isFinite(ours) && Number.isFinite(theirs)) return ours > theirs
-    return lists!.dataUpdatedAt >= at
+  type Read = { event: BriefEvent; at: string; got: number }
+  const newer = (a: Read, b: Read) => {
+    const x = Date.parse(a.at)
+    const y = Date.parse(b.at)
+    if (x !== y && Number.isFinite(x) && Number.isFinite(y)) return x > y
+    return a.got >= b.got
   }
+  const newest = (reads: (Read | undefined)[]) =>
+    reads.reduce<Read | undefined>((best, r) => (r && (!best || newer(r, best)) ? r : best), undefined)
   // The newer event in place of the old one, in the brief too, so the page finds it there (what waited after it).
-  const withDisc = (b: Brief, item: BriefItem): { brief: Brief; item: BriefItem } => {
-    const next = { ...item, event: disc! }
+  const withEvent = (b: Brief, item: BriefItem, event: BriefEvent): { brief: Brief; item: BriefItem } => {
+    if (event === item.event) return { brief: b, item }
+    const next = { ...item, event }
     return { brief: { ...b, items: b.items.map((i) => (i === item ? next : i)) }, item: next }
   }
-  if (found && found.brief === live.data && discNewer(found.brief, live.dataUpdatedAt))
-    found = withDisc(found.brief, found.item)
 
   // Fetched, and the event is not in it: ask once per id for a newer one.
   const missing = !!id && !found && live.isSuccess && !live.isFetching
@@ -90,9 +95,20 @@ export function useBriefEvent(id: string | undefined): {
     queryFn: () => fetchEvent(id!),
     queryKey: ['event', id],
   })
+  // A read already kept is data even while the query is off.
+  const own = stored.data?.items[0]
+  const ownRead: Read | undefined =
+    stored.data && own ? { at: stored.data.now, event: own.event, got: stored.dataUpdatedAt } : undefined
+  const discRead: Read | undefined =
+    disc && discAt && lists ? { at: discAt, event: disc, got: lists.dataUpdatedAt } : undefined
 
   if (!id) return { loading: false }
-  if (found) return { ...found, briefState: 'has it', loading: false }
+  if (found) {
+    // A replay's brief is its own world: nothing else is newer than it.
+    if (found.brief !== live.data) return { ...found, at: found.brief.now, briefState: 'has it', loading: false }
+    const pick = newest([{ at: found.brief.now, event: found.item.event, got: live.dataUpdatedAt }, ownRead, discRead])!
+    return { ...withEvent(found.brief, found.item, pick.event), at: pick.at, briefState: 'has it', loading: false }
+  }
   const retry = () => {
     void refetch()
     void stored.refetch()
@@ -104,17 +120,16 @@ export function useBriefEvent(id: string | undefined): {
       : asked === id
         ? 'left'
         : 'loading'
-  const item = stored.data?.items[0]
-  if (stored.data && item) {
-    if (discNewer(stored.data, stored.dataUpdatedAt))
-      return { ...withDisc(stored.data, item), briefState, loading: false, retry }
-    return { brief: stored.data, briefState, item, loading: false, retry }
+  if (stored.data && own) {
+    const pick = newest([ownRead, discRead])!
+    return { ...withEvent(stored.data, own, pick.event), at: pick.at, briefState, loading: false, retry }
   }
   // The event's own read is not in (or failed), but Discover has just shown it: its read is the page.
-  if (disc && discAt) {
-    const only: BriefItem = { event: disc, push: false, reasons: [] }
+  if (discRead) {
+    const only: BriefItem = { event: discRead.event, push: false, reasons: [] }
     return {
-      brief: { items: [only], now: discAt, push: null, sample: false },
+      at: discRead.at,
+      brief: { items: [only], now: discRead.at, push: null, sample: false },
       briefState,
       item: only,
       loading: false,

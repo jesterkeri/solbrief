@@ -95,7 +95,7 @@ test('an alert whose listing closed opens the listing, shown as closed (Codex al
     now: '2026-12-14T12:00:01.000Z',
   }
   await render(wrap(<BriefFeatureEvent eventId="op_x" />))
-  expect(await screen.findByText('No longer in your brief')).toBeTruthy()
+  expect(await screen.findByText('Not in your brief')).toBeTruthy()
   expect(screen.getByText(/Write a thread/)).toBeTruthy()
   expect(screen.getByText('Closed')).toBeTruthy()
 })

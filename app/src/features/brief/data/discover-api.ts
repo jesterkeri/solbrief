@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
+import { httpsLink } from './https-link'
 
 // The Discover tab's five sections come from three requests, all to our own backend: /discover is what it stored
 // (opportunities, jobs and SDK releases, each list read on its own there, so one failing list is null and the other
@@ -94,9 +95,8 @@ function listable(e: BriefEvent, now: string): boolean {
     return exact && Number.isFinite(published) && published <= time(now)
   }
   if (!filled(e.evidence.title)) return false
-  // A link with a host, which the event page can open (Codex discover r4, 3).
-  if (e.evidence.source === 'web')
-    return /^https:\/\/[^/?#]/i.test(e.evidence.url ?? '') && filled(e.evidence.deadlineQuote)
+  // A link with a host, which the event page can open (Codex discover r4, 3; r5, 1).
+  if (e.evidence.source === 'web') return httpsLink(e.evidence.url) && filled(e.evidence.deadlineQuote)
   return true
 }
 
@@ -159,21 +159,37 @@ export function poolAddress(row: Record<string, unknown>): string {
   return own && fromId && own !== fromId ? '' : own || fromId
 }
 
+// A market read that answered but dropped a row it could not read, by feed key. Coming back to the tab reads it again
+// at once, as for a stored list with an unreadable part; a row left out on purpose (the same pool or coin twice, a
+// coin under the trading floor) is ranking, not a failed read (Codex discover r5, 5). Set by the last successful read.
+const partlyRead = new Map<string, boolean>()
+
 // CoinGecko's trending pools of Solana (onchain/networks/solana/trending_pools), in its own order.
 export function parseTrending(body: unknown): TrendingPool[] {
+  return readTrending(body).pools
+}
+function readTrending(body: unknown): { pools: TrendingPool[]; partial: boolean } {
   if (!isObj(body) || !Array.isArray(body.data))
     throw new Error('The trending list from the server was not in the expected shape.')
   const out: TrendingPool[] = []
   const seen = new Set<string>()
+  let partial = false
   for (const row of body.data) {
-    if (!isObj(row)) continue
+    if (!isObj(row)) {
+      partial = true
+      continue
+    }
     const a = isObj(row.attributes) ? row.attributes : null
     const name = typeof a?.name === 'string' ? a.name.trim() : ''
     // One pool is one address, whether a row gives it as its address or as its resource id ("solana_<address>"),
     // compared trimmed (Codex discover r1 F9). A row whose two disagree names no one pool, so it is left out
     // (Codex discover r2 N7). The proxy's readability test (backend/src/proxy.ts READABLE) follows the same rule.
     const address = poolAddress(row)
-    if (!a || !name || !address || seen.has(address)) continue
+    if (!a || !name || !address) {
+      partial = true
+      continue
+    }
+    if (seen.has(address)) continue
     seen.add(address)
     const move = num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null)
     const price = num(a.base_token_price_usd)
@@ -191,23 +207,31 @@ export function parseTrending(body: unknown): TrendingPool[] {
   // Rows came back but none could be read: a failed read (the rows shown before stay), not "no trending pools"
   // (adversary r5). A list that is really empty stays empty.
   if (body.data.length && !out.length) throw new Error('The trending list from the server could not be read.')
-  return out
+  return { partial, pools: out }
 }
 
 // CoinGecko's /coins/markets for the Solana ecosystem: the biggest rises and falls of the last 24 hours among coins
 // that traded at least MIN_MOVER_VOLUME_USD. Rises and falls are listed apart; a coin that did not move is in neither.
 export function parseMovers(body: unknown): Movers {
+  return readMovers(body).movers
+}
+function readMovers(body: unknown): { movers: Movers; partial: boolean } {
   if (!Array.isArray(body)) throw new Error('The movers from the server were not in the expected shape.')
   const all: Mover[] = []
   const seen = new Set<string>()
   // Coins whose figures could be read, before the trading floor: none of them in a non-empty answer is a failed read,
   // not "no coin traded enough" (adversary r5).
   let readable = 0
+  let partial = false
   for (const c of body) {
     // One coin is one CoinGecko id, compared trimmed and in lower case (its ids are lower case); a blank id names no
     // coin. The same id is what ranks and what finds the coin's own name and logo (Codex discover r3, 9).
     const id = isObj(c) && typeof c.id === 'string' ? c.id.trim().toLowerCase() : ''
-    if (!isObj(c) || !id || seen.has(id)) continue
+    if (!isObj(c) || !id) {
+      partial = true
+      continue
+    }
+    if (seen.has(id)) continue
     const change = num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h)
     const given = num(c.current_price)
     const priceUsd = given !== null && given > 0 ? given : null
@@ -217,6 +241,7 @@ export function parseMovers(body: unknown): Movers {
     // -0 is a negative amount too small for a number, not a volume (Codex discover r4, 7).
     const traded = volume !== null && volume >= 0 && !Object.is(volume, -0)
     if (change !== null && change >= -100 && traded && symbol && name) readable++
+    else partial = true
     if (change === null || change < -100 || !traded || volume! < MIN_MOVER_VOLUME_USD) continue
     if (!symbol || !name) continue
     seen.add(id)
@@ -231,7 +256,7 @@ export function parseMovers(body: unknown): Movers {
     .filter((m) => m.change24h < 0)
     .sort((a, b) => a.change24h - b.change24h)
     .slice(0, MOVERS_SHOWN)
-  return { gainers, losers, ranked: all.length }
+  return { movers: { gainers, losers, ranked: all.length }, partial }
 }
 
 // The proxy answers STALE when another request is fetching CoinGecko's newer figures and its last answer ran out a
@@ -267,6 +292,7 @@ function useFeed<T>(
   market: boolean,
   active: boolean,
   partFailed: (data: T) => boolean = () => false,
+  partOf?: (body: unknown) => boolean,
 ) {
   const qc = useQueryClient()
   const wasActive = useRef(active)
@@ -276,7 +302,11 @@ function useFeed<T>(
       if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no data.')
       for (let i = 1; ; i++) {
         const { body, res } = await getJson(path, what, signal)
-        if (!market || res.headers?.get?.('x-cache') !== 'STALE') return parse(body)
+        if (!market || res.headers?.get?.('x-cache') !== 'STALE') {
+          const data = parse(body)
+          if (partOf) partlyRead.set(key, partOf(body))
+          return data
+        }
         if (i === STALE_TRIES)
           throw new Error(`CoinGecko's newest figures for ${what} were still on their way. Try again in a moment.`)
         await pause(STALE_WAIT_MS, signal)
@@ -302,6 +332,7 @@ function useFeed<T>(
         q.status === 'error' ||
         q.isInvalidated ||
         partFailed(q.data as T) ||
+        (q.status === 'success' && partlyRead.get(key) === true) ||
         Date.now() - q.dataUpdatedAt >= FRESH_MS
       // cancelRefetch false: a read the query starts itself as it turns back on is joined, never cancelled for another.
       if (due && q?.fetchStatus !== 'fetching')
@@ -326,6 +357,24 @@ export function useDiscoverLists(active = true) {
   )
 }
 export const useTrending = (active = true) =>
-  useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending, true, active)
+  useFeed(
+    'trending',
+    '/coingecko/trending',
+    'the trending list',
+    parseTrending,
+    true,
+    active,
+    undefined,
+    (b) => readTrending(b).partial,
+  )
 export const useMovers = (active = true) =>
-  useFeed('movers', '/coingecko/movers', 'the movers', parseMovers, true, active)
+  useFeed(
+    'movers',
+    '/coingecko/movers',
+    'the movers',
+    parseMovers,
+    true,
+    active,
+    undefined,
+    (b) => readMovers(b).partial,
+  )

@@ -48,6 +48,25 @@ const version = (v: string, major: string, majorType: string) => `(typeof(${v}) 
   AND typeof(${major}) = 'integer' AND length(CAST(${v} AS BLOB)) = length(${v})
   AND ${v} NOT GLOB '*[^0-9.]*' AND ${v} NOT GLOB '*..*' AND ${v} NOT GLOB '.*' AND ${v} NOT GLOB '*.'
   AND length(${v}) - length(replace(${v}, '.', '')) = 2 AND substr(${v}, 1, length(${major}) + 1) = ${major} || '.')`;
+// An https link whose authority a browser can open: a host of dot-separated labels of letters, digits and inner
+// hyphens, and at most a port of 1 to 65535 (Codex discover r5, 1: "https://example.invalid:bogus/path" passed the
+// host-only GLOB and took a slot). The authority ends at the first /, ? or #. Host and port are ASCII: their bytes
+// are counted too, so a NUL or a non-ASCII letter inside makes them unequal. The app's httpsLink is the same rule.
+const httpsUrl = (u: string) => {
+  const rest = `substr(${u}, 9)`;
+  const a1 = `substr(${rest}, 1, instr(${rest} || '/', '/') - 1)`;
+  const a2 = `substr(${a1}, 1, instr(${a1} || '?', '?') - 1)`;
+  const auth = `substr(${a2}, 1, instr(${a2} || '#', '#') - 1)`;
+  const colon = `instr(${auth}, ':')`;
+  const host = `(CASE WHEN ${colon} > 0 THEN substr(${auth}, 1, ${colon} - 1) ELSE ${auth} END)`;
+  const port = `(CASE WHEN ${colon} > 0 THEN substr(${auth}, ${colon} + 1) END)`;
+  const dotted = `('.' || ${host} || '.')`;
+  return `(typeof(${u}) = 'text' AND substr(${u}, 1, 8) = 'https://'
+    AND ${host} != '' AND length(CAST(${host} AS BLOB)) = length(${host}) AND ${host} NOT GLOB '*[^A-Za-z0-9.-]*'
+    AND ${dotted} NOT GLOB '*..*' AND ${dotted} NOT GLOB '*.-*' AND ${dotted} NOT GLOB '*-.*'
+    AND (${port} IS NULL OR (length(CAST(${port} AS BLOB)) BETWEEN 1 AND 5 AND length(CAST(${port} AS BLOB)) = length(${port})
+      AND ${port} NOT GLOB '*[^0-9]*' AND CAST(${port} AS INTEGER) BETWEEN 1 AND 65535)))`;
+};
 const isObject = (col: string) => `(CASE WHEN json_valid(${col}) THEN json_type(${col}) END) IS 'object'`;
 // A row the app can read and draw: text identity and times, object subject and evidence, readable requirements.
 // rowToEvent parses subject, evidence and, when set, requirements; the app drops an event whose id, type or time is
@@ -130,11 +149,11 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   const [opportunities, jobs, sdk] = await Promise.all([
     // Each source as its writer stores it (Codex r2 N5): a Superteam listing has a known type and a title (the app
     // draws no listing without one: adversary discover r16); a web find
-    // has the verifier's https link with a host (Codex discover r4, 3), title, the page's own words for the deadline, who found it, each with text in it,
+    // has the verifier's https link with a host a browser can open (Codex discover r4, 3; r5, 1), title, the page's own words for the deadline, who found it, each with text in it,
     // and that deadline (Codex discover r3, 8).
     part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon')`, `(
       (${ev("$.source")} = 'superteam' AND ${filledText("$.title")})
-      OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${ev("$.url")} GLOB 'https://[^/?#]*'
+      OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${httpsUrl(ev("$.url"))}
         AND ${filledText("$.title")} AND ${filledText("$.deadlineQuote")} AND ${filledText("$.foundBy")}
         AND deadline IS NOT NULL))`)),
     // A project from another known source (a web find) is not a job at all; one whose source is lost may be.
