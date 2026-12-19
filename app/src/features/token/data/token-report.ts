@@ -14,6 +14,7 @@ export type TokenHit = {
   address: string
   // CoinGecko's coin id when the token is listed on CoinGecko itself, not only seen in a pool.
   coingeckoId: string | null
+  // The sum of the pools this search answer lists for the token: never more than its real total (adversary r9).
   liquidityUsd: number | null
   name: string
   symbol: string
@@ -72,9 +73,17 @@ const money = (v: unknown): number | null => {
   const n = num(v)
   return n !== null && n >= 0 && n < MAX_USD ? n : null
 }
+// No count of wallets or traders reaches ten billion (more than every person alive): a bigger one is a broken answer.
+const MAX_COUNT = 1e10
 const count = (v: unknown): number | null => {
   const n = num(v)
-  return n !== null && n >= 0 && Number.isInteger(n) ? n : null
+  return n !== null && n >= 0 && n < MAX_COUNT && Number.isInteger(n) ? n : null
+}
+// A 24 h move above 10,000,000% (100,000 times the price) is a broken answer, never printed in exponent form (r9).
+const MAX_MOVE_PCT = 1e7
+const move = (v: unknown): number | null => {
+  const n = num(v)
+  return n !== null && n <= MAX_MOVE_PCT ? n : null
 }
 const date = (v: unknown): string | null => {
   const s = str(v)
@@ -117,8 +126,7 @@ export function parseSearch(body: unknown): TokenHit[] {
     const reserve = money(obj(obj(p)?.attributes)?.reserve_in_usd)
     const seen = out.get(base)
     if (!seen) out.set(base, { address: base, liquidityUsd: reserve, ...t })
-    else if (reserve !== null && (seen.liquidityUsd === null || reserve > seen.liquidityUsd))
-      seen.liquidityUsd = reserve
+    else if (reserve !== null) seen.liquidityUsd = (seen.liquidityUsd ?? 0) + reserve
   }
   return [...out.values()].sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1))
 }
@@ -138,7 +146,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     const rel = obj(po.relationships)
     const isBase = idAddress(obj(obj(rel?.base_token)?.data)?.id) === address
     const isQuote = idAddress(obj(obj(rel?.quote_token)?.data)?.id) === address
-    const move = isBase ? num(obj(pa.price_change_percentage)?.h24) : null
+    const change = isBase ? move(obj(pa.price_change_percentage)?.h24) : null
     // Buyers and sellers are of the base token. For the quote token they swap; for neither they say nothing.
     const buyers = isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
     const sellers = isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
@@ -146,7 +154,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
       address: poolAddress,
       buyers24h: buyers,
       // -100% means a price of zero: beside a price above zero it is contradictory, so not reported (adversary r6).
-      change24h: move !== null && move > -100 ? move : null,
+      change24h: change !== null && change > -100 ? change : null,
       createdAt: poolDate(pa.pool_created_at),
       name: str(pa.name) ?? poolAddress,
       reserveUsd: money(pa.reserve_in_usd),
@@ -155,7 +163,8 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     })
   }
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
-  const price = num(a.price_usd)
+  // A price is a dollar figure too: a quadrillion or more is broken, not printed (adversary r9).
+  const price = money(a.price_usd)
   // All pools together cannot hold less than one of them: a total under its biggest listed pool (1% allowed for the
   // two being read at different moments) is contradictory, so it is not reported (adversary r5).
   const total = money(a.total_reserve_in_usd)
@@ -233,6 +242,11 @@ export const usd = (n: number): string => {
 }
 
 const DAY = 86_400_000
+
+// A dollar figure under a line, never printed as the line: $49,996 would round to "$50.0K", so it is "$49,996"
+// (adversary r9).
+const under = (n: number, line: number): string =>
+  usd(n) !== usd(line) ? usd(n) : `$${String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
 
 // Every sign, in a fixed order: each says what was found, or that CoinGecko did not report it.
 // `info` null means the safety details are missing (not found, failed or not loaded): each of their checks is then
@@ -321,7 +335,8 @@ export function checks(
                   tone: 'bad',
                 }
               : {
-                  detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply.`,
+                  // Rounded down: a share under the line never prints as the line itself, 49.96 as "50.0%" (adversary r9).
+                  detail: `The 10 largest wallets hold ${(Math.floor(top10 * 10) / 10).toFixed(1)}% of the supply.`,
                   title: 'Holdings are spread out',
                   tone: 'good',
                 },
@@ -342,7 +357,7 @@ export function checks(
       ? missing('Liquidity')
       : liq < RULES.thinLiquidityUsd
         ? {
-            detail: `${usd(liq)} of it sits in all its pools together, so a sale can move the price a lot.`,
+            detail: `${under(liq, RULES.thinLiquidityUsd)} of it sits in all its pools together, so a sale can move the price a lot.`,
             title: 'Thin liquidity',
             tone: 'bad',
           }
@@ -413,7 +428,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   if (!bigger)
     return {
-      detail: `No token with a far bigger pool uses the name ${m.symbol}.`,
+      detail: `No token with far more liquidity uses the name ${m.symbol}.`,
       title: 'No bigger token with this name',
       tone: 'good',
     }
@@ -426,7 +441,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
       tone: 'good',
     }
   return {
-    detail: `${them} has ${usd(bigger.liquidityUsd!)} in its biggest pool, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
+    detail: `${them} has at least ${usd(bigger.liquidityUsd!)} across its pools, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
     title: 'May be a copy of another token',
     tone: 'bad',
   }
@@ -485,6 +500,8 @@ export function parseChart(body: unknown, address: string): Candle[] {
     const [t, open, high, low, close, volume] = r
     if (r.length < 6 || [t, open, high, low, close, volume].some((x) => x === null)) continue
     if (open! <= 0 || low! <= 0 || close! <= 0 || high! < Math.max(open!, close!, low!) || volume! < 0) continue
+    // The same limit as every other dollar figure (adversary r9).
+    if (high! >= MAX_USD || volume! >= MAX_USD) continue
     out.push({ close: close!, high: high!, t: t! * 1000, volume: volume! })
   }
   return out.sort((a, b) => a.t - b.t).filter((c, i, all) => i === 0 || c.t !== all[i - 1]!.t)

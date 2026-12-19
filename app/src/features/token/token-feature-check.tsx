@@ -63,8 +63,9 @@ function price(n: number): string {
 }
 // One decimal, but a price still above zero is never shown as 100.0% down (adversary r5), and a move too small to
 // show is 0.0%, never -0.0% (adversary r7).
+// Only a fall is held under 100%: nothing above zero falls all the way. A rise of 99.96% is +100.0% (adversary r9).
 const oneDecimal = (n: number) => {
-  if (Math.abs(n) < 100 && Math.abs(n) >= 99.95) return n < 0 ? '-99.9' : '99.9'
+  if (n > -100 && n <= -99.95) return '-99.9'
   const s = n.toFixed(1)
   return s === '-0.0' ? '0.0' : s
 }
@@ -209,7 +210,7 @@ function Results({ query, onPick }: { query: string; onPick: (h: TokenHit) => vo
             <View style={{ flex: 1, gap: 2 }}>
               <T f="semi" size={16}>{`${h.symbol} · ${h.name}`}</T>
               <T color={c.ink3} size={13}>
-                {`${ellipsify(h.address)}${h.liquidityUsd !== null ? ` · ${usd(h.liquidityUsd)} in its top pool` : ''}`}
+                {`${ellipsify(h.address)}${h.liquidityUsd !== null ? ` · ${usd(h.liquidityUsd)} in the pools found` : ''}`}
               </T>
             </View>
             <Icon color={c.ink2} name="chevron" size={18} />
@@ -362,7 +363,7 @@ function Week({ m }: { m: TokenMarket }) {
       const below =
         s.fromHighPct > -0.05
           ? 'at its 7-day high'
-          : `${oneDecimal(Math.abs(s.fromHighPct))}% below its 7-day high of ${price(s.high)}`
+          : `${oneDecimal(-Math.abs(s.fromHighPct)).replace(/^-/, '')}% below its 7-day high of ${price(s.high)}`
       const vol =
         s.volumeRatio === null
           ? `${usd(s.volume24h)} traded in the last 24 h, with no trading earlier in the week to compare.`
@@ -417,7 +418,7 @@ function Holders({ address }: { address: string }) {
                 ? `from ${trend.from.toLocaleString('en-US')}`
                 : shown(trend.pct) === 0
                   ? 'about the same'
-                  : `${trend.pct > 0 ? 'up' : 'down'} ${oneDecimal(Math.abs(trend.pct))}%`
+                  : `${trend.pct > 0 ? 'up' : 'down'} ${oneDecimal(trend.pct).replace(/^-/, '')}%`
             } in ${trend.days === 1 ? '1 day' : `${trend.days} days`}.`}
           </T>
         </Box>
