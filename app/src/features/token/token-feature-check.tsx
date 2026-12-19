@@ -333,6 +333,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
         count={i?.holders?.count ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
+        worth={null}
       />
     </View>
   )
@@ -448,6 +449,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         count={i?.holders?.count ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
+        worth={m.fdvUsd ?? m.marketCapUsd}
       />
       <Facts info={i} m={m} now={now} wallets={wallets} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
@@ -571,6 +573,11 @@ function Week({ m }: { m: TokenMarket }) {
 const heldOf = <T,>(q: { data: T | 'not-on-plan' | undefined; error: unknown }): T | null =>
   q.error || q.data === undefined || q.data === 'not-on-plan' ? null : q.data
 
+// One wallet cannot be worth more than the whole token: such a value is impossible, so it is not shown (adversary r35).
+// 1% allowed for the two answers being read at different moments.
+const shownValue = (v: number | null, worth: number | null) =>
+  v === null || (worth !== null && v > worth * 1.01) ? null : usd(v)
+
 const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
 
 // Figures the Worker served from its saved copy say when they were read, section by section (adversary r29).
@@ -592,12 +599,15 @@ function Holders({
   count,
   countImpossible,
   countPending,
+  worth,
 }: {
   address: string
   count: number | null
   // The holder count cannot be true beside the holder shares, so a history that agrees with it is no support either.
   countImpossible: boolean
   countPending: boolean
+  // What the whole token is worth (fully diluted, else market cap), when the market answer gave it.
+  worth: number | null
 }) {
   const c = usePalette()
   const top = useTopHolders(address)
@@ -671,9 +681,8 @@ function Holders({
                 {h.label ? `${h.label} · ${ellipsify(h.address)}` : ellipsify(h.address)}
               </T>
               <T f="semi" size={15}>
-                {[h.pct !== null ? share(h.pct) : null, h.valueUsd !== null ? usd(h.valueUsd) : null]
-                  .filter(Boolean)
-                  .join(' · ') || 'not reported'}
+                {[h.pct !== null ? share(h.pct) : null, shownValue(h.valueUsd, worth)].filter(Boolean).join(' · ') ||
+                  'not reported'}
               </T>
             </View>
           ))}

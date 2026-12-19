@@ -881,14 +881,20 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
   // the pool-age check counts to now (adversary r27).
   const end = now !== undefined ? Math.min(now, lastT + CANDLE_MS) : lastT + CANDLE_MS
   const age = Number.isFinite(opened) ? Math.floor((end - opened) / DAY_MS) : 7
-  const days = Math.min(7, age, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
+  const span = (lastT + CANDLE_MS - cs[0]!.t) / DAY_MS
+  const rounded = Math.min(7, age, Math.floor(span + 1 / CANDLES_PER_DAY))
+  // The allowance rounds a span one candle short up to the whole day. That candle is then missing when the pool is
+  // known to be old enough to have it; with no opening date the pool may be younger, so only the whole days the
+  // candles cover are claimed (adversary r35).
+  const short = span < rounded
+  const days = short && !Number.isFinite(opened) ? Math.floor(span) : rounded
   // Under two whole days there is no day before the last to compare with, so no week to show (adversary r26).
   if (days < 2) return null
   return {
     days,
     earlierMissing: gaps,
     fromHighPct: ((last - high) / high) * 100,
-    gapped: cs.length < Math.round((lastT - cs[0]!.t) / CANDLE_MS) + 1,
+    gapped: cs.length < Math.round((lastT - cs[0]!.t) / CANDLE_MS) + 1 || (short && days === rounded),
     high,
     last,
     lastAt: lastT,
