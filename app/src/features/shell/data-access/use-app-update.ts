@@ -22,9 +22,20 @@ export function useAppUpdate(): AppUpdate {
   // a roll back only found is not downloaded (adversary r4), and Download and DownloadCompleteWithRollback can reach
   // React in one render, so only the events themselves show that a download finished (adversary r5). A roll back
   // keeps the earlier update in downloadedManifest, so it is told apart by its own commit time (adversary r2).
+  // A roll back the launch's own check found. expo-updates stores it for the next start right away, with no download
+  // and no Download event, so isUpdatePending never turns true for it (adversary r6; expo-updates 58 Android
+  // LoaderTask.launchRemoteUpdateInBackground and StartupProcedure). Every later check comes from this hook, after mount,
+  // and a restart clears the context, so a roll back already in the context at mount, with the launch over, is that one.
+  const [launchRollback, setLaunchRollback] = useState<string | null>(() => {
+    const c = Updates.latestContext
+    return c?.rollback && c.isStartupProcedureRunning === false && !c.isDownloading && !c.downloadError
+      ? rollbackId(Date.parse(c.rollback.commitTime))
+      : null
+  })
   const [pendingId, setPendingId] = useState<string>(() => {
     const rb = availableUpdate && String(availableUpdate.type) === 'rollback' ? availableUpdate : null
     if (downloadedUpdate && String(downloadedUpdate.type) !== 'rollback') return downloadedUpdate.updateId ?? 'pending'
+    if (launchRollback) return launchRollback
     return rb && isUpdatePending ? rollbackId(rb.createdAt?.getTime?.()) : 'pending'
   })
   // A new update in downloadedUpdate is also read from the render, where it is the same update the events name.
@@ -38,6 +49,7 @@ export function useAppUpdate(): AppUpdate {
   useEffect(() => {
     let downloading = Updates.latestContext?.isDownloading === true
     let downloadedId = manifestId(Updates.latestContext?.downloadedManifest)
+    let starting = Updates.latestContext?.isStartupProcedureRunning === true
     // Absent where expo-updates is stubbed out (some tests); the context alone then decides, as before.
     const sub = Updates.addUpdatesStateChangeListener?.(({ context: c }) => {
       const rb = c.rollback ? rollbackId(Date.parse(c.rollback.commitTime)) : null
@@ -46,10 +58,16 @@ export function useAppUpdate(): AppUpdate {
       if (id && id !== downloadedId) setPendingId(id)
       // A download that finished without an error while a roll back was the answer: the roll back is downloaded.
       else if (downloading && !c.isDownloading && !c.downloadError && rb) setPendingId(rb)
-      // Nothing else downloaded and a roll back waiting (the launch's own check and download).
+      // The launch ended with a roll back its check found: stored for the next start (see launchRollback).
+      else if (starting && !c.isStartupProcedureRunning && rb && !c.isDownloading && !c.downloadError) {
+        setPendingId(rb)
+        setLaunchRollback(rb)
+      }
+      // Nothing else downloaded and a roll back waiting.
       else if (!id && rb && c.isUpdatePending) setPendingId(rb)
       downloadedId = id ?? downloadedId
       downloading = c.isDownloading
+      starting = c.isStartupProcedureRunning
     })
     return () => sub?.remove()
   }, [])
@@ -92,7 +110,11 @@ export function useAppUpdate(): AppUpdate {
 
   return {
     later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
-    ready: Updates.isEnabled && isUpdatePending && !noChange && !dismissed.includes(pendingId),
+    ready:
+      Updates.isEnabled &&
+      (isUpdatePending || pendingId === launchRollback) &&
+      !noChange &&
+      !dismissed.includes(pendingId),
     restart: () => {
       setRestarting(true)
       // A failed reload leaves the downloaded update for the next cold start, which still applies it.
