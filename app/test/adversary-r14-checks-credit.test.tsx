@@ -8,7 +8,7 @@
 // Run: cd app && npx jest test/adversary-r14-checks-credit.test.tsx --testTimeout=60000 --maxWorkers=3
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
-import { freshChart } from './fixtures/fresh-chart'
+import { freshChart, freshHolderChart, infoCounting } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -20,15 +20,14 @@ const D = '../src/features/token/data/fixtures/'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const holders = JSON.parse(JSON.stringify(require(D + 'docs-pippin-holders.json')))
 holders.data.id = `solana_${JUP}`
-const holderchart = JSON.parse(JSON.stringify(require(D + 'docs-pippin-holderchart.json')))
-holderchart.meta.token.address = JUP
+const holderchart = freshHolderChart(require(D + 'docs-pippin-holderchart.json'), JUP)
 const ROUTES: Record<string, unknown> = {
   chart: freshChart(require(D + 'jup-chart.json')),
   holderchart,
   holders,
   search: require(D + 'bonk-search.json'),
   token: require(D + 'jup-token.json'),
-  tokeninfo: require(D + 'jup-info.json'),
+  tokeninfo: infoCounting(require(D + 'jup-info.json'), 52_865),
 }
 global.fetch = jest.fn(async (url: string) => {
   const b = ROUTES[new URL(url).pathname.replace('/coingecko/', '')]

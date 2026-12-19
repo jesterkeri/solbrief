@@ -37,6 +37,7 @@ import {
   holderClash,
   listedWalletCount,
   checks,
+  holderHistoryProblem,
   holderTrend,
   listedShare,
   lookalike,
@@ -345,7 +346,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       </Section>
       <Week m={m} />
-      <Holders address={m.address} />
+      <Holders address={m.address} count={i?.holders?.count ?? null} />
       <Facts info={i} m={m} now={now} wallets={wallets} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
@@ -421,11 +422,12 @@ function Week({ m }: { m: TokenMarket }) {
 const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
 
 // The 10 biggest holders and how the number of holders changed over 30 days.
-function Holders({ address }: { address: string }) {
+function Holders({ address, count }: { address: string; count: number | null }) {
   const c = usePalette()
   const top = useTopHolders(address)
   const history = useHolderChart(address)
-  const trend = Array.isArray(history.data) ? holderTrend(history.data) : null
+  const problem = Array.isArray(history.data) ? holderHistoryProblem(history.data, history.dataUpdatedAt, count) : null
+  const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
   return (
     <Section title="Holders">
@@ -435,6 +437,8 @@ function Holders({ address }: { address: string }) {
         <Failed error={history.error} retry={() => void history.refetch()} title="The holder history did not load" />
       ) : history.data === 'not-on-plan' ? (
         <Body muted>{`Holder history: ${NOT_ON_PLAN}`}</Body>
+      ) : problem ? (
+        <Body muted>{problem}</Body>
       ) : trend && Array.isArray(history.data) ? (
         <Box>
           <Spark

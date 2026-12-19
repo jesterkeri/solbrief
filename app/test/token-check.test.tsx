@@ -4,7 +4,7 @@
 // is answered by URL; failures are the backend's real status codes (404 token not found, 429 busy, 502 upstream).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react-native'
-import { freshChart } from './fixtures/fresh-chart'
+import { freshChart, freshHolderChart, infoCounting } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -151,7 +151,7 @@ const PENGU_SEARCH = require('../src/features/token/data/fixtures/pengu-search.j
 const DOC_HOLDERS = require('../src/features/token/data/fixtures/docs-pippin-holders.json')
 const DOC_HISTORY = require('../src/features/token/data/fixtures/docs-pippin-holderchart.json')
 const forJup = {
-  holderchart: { ...DOC_HISTORY, meta: { token: { ...DOC_HISTORY.meta.token, address: JUP } } },
+  holderchart: freshHolderChart(DOC_HISTORY, JUP),
   holders: { ...DOC_HOLDERS, data: { ...DOC_HOLDERS.data, id: `solana_${JUP}` } },
 }
 
@@ -159,6 +159,7 @@ test('the report shows the 7-day chart, the holder trend and the top holders, ea
   routes.chart = { status: 200, body: CHART }
   routes.holders = { status: 200, body: forJup.holders }
   routes.holderchart = { status: 200, body: forJup.holderchart }
+  routes.tokeninfo = { status: 200, body: infoCounting(FIX.info, 52_865) }
   await show(JUP)
   expect(await screen.findByText(/below its 7-day high of|at its 7-day high/)).toBeTruthy()
   expect(screen.getByText(/traded in the last 24 h, .*× an average day this week/)).toBeTruthy()

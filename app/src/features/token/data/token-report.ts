@@ -35,6 +35,8 @@ export type Pool = {
 
 export type TokenInfo = {
   bondingCurve: boolean | null
+  // It had a launchpad and left it for open pools.
+  graduated: boolean
   // CoinGecko's coin id as this answer gives it; another answer on the same screen may disagree (adversary r13).
   coingeckoId: string | null
   freezeAuthority: 'yes' | 'no' | null
@@ -207,7 +209,8 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   const clash = cap !== null && fdv !== null && cap > fdv * 1.01
   return {
     address,
-    change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
+    // The biggest pool's move only: a small pool's move is not the token's (adversary r16).
+    change24h: pools[0]?.change24h ?? null,
     coingeckoId: str(a.coingecko_coin_id),
     fdvUsd: clash ? null : fdv,
     liquidityUsd: total !== null && total < listed * 0.99 ? null : total,
@@ -245,6 +248,7 @@ export function parseInfo(body: unknown, address: string): TokenInfo {
   return {
     bondingCurve: launch ? (typeof launch.completed === 'boolean' ? !launch.completed : null) : false,
     coingeckoId: str(a.coingecko_coin_id),
+    graduated: launch?.completed === true,
     freezeAuthority: yesNo(a.freeze_authority),
     gtScore: score !== null && score >= 0 && score <= 100 ? score : null,
     gtVerified: typeof a.gt_verified === 'boolean' ? a.gt_verified : null,
@@ -410,6 +414,13 @@ export function checks(
         detail: 'It has not graduated from its launchpad yet, so it trades on a bonding curve, not an open pool.',
         title: 'Still on a launchpad',
         tone: 'bad',
+      })
+    // A graduated token says so, so it is not mistaken for one that never had a launchpad (adversary r16).
+    else if (info.graduated)
+      out.push({
+        detail: 'It started on a launchpad and has graduated: it trades in open pools now.',
+        title: 'Graduated from its launchpad',
+        tone: 'good',
       })
   }
 
@@ -743,6 +754,19 @@ export function parseHolderChart(body: unknown, address: string): HolderPoint[] 
 }
 
 // First and last count of the history, and the change between them; null with fewer than two points.
+// Why a holder history is not shown as the trend now, or null when it can be: its newest day is more than 2 days
+// before the answer arrived, or its newest count is more than 1.5 times off the count in the token's details
+// (adversary r16).
+export function holderHistoryProblem(ps: HolderPoint[], at: number, count: number | null): string | null {
+  const last = ps[ps.length - 1]
+  if (!last) return null
+  const age = Math.floor((at - last.t) / DAY)
+  if (age > 2) return `CoinGecko’s holder history for this token ends ${age} days ago, so no trend is shown.`
+  if (count !== null && count > 0 && last.count > 0 && Math.max(count / last.count, last.count / count) > 1.5)
+    return 'CoinGecko’s holder history does not match its holder count for this token, so no trend is shown.'
+  return null
+}
+
 export function holderTrend(ps: HolderPoint[]): { days: number; from: number; pct: number | null; to: number } | null {
   if (ps.length < 2) return null
   const first = ps[0]!

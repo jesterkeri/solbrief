@@ -11,3 +11,27 @@ export function freshChart<T>(saved: T): T {
   chart.data.attributes.ohlcv_list = list.map((r) => [r[0]! + shift, ...r.slice(1)])
   return chart
 }
+
+// CoinGecko's documented holder history (docs-pippin-holderchart.json, April 2026), re-addressed to `address` and
+// moved in time so its newest day is today, as a live answer's is. Counts are unchanged. The screen rightly shows no
+// trend from a history that ended long ago (adversary r16).
+export function freshHolderChart<T>(saved: T, address: string): T {
+  const chart = JSON.parse(JSON.stringify(saved))
+  chart.meta.token.address = address
+  const list: [string, number][] = chart.data.attributes.token_holders_list
+  const newest = Math.max(...list.map((r) => Date.parse(r[0])))
+  const today = Math.floor(Date.now() / 86_400_000) * 86_400_000
+  chart.data.attributes.token_holders_list = list.map(([t, n]) => [
+    new Date(Date.parse(t) + today - newest).toISOString(),
+    n,
+  ])
+  return chart
+}
+
+// The token's safety details with the holder count the documented history ends on, so the two answers describe the
+// same token, as they do for a real one (adversary r16).
+export function infoCounting<T>(saved: T, count: number): T {
+  const info = JSON.parse(JSON.stringify(saved))
+  info.data.attributes.holders.count = count
+  return info
+}
