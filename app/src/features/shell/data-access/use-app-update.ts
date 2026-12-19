@@ -12,6 +12,15 @@ export const CHECK_EVERY_MS = 30 * 60_000
 export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
 
 const rollbackId = (ms: number | undefined) => `rollback:${ms !== undefined && Number.isFinite(ms) ? ms : 'pending'}`
+// A roll back the launch's own check found, read from a context where the launch is over. expo-updates stores it for
+// the next start right away, with no download and no Download event, so isUpdatePending never turns true for it
+// (adversary r6; expo-updates 58 Android LoaderTask.launchRemoteUpdateInBackground and StartupProcedure). Every later
+// check comes from this hook, after it subscribes, and a restart clears the context, so until then a roll back in the
+// context, with the launch over, is that one.
+const launchRollbackIn = (c: typeof Updates.latestContext | undefined) =>
+  c?.rollback && c.isStartupProcedureRunning === false && !c.isDownloading && !c.downloadError
+    ? rollbackId(Date.parse(c.rollback.commitTime))
+    : null
 const manifestId = (m: unknown) =>
   m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' ? (m as { id: string }).id : null
 
@@ -22,16 +31,8 @@ export function useAppUpdate(): AppUpdate {
   // a roll back only found is not downloaded (adversary r4), and Download and DownloadCompleteWithRollback can reach
   // React in one render, so only the events themselves show that a download finished (adversary r5). A roll back
   // keeps the earlier update in downloadedManifest, so it is told apart by its own commit time (adversary r2).
-  // A roll back the launch's own check found. expo-updates stores it for the next start right away, with no download
-  // and no Download event, so isUpdatePending never turns true for it (adversary r6; expo-updates 58 Android
-  // LoaderTask.launchRemoteUpdateInBackground and StartupProcedure). Every later check comes from this hook, after mount,
-  // and a restart clears the context, so a roll back already in the context at mount, with the launch over, is that one.
-  const [launchRollback, setLaunchRollback] = useState<string | null>(() => {
-    const c = Updates.latestContext
-    return c?.rollback && c.isStartupProcedureRunning === false && !c.isDownloading && !c.downloadError
-      ? rollbackId(Date.parse(c.rollback.commitTime))
-      : null
-  })
+  // A roll back the launch's own check found (see launchRollbackIn), at render or later.
+  const [launchRollback, setLaunchRollback] = useState<string | null>(() => launchRollbackIn(Updates.latestContext))
   const [pendingId, setPendingId] = useState<string>(() => {
     const rb = availableUpdate && String(availableUpdate.type) === 'rollback' ? availableUpdate : null
     if (downloadedUpdate && String(downloadedUpdate.type) !== 'rollback') return downloadedUpdate.updateId ?? 'pending'
@@ -47,6 +48,12 @@ export function useAppUpdate(): AppUpdate {
     if (renderedId) setPendingId(renderedId)
   }
   useEffect(() => {
+    // The launch can end after the render and before this subscribes, so the context is read again here (adversary r7).
+    const atSubscribe = launchRollbackIn(Updates.latestContext)
+    if (atSubscribe) {
+      setLaunchRollback((l) => l ?? atSubscribe)
+      setPendingId((p) => (p === 'pending' ? atSubscribe : p))
+    }
     let downloading = Updates.latestContext?.isDownloading === true
     let downloadedId = manifestId(Updates.latestContext?.downloadedManifest)
     let starting = Updates.latestContext?.isStartupProcedureRunning === true
