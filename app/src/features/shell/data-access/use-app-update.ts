@@ -150,11 +150,15 @@ export function useAppUpdate(): AppUpdate {
     return () => sub.remove()
   }, [])
 
+  // An update this hook saw downloaded stays waiting for the next start even when a later fetch finds nothing and turns
+  // isUpdatePending off (DownloadCompleteUnavailable; adversary r9), until the app runs it.
+  const downloadedWaiting =
+    pendingId !== 'pending' && !pendingId.startsWith('rollback:') && pendingId !== Updates.updateId
   return {
     later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
     ready:
       Updates.isEnabled &&
-      (isUpdatePending || pendingId === launchRollback) &&
+      (isUpdatePending || downloadedWaiting || pendingId === launchRollback) &&
       !noChange &&
       !dismissed.includes(pendingId),
     restart: () => {
