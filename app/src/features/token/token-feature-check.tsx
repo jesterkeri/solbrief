@@ -366,7 +366,8 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
         {i?.gtScore !== null && i?.gtScore !== undefined
-          ? `GeckoTerminal score ${Math.round(i.gtScore)} of 100${i.gtVerified ? ', verified' : ''}. `
+          ? // Rounded down: 99.6 is never shown as a perfect score (adversary r24).
+            `GeckoTerminal score ${Math.floor(i.gtScore)} of 100${i.gtVerified ? ', verified' : ''}. `
           : ''}
         Not advice. A token can pass every check here and still lose its value.
       </Body>
@@ -390,7 +391,7 @@ function Week({ m }: { m: TokenMarket }) {
   else {
     const candles = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
     // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15).
-    const s = candles ? chartStats(candles, serverTime(chart.dataUpdatedAt)) : null
+    const s = candles ? chartStats(candles, serverTime(chart.dataUpdatedAt), pool.createdAt) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else if (chartPriceClash(s.last, m.priceUsd))
       body = (

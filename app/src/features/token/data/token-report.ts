@@ -404,32 +404,39 @@ export function checks(
               title: 'Holder concentration',
               tone: 'unknown',
             }
-          : holderClash(holderCount, listedWallets)
+          : // The mirror case: ten wallets listed whose shares add up to well under the top-10 share (adversary r24).
+            listedTop10 !== null && listedWallets !== null && listedWallets >= 10 && listedTop10 < top10 - 1
             ? {
-                detail: `CoinGecko’s answers disagree: ${listedWallets} wallets are listed below, more than the ${holderCount} holders it counts.`,
+                detail: `CoinGecko’s answers disagree: the 10 largest wallets listed below hold ${listedTop10.toFixed(1)}%, less than the ${top10.toFixed(1)}% it gives for the top 10.`,
                 title: 'Holder concentration',
                 tone: 'unknown',
               }
-            : holderCount <= 10
-              ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
-                {
-                  detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
-                  title: 'A few wallets hold all of it',
-                  tone: 'bad',
+            : holderClash(holderCount, listedWallets)
+              ? {
+                  detail: `CoinGecko’s answers disagree: ${listedWallets} wallets are listed below, more than the ${holderCount} holders it counts.`,
+                  title: 'Holder concentration',
+                  tone: 'unknown',
                 }
-              : top10 >= RULES.concentratedPct
-                ? {
-                    // Never "100.0%" while other wallets hold some: 99.96 prints as 99.9 (adversary r15).
-                    detail: `The 10 largest wallets hold ${(top10 < 100 ? Math.min(top10, 99.9) : 100).toFixed(1)}% of the supply (exchanges and treasuries count too).`,
-                    title: 'A few wallets hold most of it',
+              : holderCount <= 10
+                ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
+                  {
+                    detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
+                    title: 'A few wallets hold all of it',
                     tone: 'bad',
                   }
-                : {
-                    // Rounded down: a share under the line never prints as the line itself, 49.96 as "50.0%" (adversary r9).
-                    detail: `The 10 largest wallets hold ${(Math.floor(top10 * 10) / 10).toFixed(1)}% of the supply.`,
-                    title: 'Holdings are spread out',
-                    tone: 'good',
-                  },
+                : top10 >= RULES.concentratedPct
+                  ? {
+                      // Never "100.0%" while other wallets hold some: 99.96 prints as 99.9 (adversary r15).
+                      detail: `The 10 largest wallets hold ${(top10 < 100 ? Math.min(top10, 99.9) : 100).toFixed(1)}% of the supply (exchanges and treasuries count too).`,
+                      title: 'A few wallets hold most of it',
+                      tone: 'bad',
+                    }
+                  : {
+                      // Rounded down: a share under the line never prints as the line itself, 49.96 as "50.0%" (adversary r9).
+                      detail: `The 10 largest wallets hold ${(Math.floor(top10 * 10) / 10).toFixed(1)}% of the supply.`,
+                      title: 'Holdings are spread out',
+                      tone: 'good',
+                    },
     )
     // A launchpad block whose state cannot be read is said, not passed over (adversary r3).
     if (info.bondingCurve === null) out.push(missing('Launchpad state'))
@@ -711,7 +718,9 @@ export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 
 // `now` given: a chart whose newest candle started more than two candles ago is not this week's, so there is no "now"
 // or "last 24 hours" to read from it (adversary r15).
-export function chartStats(cs: Candle[], now?: number): ChartStats | null {
+// `createdAt` given: a pool that opened less than a week before the chart's end covers only the whole days since it
+// opened, even when its candles reach back a full week (adversary r24).
+export function chartStats(cs: Candle[], now?: number, createdAt?: string | null): ChartStats | null {
   if (cs.length < MIN_CANDLES) return null
   if (now !== undefined && now - cs[cs.length - 1]!.t > 2 * CANDLE_MS) return null
   // Empty intervals come back as flat candles with no volume: a week of them is no trading to read (adversary r4).
@@ -729,7 +738,9 @@ export function chartStats(cs: Candle[], now?: number): ChartStats | null {
   const perDay = beforeDays >= 1 ? before.reduce((s, c) => s + c.volume, 0) / beforeDays : 0
   // By time, like the last day: from the first candle's start to the last candle's end. The small allowance keeps a
   // full week whose newest 4 hours are still open at 7.
-  const days = Math.min(7, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
+  const opened = createdAt ? Date.parse(createdAt) : NaN
+  const age = Number.isFinite(opened) ? Math.floor((lastT + CANDLE_MS - opened) / DAY_MS) : 7
+  const days = Math.min(7, age, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
   return {
     days,
     fromHighPct: ((last - high) / high) * 100,
