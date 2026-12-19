@@ -626,9 +626,11 @@ function Facts({
   if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
   if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
   if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])
-  // A count below the wallets listed further down is not shown (adversary r15).
-  if (info?.holders?.count !== null && info?.holders?.count !== undefined && !holderClash(info.holders.count, wallets))
-    rows.push(['Holders', info.holders.count.toLocaleString('en-US')])
+  // A count below the wallets listed further down is not shown (adversary r15), nor a count under 1, which the checks
+  // also treat as not reported (adversary r22).
+  const holders = info?.holders?.count
+  if (holders !== null && holders !== undefined && holders >= 1 && !holderClash(holders, wallets))
+    rows.push(['Holders', holders.toLocaleString('en-US')])
   const pools = m.pools.slice(0, 3)
   return (
     <Section title="Market">

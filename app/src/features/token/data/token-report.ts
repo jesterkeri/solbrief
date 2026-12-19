@@ -799,6 +799,10 @@ export function holderHistoryProblem(ps: HolderPoint[], at: number, count: numbe
   if (!last) return null
   const age = Math.floor((at - last.t) / DAY)
   if (age > 2) return `CoinGecko’s holder history for this token ends ${age} days ago, so no trend is shown.`
+  // A day of no holders is a snapshot CoinGecko did not fill, not a token everyone sold: a traded token always has
+  // holders, and the details' own count under 1 is likewise not reported (adversary r22).
+  if (!(last.count >= 1))
+    return 'CoinGecko’s holder history ends on a day with no holders counted, so no trend is shown.'
   if (count !== null && count > 0 && last.count > 0 && Math.max(count / last.count, last.count / count) > 1.5)
     return 'CoinGecko’s holder history does not match its holder count for this token, so no trend is shown.'
   return null
