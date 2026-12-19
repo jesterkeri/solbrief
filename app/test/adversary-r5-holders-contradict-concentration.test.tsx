@@ -19,6 +19,13 @@ const copy = (x: unknown) => JSON.parse(JSON.stringify(x))
 const info = copy(require('../src/features/token/data/fixtures/jup-info.json'))
 info.data.attributes.is_honeypot = 'no'
 info.data.attributes.holders.distribution_percentage.top_10 = '20'
+// Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+info.data.attributes.holders.distribution_percentage.rest = String(
+  100 -
+    Number(info.data.attributes.holders.distribution_percentage.top_10) -
+    Number(info.data.attributes.holders.distribution_percentage['11_20']) -
+    Number(info.data.attributes.holders.distribution_percentage['21_40']),
+)
 const token = copy(require('../src/features/token/data/fixtures/jup-token.json'))
 // Not a "bigger namesake": the token is listed on CoinGecko in the real answer, so the copy check passes.
 const DOC_HOLDERS = require('../src/features/token/data/fixtures/docs-pippin-holders.json')

@@ -35,6 +35,13 @@ test('3 holders cannot have their top 10 hold 30%: the contradiction is not show
   const body = cleanInfo()
   body.data.attributes.holders.count = 3
   body.data.attributes.holders.distribution_percentage.top_10 = '30'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  body.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(body.data.attributes.holders.distribution_percentage.top_10) -
+      Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(body.data.attributes.holders.distribution_percentage['21_40']),
+  )
   const cs = checks(market(), parseInfo(body, JUP), NOW)
   const row = cs.find((c) => /wallets|concentration/i.test(c.title + c.detail))!
   assert.notEqual(row.tone, 'good', `${row.title}: ${row.detail}`)

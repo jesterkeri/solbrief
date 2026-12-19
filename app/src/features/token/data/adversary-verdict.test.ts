@@ -13,6 +13,13 @@ const market = () => parseMarket(load('jup-token.json'), JUP)
 test('control: real JUP with a spread-out top 10 and every authority off has no warning', () => {
   const body = load('jup-info.json')
   body.data.attributes.holders.distribution_percentage.top_10 = '20'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  body.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(body.data.attributes.holders.distribution_percentage.top_10) -
+      Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(body.data.attributes.holders.distribution_percentage['21_40']),
+  )
   body.data.attributes.is_honeypot = 'no'
   const v = verdict(checks(market(), parseInfo(body, JUP), NOW))
   assert.equal(v.tone, 'clear')
@@ -26,6 +33,13 @@ test('no safety details at all (the info call failed or is still loading) is nev
 test('CoinGecko saying honeypot "unknown" (as it does for the real JUP answer) is shown as not reported, not dropped', () => {
   const body = load('jup-info.json')
   body.data.attributes.holders.distribution_percentage.top_10 = '20'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  body.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(body.data.attributes.holders.distribution_percentage.top_10) -
+      Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(body.data.attributes.holders.distribution_percentage['21_40']),
+  )
   assert.equal(body.data.attributes.is_honeypot, 'unknown')
   const cs = checks(market(), parseInfo(body, JUP), NOW)
   assert.ok(

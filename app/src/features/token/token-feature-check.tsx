@@ -279,6 +279,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
     ? lookalike(
         m,
         searches.flatMap((s) => s.data ?? []),
+        info.data?.coingeckoId ?? null,
       )
     : null
   const copy = searches.some((s) => s.isPending && !s.error)

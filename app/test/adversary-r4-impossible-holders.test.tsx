@@ -16,6 +16,13 @@ const info = JSON.parse(JSON.stringify(require('../src/features/token/data/fixtu
 info.data.attributes.is_honeypot = 'no'
 info.data.attributes.holders.count = 15
 info.data.attributes.holders.distribution_percentage.top_10 = '20'
+// Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+info.data.attributes.holders.distribution_percentage.rest = String(
+  100 -
+    Number(info.data.attributes.holders.distribution_percentage.top_10) -
+    Number(info.data.attributes.holders.distribution_percentage['11_20']) -
+    Number(info.data.attributes.holders.distribution_percentage['21_40']),
+)
 const token = require('../src/features/token/data/fixtures/jup-token.json')
 
 const routes: Record<string, { status: number; body?: unknown }> = {

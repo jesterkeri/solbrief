@@ -35,6 +35,8 @@ export type Pool = {
 
 export type TokenInfo = {
   bondingCurve: boolean | null
+  // CoinGecko's coin id as this answer gives it; another answer on the same screen may disagree (adversary r13).
+  coingeckoId: string | null
   freezeAuthority: 'yes' | 'no' | null
   gtScore: number | null
   gtVerified: boolean | null
@@ -151,8 +153,16 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     const isQuote = idAddress(obj(obj(rel?.quote_token)?.data)?.id) === address
     const change = isBase ? move(obj(pa.price_change_percentage)?.h24) : null
     // Buyers and sellers are of the base token. For the quote token they swap; for neither they say nothing.
-    const buyers = isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
-    const sellers = isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
+    // Every buyer bought at least once and every seller sold at least once: more buyers than buys, or sellers than
+    // sells, is contradictory, so neither count is reported (adversary r13).
+    const over = (people: unknown, trades: unknown) => {
+      const n = count(people)
+      const t = count(trades)
+      return n !== null && t !== null && n > t
+    }
+    const clash = over(day?.buyers, day?.buys) || over(day?.sellers, day?.sells)
+    const buyers = clash ? null : isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
+    const sellers = clash ? null : isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
     if (isBase || isQuote) {
       listed += money(pa.reserve_in_usd) ?? 0
       traded += money(obj(pa.volume_usd)?.h24) ?? 0
@@ -201,18 +211,34 @@ export function parseInfo(body: unknown, address: string): TokenInfo {
   const a = obj(obj(obj(body)?.data)?.attributes)
   if (!a || str(a.address) !== address) throw shapeError('token safety details')
   const h = obj(a.holders)
-  const top10 = num(obj(h?.distribution_percentage)?.top_10)
+  const split = obj(h?.distribution_percentage)
+  const top10 = num(split?.top_10)
+  const next10 = num(split?.['11_20'])
+  const next20 = num(split?.['21_40'])
+  const rest = num(split?.rest)
+  // The buckets must fit together: each between 0 and 100, the next ten wallets holding no more than the top ten,
+  // the twenty after them no more than twice the next ten, and all of them about the whole supply. Otherwise the
+  // top-10 share is contradictory, so it is not reported (adversary r13). 1 point is allowed for rounding.
+  const parts = [top10, next10, next20, rest].filter((x) => x !== null)
+  const sum = parts.reduce((n, x) => n + x, 0)
+  const fits =
+    parts.every((x) => x >= 0 && x <= 100) &&
+    (top10 === null || next10 === null || next10 <= top10 + 0.01) &&
+    (next10 === null || next20 === null || next20 <= 2 * next10 + 0.01) &&
+    sum <= 101 &&
+    (parts.length < 4 || sum >= 99)
   const launch = obj(a.launchpad_details)
   const score = num(a.gt_score)
   return {
     bondingCurve: launch ? (typeof launch.completed === 'boolean' ? !launch.completed : null) : false,
+    coingeckoId: str(a.coingecko_coin_id),
     freezeAuthority: yesNo(a.freeze_authority),
     gtScore: score !== null && score >= 0 && score <= 100 ? score : null,
     gtVerified: typeof a.gt_verified === 'boolean' ? a.gt_verified : null,
     holders: h
       ? {
           count: count(h.count),
-          top10Pct: top10 !== null && top10 >= 0 && top10 <= 100 ? top10 : null,
+          top10Pct: top10 !== null && fits ? top10 : null,
           updatedAt: date(h.last_updated),
         }
       : null,
@@ -437,7 +463,8 @@ export const COPY_RATIO = 10
 
 // Does another token use this one's symbol or name and trade far more? `hits` is a search for the symbol (parseSearch),
 // or null when that search could not be made or failed. A token listed on CoinGecko is not called a copy.
-export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
+// `listedAs` is the coin id another answer about this token gives (the safety details), when it has one.
+export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: string | null = null): Check {
   const title = 'Name copies'
   if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
   const same = (a: string, b: string) => nameKey(a) !== '' && nameKey(a) === nameKey(b)
@@ -449,7 +476,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
   // The search lists this token too. If it calls it a CoinGecko coin and the token answer does not, the two disagree,
   // so whether it is listed is not known (adversary r12).
   const self = hits.find((h) => h.address === m.address)
-  if (!m.coingeckoId && self?.coingeckoId)
+  if (!m.coingeckoId && (self?.coingeckoId || listedAs))
     return {
       detail: 'CoinGecko’s answers disagree on whether this token is listed, so it is not compared.',
       title,

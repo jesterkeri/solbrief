@@ -40,8 +40,15 @@ global.fetch = jest.fn(async (url: string) => {
   }
   if (path === 'tokeninfo') {
     body = clone(FIX.info)
-    Object.assign(body.data.attributes, { address: COPY, is_honeypot: 'no' })
+    Object.assign(body.data.attributes, { address: COPY, coingecko_coin_id: null, is_honeypot: 'no' }) // fixture: the copy is not a CoinGecko coin in any answer
     body.data.attributes.holders.distribution_percentage.top_10 = '20'
+    // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+    body.data.attributes.holders.distribution_percentage.rest = String(
+      100 -
+        Number(body.data.attributes.holders.distribution_percentage.top_10) -
+        Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+        Number(body.data.attributes.holders.distribution_percentage['21_40']),
+    )
     status = 200
   }
   return { json: async () => body, ok: status === 200, status }

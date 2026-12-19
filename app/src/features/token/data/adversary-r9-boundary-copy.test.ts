@@ -14,6 +14,13 @@ test('a top-10 share that prints as 50.0% is not filed under "Holdings are sprea
   // 49.96 prints as "50.0%", and 50.0 is the line where the report says "A few wallets hold most of it".
   const body = load('jup-info.json')
   body.data.attributes.holders.distribution_percentage.top_10 = '49.96'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  body.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(body.data.attributes.holders.distribution_percentage.top_10) -
+      Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(body.data.attributes.holders.distribution_percentage['21_40']),
+  )
   const row = checks(parseMarket(load('jup-token.json'), JUP), parseInfo(body, JUP), NOW).find((c) =>
     /wallets hold|spread/i.test(c.title),
   )!

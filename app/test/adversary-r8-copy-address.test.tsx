@@ -39,7 +39,7 @@ token.included
     p.relationships.base_token.data.id = `solana_${COPY}`
   })
 const info = JSON.parse(JSON.stringify(FIX.info))
-Object.assign(info.data.attributes, { address: COPY, is_honeypot: 'no' })
+Object.assign(info.data.attributes, { address: COPY, coingecko_coin_id: null, is_honeypot: 'no' }) // fixture: the copy is not a CoinGecko coin in any answer
 
 global.fetch = jest.fn(async (url: string) => {
   const u = new URL(url)

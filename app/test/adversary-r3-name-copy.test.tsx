@@ -84,8 +84,15 @@ test('a token named like a far bigger listed one is flagged even when its symbol
   routes.token = { status: 200, body: token }
   // Every safety check clean (the real JUP answer with the honeypot check answered and the top 10 under half).
   const info = JSON.parse(JSON.stringify(FIX.info))
-  Object.assign(info.data.attributes, { address: COPY, is_honeypot: 'no' })
+  Object.assign(info.data.attributes, { address: COPY, coingecko_coin_id: null, is_honeypot: 'no' }) // fixture: the copy is not a CoinGecko coin in any answer
   info.data.attributes.holders.distribution_percentage.top_10 = '20'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  info.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(info.data.attributes.holders.distribution_percentage.top_10) -
+      Number(info.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(info.data.attributes.holders.distribution_percentage['21_40']),
+  )
   routes.tokeninfo = { status: 200, body: info }
   await show(COPY)
   expect(await screen.findByText(/^PENGU2 · Pudgy Penguins$/)).toBeTruthy()

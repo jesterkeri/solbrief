@@ -16,6 +16,13 @@ function info(count: number, top10: string): any {
   body.data.attributes.is_honeypot = 'no'
   body.data.attributes.holders.count = count
   body.data.attributes.holders.distribution_percentage.top_10 = top10
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  body.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(body.data.attributes.holders.distribution_percentage.top_10) -
+      Number(body.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(body.data.attributes.holders.distribution_percentage['21_40']),
+  )
   return body
 }
 

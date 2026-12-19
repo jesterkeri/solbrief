@@ -162,6 +162,7 @@ const market = (over: Partial<TokenMarket> = {}): TokenMarket => ({
 })
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
   bondingCurve: false,
+  coingeckoId: null,
   freezeAuthority: 'no',
   gtScore: 80,
   gtVerified: true,

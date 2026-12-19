@@ -25,6 +25,13 @@ test('a total liquidity smaller than one of its own pools is not reported, not a
   const info = load('jup-info.json')
   info.data.attributes.is_honeypot = 'no'
   info.data.attributes.holders.distribution_percentage.top_10 = '20'
+  // Fixture: the other buckets still add up to the whole supply (adversary r13 checks they do).
+  info.data.attributes.holders.distribution_percentage.rest = String(
+    100 -
+      Number(info.data.attributes.holders.distribution_percentage.top_10) -
+      Number(info.data.attributes.holders.distribution_percentage['11_20']) -
+      Number(info.data.attributes.holders.distribution_percentage['21_40']),
+  )
   const cs = checks(m, parseInfo(info, JUP), NOW, good)
   const row = cs.find((c) => /liquidity/i.test(c.title))!
   assert.equal(row.tone, 'unknown', `${row.title}: ${row.detail}`)
