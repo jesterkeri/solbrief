@@ -56,7 +56,9 @@ describe("GET /discover against a model, dates independent", () => {
         // non-project row is an opportunity"; the web rows carry the verifier's fields, as its writer stores them).
         const wantOps = ops.filter((r) => open(r) && (r.kind === "bounty" || r.kind === "hackathon") && (r.src === "superteam" || r.deadline !== null)).sort(byDeadline).slice(0, 10).map((r) => r.id);
         const wantJobs = ops.filter((r) => open(r) && r.kind === "project" && r.src === "superteam").sort(byDeadline).slice(0, 10).map((r) => r.id);
-        const wantSdk = sdks.filter((r) => r.published > NOW - 30 * DAY)
+        // Published by now: a time ahead of the clock is not a release yet (Codex discover r3, finding 7, overrules the
+        // window's open upper end).
+        const wantSdk = sdks.filter((r) => r.published > NOW - 30 * DAY && r.published <= NOW)
           .sort((a, b) => b.published - a.published || (a.id < b.id ? -1 : 1)).slice(0, 10).map((r) => r.id);
         const res = await worker.fetch(new Request("http://x/discover"), { DB: db } as Env);
         const d = (await res.json()) as Record<string, { id: string }[] | null>;

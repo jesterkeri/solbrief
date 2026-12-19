@@ -11,8 +11,16 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '
 // A connection can stall without closing, so a request and its body get this long, then say so with a way to retry.
 const TIMEOUT_MS = 15_000
 class NotFound extends Error {}
-export async function getJson(path: string, what: string): Promise<{ body: unknown; res: Response }> {
+// `signal`: the caller's cancel (a query React Query cancels). It stops the request itself, so a cancelled read never
+// keeps a request open beside the next one (Codex discover r3, 2).
+export async function getJson(
+  path: string,
+  what: string,
+  signal?: AbortSignal,
+): Promise<{ body: unknown; res: Response }> {
   const stop = new AbortController()
+  if (signal?.aborted) stop.abort()
+  else signal?.addEventListener('abort', () => stop.abort(), { once: true })
   const job = async () => {
     // Never from the phone's HTTP cache: the age of what it holds is not known here (Codex prices r3 F1).
     const res = await fetch(`${API_URL}${path}`, { headers: { 'cache-control': 'no-cache' }, signal: stop.signal })

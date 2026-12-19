@@ -185,7 +185,7 @@ const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
     return (own && fromId && own !== fromId ? "" : own || fromId) !== "";
   }),
   movers: (j) => Array.isArray(j) && j.some((c) => {
-    if (!obj(c) || typeof c.id !== "string" || !text(c.symbol) || !text(c.name)) return false;
+    if (!obj(c) || !text(c.id) || !text(c.symbol) || !text(c.name)) return false;
     const change = figure(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h);
     const volume = figure(c.total_volume);
     return change !== null && change >= -100 && volume !== null && volume >= 0;
@@ -200,7 +200,10 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     // An error can come with status 200; it is not an answer to keep (Codex prices r2 F7).
     if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
     if (READABLE[route] && !READABLE[route]!(json)) throw new UpstreamError("parse");
-    body = JSON.stringify(json);
+    // JSON.stringify writes -0 as 0, which would turn a negative amount too small for a number ("-1e-400") into a
+    // valid $0 for the app; "-0" keeps its sign, and the app reads it as the negative it is (Codex discover r3, 10).
+    // Discover's two lists only: the other routes' readers take numbers alone.
+    body = READABLE[route] ? JSON.stringify(json, (_k, v) => (Object.is(v, -0) ? "-0" : v)) : JSON.stringify(json);
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {

@@ -52,7 +52,9 @@ describe("GET /discover against a model", () => {
           .sort(byDeadline).slice(0, 10).map((r) => r.id);
         // Jobs are Superteam projects (spec); opportunities are Superteam's and the web-found ones.
         const jobs = rows.filter((r) => open(r) && r.kind === "project" && r.src === "superteam").sort(byDeadline).slice(0, 10).map((r) => r.id);
-        const sdk = rows.filter((r) => r.type === "sdk_major" && r.readable && r.observed > NOW - 30 * DAY)
+        // Published (here, observed) by now: a time ahead of the clock is not a release yet (Codex discover r3, finding 7,
+        // overrules the open upper end).
+        const sdk = rows.filter((r) => r.type === "sdk_major" && r.readable && r.observed > NOW - 30 * DAY && r.observed <= NOW)
           .sort((a, b) => b.observed - a.observed || (a.id < b.id ? -1 : 1)).slice(0, 10).map((r) => r.id);
         // A list with no readable row but an unreadable one in its window is unreadable (null), not empty (Codex discover r1 F1).
         const bad = (rs: Row[], list: string[]) => (list.length === 0 && rs.some((r) => !r.readable) ? null : list);

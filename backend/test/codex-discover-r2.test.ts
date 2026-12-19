@@ -38,8 +38,10 @@ describe("Codex discover r2", () => {
     raw.prepare("UPDATE events SET evidence = ?1 WHERE id = 'op_job'").run('{"source":"superteam","listingType":"proj');
     const d = await get(db);
     expect(d.jobs).toBeNull();
-    // Its kind cannot be read, so it may as well be a bounty: Opportunities cannot say "nothing open" either.
-    expect(d.opportunities).toBeNull();
+    // It was stored as a project (the kind column), so the damage is Jobs' alone: Opportunities is a known empty list
+    // (Codex discover r3, finding 4, overrules "it may as well be a bounty"). A row with no stored kind still counts
+    // against both (codex-discover-r3.test.ts).
+    expect(d.opportunities).toEqual([]);
   }));
 
   it("N1: a damaged row does not blank a list that has readable rows", () => at(async () => {

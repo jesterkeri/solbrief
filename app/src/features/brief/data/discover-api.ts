@@ -69,6 +69,23 @@ const SOURCES: Record<DiscoverListKey, readonly string[]> = {
   sdk: ['npm'],
 }
 
+const filled = (v: string | undefined) => v !== undefined && v.trim() !== ''
+const time = (v: string | undefined) => (v === undefined ? NaN : Date.parse(v))
+
+// What the Worker checks before listing a row, checked again here, so a row the screens could not describe is never
+// drawn (Codex discover r3, 6 to 8): a deadline JavaScript can read; a release with a publish time it can read, no
+// later than the list's own time; a web find with its https link, title and the page's words for the deadline.
+function listable(e: BriefEvent, now: string): boolean {
+  if (e.deadline !== undefined && !Number.isFinite(time(e.deadline))) return false
+  if (e.type === 'sdk_major') {
+    const published = time(e.evidence.publishedAt)
+    return Number.isFinite(published) && published <= time(now)
+  }
+  if (e.evidence.source === 'web')
+    return e.evidence.url !== undefined && filled(e.evidence.title) && filled(e.evidence.deadlineQuote)
+  return true
+}
+
 // One list of stored events, read through the brief parser so a malformed item is dropped, not drawn half-filled.
 function events(body: Record<string, unknown>, key: DiscoverListKey, now: string): BriefEvent[] | null {
   const list = body[key]
@@ -76,7 +93,9 @@ function events(body: Record<string, unknown>, key: DiscoverListKey, now: string
   const sourced = list.map((event) =>
     isObj(event) && isObj(event.evidence) && SOURCES[key].includes(event.evidence.source as string) ? event : null,
   )
-  const read = parseBrief({ items: sourced.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
+  const read = parseBrief({ items: sourced.map((event) => ({ event, reasons: [] })), now })
+    .items.map((i) => i.event)
+    .filter((e) => listable(e, now))
   // Items came back but none could be read: unreadable like a list that is not a list, never "nothing open"
   // (adversary r6).
   return list.length && !read.length ? null : read
@@ -164,7 +183,10 @@ export function parseMovers(body: unknown): Movers {
   // not "no coin traded enough" (adversary r5).
   let readable = 0
   for (const c of body) {
-    if (!isObj(c) || typeof c.id !== 'string' || seen.has(c.id)) continue
+    // One coin is one CoinGecko id, compared trimmed and in lower case (its ids are lower case); a blank id names no
+    // coin. The same id is what ranks and what finds the coin's own name and logo (Codex discover r3, 9).
+    const id = isObj(c) && typeof c.id === 'string' ? c.id.trim().toLowerCase() : ''
+    if (!isObj(c) || !id || seen.has(id)) continue
     const change = num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h)
     const given = num(c.current_price)
     const priceUsd = given !== null && given > 0 ? given : null
@@ -174,8 +196,8 @@ export function parseMovers(body: unknown): Movers {
     if (change !== null && change >= -100 && volume !== null && volume >= 0 && symbol && name) readable++
     if (change === null || change < -100 || volume === null || volume < MIN_MOVER_VOLUME_USD) continue
     if (!symbol || !name) continue
-    seen.add(c.id)
-    all.push({ change24h: change, id: c.id, name, priceUsd, symbol, volume24hUsd: volume })
+    seen.add(id)
+    all.push({ change24h: change, id, name, priceUsd, symbol, volume24hUsd: volume })
   }
   if (body.length && !readable) throw new Error('The movers from the server could not be read.')
   const gainers = all
@@ -211,6 +233,9 @@ const FRESH_MS = 2.5 * 60_000
 // cancelled read puts the list back as it was. Coming back to the tab reads a list again at once when it has none yet,
 // its last read failed, or it is due (adversary discover r12): the 5-minute timer alone would leave a spinner or old
 // rows for up to 5 minutes.
+// A read that answered but left one of its lists unreadable (`partFailed`) is a failed read for that list: coming back
+// reads it again at once too (Codex discover r3, 1). Behind another tab the query is off, so nothing else starts a read
+// either (a reconnect, a focus; Codex discover r3, 2), and a read going then is cancelled down to its request.
 function useFeed<T>(
   key: string,
   path: string,
@@ -218,30 +243,16 @@ function useFeed<T>(
   parse: (body: unknown) => T,
   market: boolean,
   active: boolean,
+  partFailed: (data: T) => boolean = () => false,
 ) {
   const qc = useQueryClient()
   const wasActive = useRef(active)
-  useEffect(() => {
-    const queryKey = ['discover', key]
-    const back = active && !wasActive.current
-    wasActive.current = active
-    if (!active) void qc.cancelQueries({ queryKey })
-    else if (back) {
-      const q = qc.getQueryState(queryKey)
-      const due =
-        !q ||
-        q.data === undefined ||
-        q.status === 'error' ||
-        q.isInvalidated ||
-        Date.now() - q.dataUpdatedAt >= FRESH_MS
-      if (due && q?.fetchStatus !== 'fetching') void qc.refetchQueries({ exact: true, queryKey })
-    }
-  }, [active, key, qc])
-  return useQuery({
+  const result = useQuery({
+    enabled: active,
     queryFn: async ({ signal }) => {
       if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no data.')
       for (let i = 1; ; i++) {
-        const { body, res } = await getJson(path, what)
+        const { body, res } = await getJson(path, what, signal)
         if (!market || res.headers?.get?.('x-cache') !== 'STALE') return parse(body)
         if (i === STALE_TRIES)
           throw new Error(`CoinGecko's newest figures for ${what} were still on their way. Try again in a moment.`)
@@ -254,6 +265,29 @@ function useFeed<T>(
     refetchInterval: active ? 5 * 60_000 : false,
     staleTime: FRESH_MS,
   })
+  // After useQuery, so the query is already back on when this asks it to read: a query still off is skipped.
+  useEffect(() => {
+    const queryKey = ['discover', key]
+    const back = active && !wasActive.current
+    wasActive.current = active
+    if (!active) void qc.cancelQueries({ queryKey })
+    else if (back) {
+      const q = qc.getQueryState(queryKey)
+      const due =
+        !q ||
+        q.data === undefined ||
+        q.status === 'error' ||
+        q.isInvalidated ||
+        partFailed(q.data as T) ||
+        Date.now() - q.dataUpdatedAt >= FRESH_MS
+      // cancelRefetch false: a read the query starts itself as it turns back on is joined, never cancelled for another.
+      if (due && q?.fetchStatus !== 'fetching')
+        void qc.refetchQueries({ exact: true, queryKey }, { cancelRefetch: false })
+    }
+    // partFailed is a fixed rule per feed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, key, qc])
+  return result
 }
 
 export function useDiscoverLists(active = true) {
@@ -265,6 +299,7 @@ export function useDiscoverLists(active = true) {
     (body) => keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
     false,
     active,
+    (d) => d.unreadable.length > 0,
   )
 }
 export const useTrending = (active = true) =>
