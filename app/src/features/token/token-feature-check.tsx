@@ -24,6 +24,7 @@ import { Icon } from '@/features/brief/ui/icons'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 
 import {
+  clock,
   looksLikeAddress,
   searchText,
   useHolderChart,
@@ -201,6 +202,7 @@ function Results({ query, onPick }: { query: string; onPick: (h: TokenHit) => vo
   if (!hits.length) return <Notice body={`CoinGecko found no Solana pool for “${query}”.`} title="No tokens found" />
   return (
     <Section title="Pick the token">
+      <SavedNote at={hits.staleAt} what="These results are" />
       <Box>
         {hits.slice(0, 10).map((h, i) => (
           <Pressable
@@ -243,18 +245,18 @@ function Report({ address }: { address: string }) {
   // clock, not the phone's (adversary r20), and from the saved copy's read when the Worker served that (Codex token
   // r1, 8).
   const now = market.data?.staleAt ?? serverTime(market.dataUpdatedAt)
-  const from = new Date(now).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  const from = clock(now)
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />
   // A report already on screen stays when reading it again fails; it says so, with Try again (adversary r6). So does
-  // a saved copy the Worker served because CoinGecko could not be reached.
+  // a saved copy the Worker served because it could not refresh it (CoinGecko down, or another read under way).
   if (market.data && (market.error || market.data.staleAt !== undefined))
     return (
       <View style={{ gap: 12 }}>
         <Body muted>
           {market.error
             ? `Could not update just now, so these figures are from ${from}.`
-            : `CoinGecko could not be reached just now, so these figures are from ${from}.`}
+            : `These figures could not be refreshed just now, so they are from ${from}.`}
         </Body>
         <MainButton kind="quiet" label="Try again" onPress={() => void market.refetch()} />
         <Loaded info={info} m={market.data} now={now} />
@@ -310,6 +312,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
       ) : null}
       {checking ? null : (
         <Section title="What the data shows">
+          <SavedNote at={info.data?.staleAt} what="The safety details are" />
           <Box>
             {cs.map((x, n) => (
               <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
@@ -405,6 +408,10 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         />
       ) : null}
       <Section title="What the data shows">
+        <SavedNote
+          at={oldest(info.data?.staleAt, ...searches.map((s) => s.data?.staleAt))}
+          what="The safety details and the look-alike search are"
+        />
         <Box>
           {cs.map((x, n) => (
             <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
@@ -451,7 +458,8 @@ function Week({ m }: { m: TokenMarket }) {
   else {
     // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15), and a candle
     // after it has not happened (Codex token r1, 6).
-    const at = serverTime(chart.dataUpdatedAt)
+    const saved = chart.data && chart.data !== 'not-on-plan' ? chart.data.staleAt : undefined
+    const at = saved ?? serverTime(chart.dataUpdatedAt)
     const candles =
       chart.data && chart.data !== 'not-on-plan' ? untilNow(sincePoolOpened(chart.data, pool.createdAt), at) : null
     const s = candles ? chartStats(candles, at, pool.createdAt) : null
@@ -491,6 +499,7 @@ function Week({ m }: { m: TokenMarket }) {
         : `Now ${price(s.last)}, ${below}.`
       body = (
         <Box>
+          <SavedNote at={saved} what="This price history is" />
           <Spark
             label={`Price over ${s.days} days. ${head}`}
             mark={{ index: peak, value: s.high }}
@@ -520,6 +529,17 @@ function Week({ m }: { m: TokenMarket }) {
 
 const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
 
+// Figures the Worker served from its saved copy say when they were read, section by section (adversary r29).
+function SavedNote({ at, what }: { at: number | undefined; what: string }) {
+  return at === undefined ? null : (
+    <Body muted>{`${what} from ${clock(at)}: they could not be refreshed just now.`}</Body>
+  )
+}
+const oldest = (...xs: (number | undefined)[]) => {
+  const known = xs.filter((x): x is number => x !== undefined)
+  return known.length ? Math.min(...known) : undefined
+}
+
 // The 10 biggest holders and how the number of holders changed over 30 days.
 // The trend waits for the safety details while they load: their holder count can show the history is wrong
 // (adversary r19).
@@ -527,13 +547,17 @@ function Holders({ address, count, countPending }: { address: string; count: num
   const c = usePalette()
   const top = useTopHolders(address)
   const history = useHolderChart(address)
+  const historyAt = Array.isArray(history.data) ? history.data.staleAt : undefined
   const problem = Array.isArray(history.data)
-    ? holderHistoryProblem(history.data, serverTime(history.dataUpdatedAt), count)
+    ? holderHistoryProblem(history.data, historyAt ?? serverTime(history.dataUpdatedAt), count)
     : null
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
+  const topAt = top.data && top.data !== 'not-on-plan' ? top.data.staleAt : undefined
   return (
     <Section title="Holders">
+      {/* Above every branch: a saved history can also be the one that disagrees with the holder count. */}
+      {history.isPending ? null : <SavedNote at={historyAt} what="The holder history is" />}
       {history.isPending || (countPending && Array.isArray(history.data)) ? (
         <ActivityIndicator color={c.primary} />
       ) : history.error ? (
@@ -570,6 +594,7 @@ function Holders({ address, count, countPending }: { address: string; count: num
         <Body muted>{`Top holders: ${NOT_ON_PLAN}`}</Body>
       ) : list && list.length ? (
         <Box>
+          <SavedNote at={topAt} what="The top holders are" />
           {list.map((h, n) => (
             <View
               key={h.address}

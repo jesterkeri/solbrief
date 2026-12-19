@@ -53,7 +53,8 @@ test('8: figures the Worker served from its saved copy say when they were read',
   await show(JUP)
   const from = new Date(readAt * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
   expect(
-    await screen.findByText(`CoinGecko could not be reached just now, so these figures are from ${from}.`),
+    // Reworded in adversary r29: the Worker also serves its saved copy while another read is refreshing it.
+    await screen.findByText(`These figures could not be refreshed just now, so they are from ${from}.`),
   ).toBeTruthy()
   expect(screen.getByText('Try again')).toBeTruthy()
 })
@@ -61,7 +62,8 @@ test('8: figures the Worker served from its saved copy say when they were read',
 test('8: a saved copy with no read time is not shown as figures', async () => {
   routes.token = { body: TOKEN, headers: { 'x-cache': 'STALE' }, status: 200 }
   await show(JUP)
-  expect(await screen.findByText(/saved figures for this token have no time/)).toBeTruthy()
+  // Reworded in adversary r29 (one message for every route).
+  expect(await screen.findByText(/the saved copy has no time/)).toBeTruthy()
   expect(screen.queryByText('Biggest pools')).toBeNull()
 })
 

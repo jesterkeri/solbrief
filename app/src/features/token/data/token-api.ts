@@ -55,13 +55,15 @@ export function searchText(raw: string): string | null {
 export function useTokenSearch(query: string | null) {
   return useQuery({
     enabled: !!query,
-    queryFn: async (): Promise<TokenHit[]> => {
+    queryFn: async (): Promise<TokenHit[] & Saved> => {
       if (!API_URL) throw new Error(NO_BACKEND)
-      const { body } = await getJson(`/coingecko/search?query=${encodeURIComponent(query!)}`, 'the search')
-      return parseSearch(body, query!)
+      const { body, res } = await read(`/coingecko/search?query=${encodeURIComponent(query!)}`, 'the search')
+      const at = savedAt(res)
+      return withSaved(parseSearch(body, query!), at)
     },
     queryKey: ['token-search', query],
     retry: false,
+    structuralSharing: false,
     staleTime: 5 * 60_000,
   })
 }
@@ -82,11 +84,26 @@ const read = async (path: string, what: string) => {
   return r
 }
 
-// A market answer the Worker could not refresh and served from its saved copy (X-Cache: STALE) carries the time that
-// copy was read (X-Read-At, in seconds), so it is never shown as a fresh read (Codex token r1, 8).
-export type MarketRead = TokenMarket & { staleAt?: number }
+// An answer the Worker could not refresh and served from its saved copy (X-Cache: STALE) carries the time that copy
+// was read (X-Read-At, in seconds), so it is never shown as a fresh read: the market (Codex token r1, 8) and every
+// other route (adversary r29). The Worker serves one while CoinGecko is down or while another request is refreshing.
+export type Saved = { staleAt?: number }
+export type MarketRead = TokenMarket & Saved
 const STALE_NO_TIME =
-  'CoinGecko could not be reached just now, and the saved figures for this token have no time, so they are not shown.'
+  'These figures could not be refreshed just now, and the saved copy has no time, so they are not shown.'
+// The saved copy's read time on the Worker's clock (never later than now), undefined for a fresh answer.
+function savedAt(res: { headers?: { get?: (name: string) => string | null } }): number | undefined {
+  if (res.headers?.get?.('x-cache') !== 'STALE') return undefined
+  const at = Number(res.headers.get?.('x-read-at'))
+  if (!Number.isInteger(at) || at <= 0) throw new Error(STALE_NO_TIME)
+  return Math.min(at * 1000, serverTime(Date.now()))
+}
+// The time a section's figures are from, as the screen writes it.
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+// A read time travels on the answer itself, so React Query must not swap the answer for an equal-looking earlier one
+// (its structural sharing compares array items only).
+const withSaved = <T extends object>(v: T, at: number | undefined): T & Saved =>
+  at === undefined ? v : Object.assign(v, { staleAt: at })
 
 // The market answer is required; without it there is nothing to check. Null when CoinGecko has no such token.
 export function useTokenMarket(address: string | null) {
@@ -96,12 +113,8 @@ export function useTokenMarket(address: string | null) {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
         const { body, res } = await read(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
-        const m = parseMarket(body, address!)
-        if (res.headers?.get?.('x-cache') !== 'STALE') return m
-        const at = Number(res.headers.get('x-read-at'))
-        if (!Number.isInteger(at) || at <= 0) throw new Error(STALE_NO_TIME)
-        // Never later than now on the Worker's clock.
-        return { ...m, staleAt: Math.min(at * 1000, serverTime(Date.now())) }
+        const at = savedAt(res)
+        return withSaved(parseMarket(body, address!), at)
       } catch (e) {
         if (e instanceof NotFound) return null
         throw e
@@ -109,6 +122,7 @@ export function useTokenMarket(address: string | null) {
     },
     queryKey: ['token-market', address],
     retry: false,
+    structuralSharing: false,
     staleTime: 60_000,
   })
 }
@@ -118,14 +132,15 @@ export function useTokenMarket(address: string | null) {
 export function useTokenInfo(address: string | null) {
   return useQuery({
     enabled: !!address,
-    queryFn: async (): Promise<TokenInfo | null> => {
+    queryFn: async (): Promise<(TokenInfo & Saved) | null> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
-        const { body } = await read(
+        const { body, res } = await read(
           `/coingecko/tokeninfo?address=${encodeURIComponent(address!)}`,
           'the safety details',
         )
-        return parseInfo(body, address!)
+        const at = savedAt(res)
+        return withSaved(parseInfo(body, address!), at)
       } catch (e) {
         if (e instanceof NotFound) return null
         throw e
@@ -133,16 +148,19 @@ export function useTokenInfo(address: string | null) {
     },
     queryKey: ['token-info', address],
     retry: false,
+    structuralSharing: false,
     staleTime: 15 * 60_000,
   })
 }
 
 // The analytics: null when CoinGecko has nothing for this token, 'not-on-plan' when the backend's plan leaves it out.
-type Answer<T> = T | null | 'not-on-plan'
-async function lookup<T>(path: string, what: string, parse: (body: unknown) => T): Promise<Answer<T>> {
+type Answer<T> = (T & Saved) | null | 'not-on-plan'
+async function lookup<T extends object>(path: string, what: string, parse: (body: unknown) => T): Promise<Answer<T>> {
   if (!API_URL) throw new Error(NO_BACKEND)
   try {
-    return parse((await read(path, what)).body)
+    const { body, res } = await read(path, what)
+    const at = savedAt(res)
+    return withSaved(parse(body), at)
   } catch (e) {
     if (e instanceof NotFound) return null
     if (e instanceof NotOnPlan) return 'not-on-plan'
@@ -161,6 +179,7 @@ export function useTokenChart(pool: string | null, address: string) {
       ),
     queryKey: ['token-chart', pool, address],
     retry: false,
+    structuralSharing: false,
     staleTime: 15 * 60_000,
   })
 }
@@ -171,6 +190,7 @@ export function useTopHolders(address: string) {
       lookup(`/coingecko/holders?address=${q(address)}`, 'the top holders', (b) => parseHolders(b, address)),
     queryKey: ['token-holders', address],
     retry: false,
+    structuralSharing: false,
     staleTime: 15 * 60_000,
   })
 }
@@ -181,6 +201,7 @@ export function useHolderChart(address: string) {
       lookup(`/coingecko/holderchart?address=${q(address)}`, 'the holder history', (b) => parseHolderChart(b, address)),
     queryKey: ['token-holderchart', address],
     retry: false,
+    structuralSharing: false,
     staleTime: 60 * 60_000,
   })
 }
