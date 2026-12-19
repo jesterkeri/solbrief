@@ -9,6 +9,8 @@
 // version downloaded later shows the card again)". A roll back that is only FOUND (check done, download not done, or
 // failed) is not downloaded, so it must not bring the card back for the version Later was pressed on.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

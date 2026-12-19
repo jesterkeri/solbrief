@@ -3,6 +3,8 @@
 // hides it; coming back to the app checks again at most every 30 minutes; nothing runs where updates are off.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockUpdates = {
   checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })),

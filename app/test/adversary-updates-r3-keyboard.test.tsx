@@ -6,6 +6,8 @@
 // Spec: the new card must not break an existing screen.
 import { act, render, screen } from '@testing-library/react-native'
 import { Keyboard } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates', () => ({
   isEnabled: true,

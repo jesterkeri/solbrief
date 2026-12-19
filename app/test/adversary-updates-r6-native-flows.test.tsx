@@ -8,6 +8,8 @@
 // 30 minute returns to the app, with an update, a newer update, a roll back and failures in turn.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 type Ctx = Record<string, unknown>
 const mockWorld = {

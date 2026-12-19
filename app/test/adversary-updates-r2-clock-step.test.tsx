@@ -5,6 +5,8 @@
 // ask the update server again, seconds after the last check, however small the step.
 import { act, render } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockUpdates = { checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })) }
 jest.mock('expo-updates', () => ({

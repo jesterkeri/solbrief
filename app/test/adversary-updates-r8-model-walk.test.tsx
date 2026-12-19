@@ -12,6 +12,8 @@
 // selectionpolicy/LoaderSelectionPolicyFilterAware.kt (a manifest or a directive loads when newer than the LAUNCHED
 // update) and LauncherSelectionPolicyFilterAware (the newest commit time launches).
 import type { AppStateStatus } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 // The testing library is required again for every session (a fresh module registry, as a new process has), so its
 // automatic hooks cannot be registered inside a test.

@@ -9,6 +9,8 @@
 // A roll back that was downloaded and never answered with Later must keep the card, and a roll back downloaded
 // right after it was found must show it.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

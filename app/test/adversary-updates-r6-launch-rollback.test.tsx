@@ -15,6 +15,8 @@
 // running the bad update (it was launched from the cache before the check) with nothing on screen, until the next cold
 // start or a return to the front 30 minutes after the launch.
 import { act, render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

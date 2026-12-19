@@ -7,6 +7,8 @@
 import { act, fireEvent, screen } from '@testing-library/react-native'
 import { renderRouter } from 'expo-router/testing-library'
 import { AppState, type AppStateStatus, Text } from 'react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockUpdates = { check: jest.fn(async () => ({ isAvailable: false })) }
 jest.mock('expo-updates', () => ({

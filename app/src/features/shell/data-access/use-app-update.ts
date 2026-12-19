@@ -32,6 +32,9 @@ const launchRollbackIn = (c: typeof Updates.latestContext | undefined) =>
 const manifestId = (m: unknown) =>
   m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' ? (m as { id: string }).id : null
 
+// Off in development (__DEV__) and wherever expo-updates is off.
+const updatesLive = () => Updates.isEnabled && !__DEV__
+
 export function useAppUpdate(): AppUpdate {
   const {
     availableUpdate,
@@ -122,8 +125,9 @@ export function useAppUpdate(): AppUpdate {
   const checking = useRef(false)
 
   useEffect(() => {
-    // Off in development and in Expo Go, where every call rejects.
-    if (!Updates.isEnabled) return
+    // Off in development and in Expo Go, where every call rejects. A development client reports isEnabled true but
+    // rejects every update call, so __DEV__ turns it off too (adversary r11).
+    if (!updatesLive()) return
     lastCheck.current = Date.now()
     const sub = AppState.addEventListener('change', (state) => {
       // A clock set back makes the time since the last check negative. A step back of more than CHECK_EVERY_MS is
@@ -157,7 +161,7 @@ export function useAppUpdate(): AppUpdate {
   return {
     later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
     ready:
-      Updates.isEnabled &&
+      updatesLive() &&
       (isUpdatePending || downloadedWaiting || pendingId === launchRollback) &&
       !noChange &&
       !dismissed.includes(pendingId),

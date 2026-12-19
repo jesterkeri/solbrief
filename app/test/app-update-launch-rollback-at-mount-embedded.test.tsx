@@ -4,6 +4,8 @@
 // clears that context, and every later check runs from the hook after mount, so a roll back in it at mount, with the
 // launch over, can only be the launch's. Companion to adversary-updates-r6-launch-rollback.
 import { render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

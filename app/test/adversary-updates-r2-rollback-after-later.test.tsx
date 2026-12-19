@@ -8,6 +8,8 @@
 // published to pull a bad update reaches the phone the same way. A roll back downloaded after the person pressed
 // Later on an update is a different version waiting for the next start, so the card must offer it.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

@@ -11,6 +11,8 @@
 // whichever side of the subscribe the launch ended on, so the card must show either way.
 import { render, screen } from '@testing-library/react-native'
 import { useLayoutEffect } from 'react'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,

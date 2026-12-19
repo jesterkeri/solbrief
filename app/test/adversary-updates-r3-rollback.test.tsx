@@ -7,6 +7,8 @@
 // isUpdatePending true and never sets downloadedManifest.
 // Spec: "Later" hides the card for that version; the card shows once a new version has DOWNLOADED.
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+// A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
+;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockNative = { isEmbeddedLaunch: false }
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
