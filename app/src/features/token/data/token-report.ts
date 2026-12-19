@@ -42,7 +42,14 @@ export type TokenInfo = {
   freezeAuthority: 'yes' | 'no' | null
   gtScore: number | null
   gtVerified: boolean | null
-  holders: { count: number | null; top10Pct: number | null; updatedAt: string | null } | null
+  holders: {
+    count: number | null
+    top10Pct: number | null
+    updatedAt: string | null
+    // The fewest wallets the shares need: 41 if wallets past the 40th hold some, 21 if wallets 21-40 do, 11 if
+    // wallets past the 10th do. Undefined or null when the shares say nothing about it.
+    walletsAtLeast?: number | null
+  } | null
   honeypot: 'yes' | 'no' | null
   mintAuthority: 'yes' | 'no' | null
 }
@@ -175,7 +182,11 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
       const t = count(trades)
       return n !== null && t !== null && n > t
     }
-    const clash = over(day?.buyers, day?.buys) || over(day?.sellers, day?.sells)
+    // Every buyer and every seller is one of the wallets that traded, so fewer unique traders than the larger of the
+    // two counts is contradictory too (adversary r23).
+    const traders = count(day?.unique_traders)
+    const most = Math.max(count(day?.buyers) ?? 0, count(day?.sellers) ?? 0)
+    const clash = over(day?.buyers, day?.buys) || over(day?.sellers, day?.sells) || (traders !== null && traders < most)
     const buyers = clash ? null : isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
     const sellers = clash ? null : isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
     if (isBase || isQuote) {
@@ -243,6 +254,15 @@ export function parseInfo(body: unknown, address: string): TokenInfo {
     (next10 === null || next20 === null || next20 <= 2 * next10 + 0.01) &&
     sum <= 101 &&
     (parts.length < 4 || sum >= 99)
+  // A share above rounding dust in a bucket means that many wallets exist (adversary r23).
+  const holds = (x: number | null) => x !== null && x > 0.01
+  const walletsAtLeast = holds(rest)
+    ? 41
+    : holds(next20)
+      ? 21
+      : holds(next10) || (top10 !== null && top10 < 99)
+        ? 11
+        : null
   const launch = obj(a.launchpad_details)
   const score = num(a.gt_score)
   return {
@@ -257,6 +277,7 @@ export function parseInfo(body: unknown, address: string): TokenInfo {
           count: count(h.count),
           top10Pct: top10 !== null && fits ? top10 : null,
           updatedAt: date(h.last_updated),
+          walletsAtLeast: fits ? walletsAtLeast : null,
         }
       : null,
     honeypot: yesNo(a.is_honeypot),
@@ -373,7 +394,9 @@ export function checks(
       top10 === null ||
         holderCount === null ||
         holderCount < 1 ||
-        (holderCount > 10 && top10 < 1000 / holderCount - 0.05)
+        (holderCount > 10 && top10 < 1000 / holderCount - 0.05) ||
+        // Fewer holders than the shares need: 25 holders beside a share held past the 40th wallet (adversary r23).
+        holderCount < (info.holders?.walletsAtLeast ?? 0)
         ? missing('Holder concentration')
         : listedTop10 !== null && listedTop10 > top10 + 1
           ? {
@@ -803,6 +826,9 @@ export function holderHistoryProblem(ps: HolderPoint[], at: number, count: numbe
   // holders, and the details' own count under 1 is likewise not reported (adversary r22).
   if (!(last.count >= 1))
     return 'CoinGecko’s holder history ends on a day with no holders counted, so no trend is shown.'
+  // The same unfilled snapshot earlier on would be drawn as a drop to 0 or read as "from 0" (adversary r23).
+  if (ps.some((p) => !(p.count >= 1)))
+    return 'CoinGecko’s holder history has a day with no holders counted, so no trend is shown.'
   if (count !== null && count > 0 && last.count > 0 && Math.max(count / last.count, last.count / count) > 1.5)
     return 'CoinGecko’s holder history does not match its holder count for this token, so no trend is shown.'
   return null
