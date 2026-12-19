@@ -17,8 +17,16 @@ const rollbackId = (ms: number | undefined) => `rollback:${ms !== undefined && N
 // (adversary r6; expo-updates 58 Android LoaderTask.launchRemoteUpdateInBackground and StartupProcedure). Every later
 // check comes from this hook, after it subscribes, and a restart clears the context, so until then a roll back in the
 // context, with the launch over, is that one.
+// The launch reports every roll back it finds but stores only one newer than the update running now (adversary r8;
+// LoaderSelectionPolicyFilterAware.shouldLoadRollBackToEmbeddedDirective), so an older one changes nothing.
+const storedAtLaunch = (ms: number | undefined) =>
+  ms === undefined || !Number.isFinite(ms) || !Updates.createdAt || ms > Updates.createdAt.getTime()
 const launchRollbackIn = (c: typeof Updates.latestContext | undefined) =>
-  c?.rollback && c.isStartupProcedureRunning === false && !c.isDownloading && !c.downloadError
+  c?.rollback &&
+  c.isStartupProcedureRunning === false &&
+  !c.isDownloading &&
+  !c.downloadError &&
+  storedAtLaunch(Date.parse(c.rollback.commitTime))
     ? rollbackId(Date.parse(c.rollback.commitTime))
     : null
 const manifestId = (m: unknown) =>
@@ -56,7 +64,8 @@ export function useAppUpdate(): AppUpdate {
     String(availableUpdate.type) === 'rollback' &&
     isStartupProcedureRunning === false &&
     !isDownloading &&
-    !downloadError
+    !downloadError &&
+    storedAtLaunch(availableUpdate.createdAt?.getTime?.())
       ? rollbackId(availableUpdate.createdAt?.getTime?.())
       : null
   if (renderedLaunchRb && renderedLaunchRb !== launchRollback) {
@@ -84,7 +93,14 @@ export function useAppUpdate(): AppUpdate {
       // A download that finished without an error while a roll back was the answer: the roll back is downloaded.
       else if (downloading && !c.isDownloading && !c.downloadError && rb) setPendingId(rb)
       // The launch ended with a roll back its check found: stored for the next start (see launchRollback).
-      else if (starting && !c.isStartupProcedureRunning && rb && !c.isDownloading && !c.downloadError) {
+      else if (
+        starting &&
+        !c.isStartupProcedureRunning &&
+        rb &&
+        !c.isDownloading &&
+        !c.downloadError &&
+        storedAtLaunch(Date.parse(c.rollback!.commitTime))
+      ) {
         setPendingId(rb)
         setLaunchRollback(rb)
       }
