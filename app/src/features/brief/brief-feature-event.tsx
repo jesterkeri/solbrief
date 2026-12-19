@@ -29,6 +29,7 @@ import {
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import { eventArt, eventLook } from '@/features/brief/ui/event-look'
 import { Motif } from '@/features/brief/ui/icons'
+import { useUpdateCardSpace } from '@/features/shell/data-access/use-update-card-space'
 
 const UNKNOWN: Record<string, string> = {
   liquidity_withdrawal: 'Who owns the wallet, or why it withdrew. Whether more withdrawals will follow.',
@@ -45,6 +46,8 @@ function open(url: string) {
 export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) {
   const c = usePalette()
   const insets = useInsets()
+  // Room for the update card, which floats over this page too (adversary updates r13).
+  const { space } = useUpdateCardSpace()
   const valid = isValidEventId(eventId)
   const { item, brief, briefState, loading, error, retry } = useBriefEvent(valid ? eventId : undefined)
   const tapped = useLastTap()
@@ -54,7 +57,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const page = (children: React.ReactNode) => (
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
-      <ScrollView contentContainerStyle={{ gap: 22, padding: 20, paddingTop: top }}>
+      <ScrollView contentContainerStyle={{ gap: 22, padding: 20, paddingBottom: Math.max(20, space), paddingTop: top }}>
         <BackButton color={c.ink} fill={c.chip} onPress={goBack} />
         {children}
       </ScrollView>
@@ -99,7 +102,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: action ? 24 : 40 + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: Math.max(action ? 24 : 40 + insets.bottom, space) }}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
       >

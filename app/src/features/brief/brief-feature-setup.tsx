@@ -14,6 +14,7 @@ import {
 } from '@/features/brief/data/profile'
 import { $editing, saveProfile, useEditing, useHideTabBar, useProfile } from '@/features/brief/data/profile-store'
 import { ART } from '@/features/brief/ui/art'
+import { useUpdateCardSpace } from '@/features/shell/data-access/use-update-card-space'
 import {
   Backdrop,
   BackButton,
@@ -68,6 +69,8 @@ const toggle = <X,>(list: X[], x: X) => (list.includes(x) ? list.filter((y) => y
 export function BriefFeatureSetup() {
   const c = usePalette()
   const insets = useInsets()
+  // Room for the update card, which floats over setup too (adversary updates r13).
+  const { space } = useUpdateCardSpace()
   useHideTabBar()
   const saved = useProfile()
   const editing = useEditing()
@@ -341,7 +344,7 @@ export function BriefFeatureSetup() {
         <View style={{ width: 48 }} />
       </View>
       <ScrollView
-        contentContainerStyle={{ gap: 22, padding: 24, paddingTop: 20 }}
+        contentContainerStyle={{ gap: 22, padding: 24, paddingBottom: Math.max(24, space), paddingTop: 20 }}
         key={step}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
