@@ -48,12 +48,21 @@ export function useBriefEvent(id: string | undefined): {
   // reasons stay the brief's (adversary discover r18).
   const lists = id ? qc.getQueryState<DiscoverLists>(['discover', 'lists']) : undefined
   const L = lists?.data
-  const disc: BriefEvent | undefined = L
-    ? [...(L.opportunities ?? []), ...(L.jobs ?? []), ...(L.sdk ?? [])].find((e) => e.id === id)
-    : undefined
+  // A list kept from an earlier read after a failed refresh keeps that read's time (asOf), so the row is as old as
+  // its own list, not as the answer around it (adversary discover r19).
+  let disc: BriefEvent | undefined
+  let discAt: string | undefined
+  for (const k of ['opportunities', 'jobs', 'sdk'] as const) {
+    const e = L?.[k]?.find((x) => x.id === id)
+    if (e && L) {
+      disc = e
+      discAt = L.asOf[k] ?? L.now
+      break
+    }
+  }
   const discNewer = (b: Brief, at: number) => {
-    if (!disc || !L) return false
-    const ours = Date.parse(L.now)
+    if (!disc || !discAt) return false
+    const ours = Date.parse(discAt)
     const theirs = Date.parse(b.now)
     if (ours !== theirs && Number.isFinite(ours) && Number.isFinite(theirs)) return ours > theirs
     return lists!.dataUpdatedAt >= at
@@ -102,10 +111,10 @@ export function useBriefEvent(id: string | undefined): {
     return { brief: stored.data, briefState, item, loading: false, retry }
   }
   // The event's own read is not in (or failed), but Discover has just shown it: its read is the page.
-  if (disc && L) {
+  if (disc && discAt) {
     const only: BriefItem = { event: disc, push: false, reasons: [] }
     return {
-      brief: { items: [only], now: L.now, push: null, sample: false },
+      brief: { items: [only], now: discAt, push: null, sample: false },
       briefState,
       item: only,
       loading: false,
