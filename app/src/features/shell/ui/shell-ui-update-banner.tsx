@@ -47,12 +47,15 @@ export function ShellUiUpdateBanner() {
       {u.failed ? (
         // Native may not take a second reload after one failed (Codex updates r1, 4), so it is not offered again.
         <Body>The restart did not work. Close Sol Brief and open it again to use the new version.</Body>
+      ) : u.noRestart ? (
+        // A restart failed earlier this session, for another version: this one is not blamed, and not offered either.
+        <Body>It is already downloaded. Close Sol Brief and open it again to use it.</Body>
       ) : (
         <Body>It is already downloaded. Restart to use it now, or it opens next time you start the app.</Body>
       )}
       <View style={{ alignItems: 'center', flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
-          {u.failed ? null : <MainButton busy={u.restarting} label="Restart now" onPress={u.restart} />}
+          {u.noRestart ? null : <MainButton busy={u.restarting} label="Restart now" onPress={u.restart} />}
         </View>
         <Pressable accessibilityRole="button" hitSlop={10} onPress={u.later}>
           <T color={c.ink2} f="button" size={15}>

@@ -17,8 +17,11 @@ export const GIVE_UP_MS = 2 * 60_000
 export const RESTART_GIVE_UP_MS = 15_000
 
 export type AppUpdate = {
-  // A restart was asked for and did not happen: starting the app again applies the update instead.
+  // A restart of the version on the card was asked for and did not happen: starting the app again applies it instead.
   failed: boolean
+  // A restart failed this session (for this version or an earlier one): native may not take another reload
+  // (Codex updates r1, 4), so the card does not offer one, and says to start the app again.
+  noRestart: boolean
   later: () => void
   ready: boolean
   restart: () => void
@@ -77,7 +80,8 @@ export function useAppUpdate(): AppUpdate {
 
   const [dismissed, setDismissed] = useState<string[]>([])
   const [restarting, setRestarting] = useState(false)
-  const [failed, setFailed] = useState(false)
+  // The version whose restart failed: the latch is the session's, the words are that version's (adversary updates r15).
+  const [failedFor, setFailedFor] = useState<string | null>(null)
   const check = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -161,28 +165,30 @@ export function useAppUpdate(): AppUpdate {
   // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
   const noChange = !!waiting?.startsWith('rollback:') && Updates.isEmbeddedLaunch
   return {
-    failed,
+    failed: failedFor !== null && failedFor === waiting,
     later: () => {
       if (waiting) setDismissed((d) => (d.includes(waiting) ? d : [...d, waiting]))
     },
     ready: live && waiting !== null && !noChange && !dismissed.includes(waiting),
     restart: () => {
-      if (restarting || failed) return
+      if (restarting || failedFor !== null) return
+      const tried = waiting ?? ''
       setRestarting(true)
       // A reload that fails, or never comes, leaves the update for the next cold start, which still applies it. Native
       // may not take another reload after a failed one (Codex updates r1, 4), so the card then says to start the app
       // again instead of offering the button twice.
       const timer = setTimeout(() => {
         setRestarting(false)
-        setFailed(true)
+        setFailedFor(tried)
       }, RESTART_GIVE_UP_MS)
       restartGiveUp.current = timer
       Updates.reloadAsync().catch(() => {
         clearTimeout(timer)
         setRestarting(false)
-        setFailed(true)
+        setFailedFor(tried)
       })
     },
+    noRestart: failedFor !== null,
     restarting,
   }
 }
