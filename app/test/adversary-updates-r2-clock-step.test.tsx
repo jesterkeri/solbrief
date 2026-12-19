@@ -9,6 +9,11 @@ import { AppState, type AppStateStatus } from 'react-native'
 ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockUpdates = { checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })) }
+// A release build's native constants: jest-expo's stand-in reports a development client (Codex updates r1, 9).
+jest.mock('expo-updates/build/ExpoUpdates', () => ({
+  __esModule: true,
+  default: { shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false },
+}))
 jest.mock('expo-updates', () => ({
   isEnabled: true,
   checkForUpdateAsync: () => mockUpdates.checkForUpdateAsync(),

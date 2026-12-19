@@ -14,6 +14,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,
   default: {
+    // The app's own foreground check and fetch (Codex updates r1, 1 to 3: only their answers say what was stored).
+    checkForUpdateAsync: () => require('./fixtures/update-fetch').native.check(),
+    fetchUpdateAsync: () => require('./fixtures/update-fetch').native.fetch(),
     addListener: () => ({ remove: () => {} }),
     checkAutomatically: 'ALWAYS',
     initialContext: {
@@ -29,13 +32,16 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     },
     isEnabled: true,
     isEmbeddedLaunch: false,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
+const F = require('./fixtures/update-fetch')
+beforeEach(() => F.installForeground())
+afterEach(() => jest.restoreAllMocks())
 
 const base = {
   downloadProgress: 1,
@@ -66,34 +72,47 @@ test('a roll back downloaded after Later on an update shows the card again', asy
   expect(screen.getByText('A new version of Sol Brief is ready')).toBeTruthy()
   await fireEvent.press(screen.getByText('Later'))
   expect(screen.queryByText('A new version of Sol Brief is ready')).toBeNull()
-  // A roll back directive is published, found by the next check, and downloaded: the state machine keeps U1 in
-  // downloadedManifest and sets rollback.
-  await emit({
-    ...base,
-    downloadedManifestString: u1,
-    isUpdateAvailable: true,
-    isUpdatePending: true,
-    rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
-    sequenceNumber: 2,
-  })
-  // Download: the state machine sets isDownloading before DownloadCompleteWithRollback (this step was missing from the
-  // original fixture; adversary r4 showed a roll back only found is not downloaded).
-  await emit({
-    ...base,
-    downloadedManifestString: u1,
-    isDownloading: true,
-    isUpdateAvailable: true,
-    isUpdatePending: true,
-    rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
-    sequenceNumber: 2.5,
-  })
-  await emit({
-    ...base,
-    downloadedManifestString: u1,
-    isUpdateAvailable: true,
-    isUpdatePending: true,
-    rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
-    sequenceNumber: 3,
-  })
+  // A roll back directive is published, found by the app's next foreground check, and downloaded by its fetch: the
+  // state machine keeps U1 in downloadedManifest and sets rollback.
+  const ev = (c: Record<string, unknown>) => () => emitTestStateChangeEvent({ context: c, type: 'test' })
+  await F.foregroundCheck(
+    {
+      answer: F.FOUND_ROLLBACK,
+      events: [
+        ev({
+          ...base,
+          downloadedManifestString: u1,
+          isUpdateAvailable: true,
+          isUpdatePending: true,
+          rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
+          sequenceNumber: 2,
+        }),
+      ],
+    },
+    {
+      answer: F.STORED_ROLLBACK,
+      // Download: the state machine sets isDownloading before DownloadCompleteWithRollback (this step was missing from
+      // the original fixture; adversary r4 showed a roll back only found is not downloaded).
+      events: [
+        ev({
+          ...base,
+          downloadedManifestString: u1,
+          isDownloading: true,
+          isUpdateAvailable: true,
+          isUpdatePending: true,
+          rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
+          sequenceNumber: 2.5,
+        }),
+        ev({
+          ...base,
+          downloadedManifestString: u1,
+          isUpdateAvailable: true,
+          isUpdatePending: true,
+          rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
+          sequenceNumber: 3,
+        }),
+      ],
+    },
+  )
   expect(screen.getByText('A new version of Sol Brief is ready')).toBeTruthy()
 })

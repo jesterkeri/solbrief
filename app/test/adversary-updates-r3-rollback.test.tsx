@@ -14,6 +14,9 @@ const mockNative = { isEmbeddedLaunch: false }
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,
   default: {
+    // The app's own foreground check and fetch (Codex updates r1, 1 to 3: only their answers say what was stored).
+    checkForUpdateAsync: () => require('./fixtures/update-fetch').native.check(),
+    fetchUpdateAsync: () => require('./fixtures/update-fetch').native.fetch(),
     addListener: () => ({ remove: () => {} }),
     checkAutomatically: 'ALWAYS',
     initialContext: {
@@ -31,13 +34,16 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     get isEmbeddedLaunch() {
       return mockNative.isEmbeddedLaunch
     },
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
+const F = require('./fixtures/update-fetch')
+beforeEach(() => F.installForeground())
+afterEach(() => jest.restoreAllMocks())
 
 const base = {
   downloadProgress: 1,
@@ -63,13 +69,21 @@ beforeEach(() => {
 test('Later on a downloaded roll back stays hidden when a later check finds nothing', async () => {
   // Running U1 (an earlier update, applied at a start), so the context has no downloadedManifest of its own.
   await render(<ShellUiUpdateBanner />)
-  await emit({ isUpdateAvailable: true, rollback })
-  await emit({ isUpdateAvailable: true, isUpdatePending: true, rollback })
+  // The app's foreground check finds the roll back and its fetch stores it.
+  const ev = (c: Record<string, unknown>) => () =>
+    emitTestStateChangeEvent({ context: { ...base, sequenceNumber: ++seq, ...c }, type: 'test' })
+  await F.foregroundCheck(
+    { answer: F.FOUND_ROLLBACK, events: [ev({ isUpdateAvailable: true, rollback })] },
+    { answer: F.STORED_ROLLBACK, events: [ev({ isUpdateAvailable: true, isUpdatePending: true, rollback })] },
+  )
   expect(card()).toBeTruthy()
   await fireEvent.press(screen.getByText('Later'))
   expect(card()).toBeNull()
   // The next check (30 minutes on): the server no longer answers with the directive. CheckCompleteUnavailable clears
   // rollback and latestManifest; isUpdatePending stays true because the roll back is still waiting for the next start.
-  await emit({ isUpdateAvailable: false, isUpdatePending: true })
+  await F.foregroundCheck({
+    answer: F.FOUND_NOTHING,
+    events: [ev({ isUpdateAvailable: false, isUpdatePending: true })],
+  })
   expect(card()).toBeNull()
 })

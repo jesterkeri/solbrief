@@ -14,6 +14,11 @@ const mockUpdates = {
   updateId: 'u1',
   reloadAsync: jest.fn(async () => undefined),
 }
+// A release build's native constants: jest-expo's stand-in reports a development client (Codex updates r1, 9).
+jest.mock('expo-updates/build/ExpoUpdates', () => ({
+  __esModule: true,
+  default: { shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false },
+}))
 jest.mock('expo-updates', () => ({
   get isEnabled() {
     return mockUpdates.isEnabled
@@ -78,13 +83,18 @@ test('Later hides the card (the next launch applies the update anyway)', async (
   expect(mockUpdates.reloadAsync).not.toHaveBeenCalled()
 })
 
-test('a failed restart leaves the button usable', async () => {
+// Overruled by Codex updates r1, 4: this test said the button came back after a failed restart. Native may never answer
+// a second reload after a failed one (RelaunchProcedure returns before it completes its queue item), so a second press
+// would leave the button busy for good. The card now says to start the app again, which applies the update.
+test('a failed restart says to start the app again and does not offer the button twice', async () => {
   mockUpdates.pending = true
   mockUpdates.reloadAsync.mockRejectedValue(new Error('reload failed'))
   await render(<ShellUiUpdateBanner />)
   await fireEvent.press(screen.getByText('Restart now'))
   expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: 'Restart now' }).props.accessibilityState).toMatchObject({ busy: false })
+  expect(screen.getByText(/The restart did not work\. Close Sol Brief and open it again/)).toBeTruthy()
+  expect(screen.queryByText('Restart now')).toBeNull()
+  expect(screen.getByText('Later')).toBeTruthy()
 })
 
 test('where updates are off (development, Expo Go), nothing shows and nothing is checked', async () => {

@@ -1,174 +1,179 @@
 import * as Updates from 'expo-updates'
+import ExpoUpdatesNative from 'expo-updates/build/ExpoUpdates'
 import { useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 
 // In-app updates through EAS Update, so a new version reaches people without a download link.
 // expo-updates checks once at launch by itself (checkAutomatically ON_LOAD) and applies a downloaded update at the
 // next cold start. A phone that keeps the app open for days would never get there, so this also checks when the app
-// comes back to the front, at most once per CHECK_EVERY_MS, and offers a restart once an update is downloaded.
+// comes back to the front, at most once per CHECK_EVERY_MS, and offers a restart once an update is stored.
 // Only JavaScript and assets travel this way: a change to native code needs a new APK (runtimeVersion fingerprint).
 export const CHECK_EVERY_MS = 30 * 60_000
+// A check and fetch that has not answered by then is let go, so it cannot stop every later check (Codex updates r1, 6).
+// Native runs its calls one after another, so a new one waits behind a stuck one; the interval keeps that to one call
+// per CHECK_EVERY_MS, and each still runs if the stuck one ever ends.
+export const GIVE_UP_MS = 2 * 60_000
+// A restart that has not happened by then did not work (Codex updates r1, 4): the app is still here to say so.
+export const RESTART_GIVE_UP_MS = 15_000
 
-export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
+export type AppUpdate = {
+  // A restart was asked for and did not happen: starting the app again applies the update instead.
+  failed: boolean
+  later: () => void
+  ready: boolean
+  restart: () => void
+  restarting: boolean
+}
 
-const rollbackId = (ms: number | undefined) => `rollback:${ms !== undefined && Number.isFinite(ms) ? ms : 'pending'}`
-// A roll back the launch's own check found, read from a context where the launch is over. expo-updates stores it for
-// the next start right away, with no download and no Download event, so isUpdatePending never turns true for it
-// (adversary r6; expo-updates 58 Android LoaderTask.launchRemoteUpdateInBackground and StartupProcedure). Every later
-// check comes from this hook, after it subscribes, and a restart clears the context, so until then a roll back in the
-// context, with the launch over, is that one.
-// The launch reports every roll back it finds but stores only one newer than the update running now (adversary r8;
-// LoaderSelectionPolicyFilterAware.shouldLoadRollBackToEmbeddedDirective), so an older one changes nothing.
-const storedAtLaunch = (ms: number | undefined) =>
-  ms === undefined || !Number.isFinite(ms) || !Updates.createdAt || ms > Updates.createdAt.getTime()
-const launchRollbackIn = (c: typeof Updates.latestContext | undefined) =>
-  c?.rollback &&
-  c.isStartupProcedureRunning === false &&
-  !c.isDownloading &&
-  !c.downloadError &&
-  storedAtLaunch(Date.parse(c.rollback.commitTime))
-    ? rollbackId(Date.parse(c.rollback.commitTime))
-    : null
-const manifestId = (m: unknown) =>
-  m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' ? (m as { id: string }).id : null
+// What a restart would start instead of the version running now: a new update (its id) or a roll back to the build's
+// own version ("rollback:" and the directive's commit time). Only answers that show native stored it set it:
+//   - fetchUpdateAsync's own result (isNew with its manifest, or isRollBackToEmbedded), and
+//   - an update native downloaded by itself at launch (downloadedUpdate appears or changes, with isUpdatePending).
+// The rest of the state (a roll back only seen by a check, a fetch that applied nothing, a launch snapshot) is not
+// proof of what the next start runs (Codex updates r1, 1 to 3), so it never sets or clears it. A fetch that applies
+// nothing leaves the last stored one waiting, as native does (Codex updates r1, 2).
+const rollbackId = (commitTime: unknown) => {
+  const ms = typeof commitTime === 'string' ? Date.parse(commitTime) : NaN
+  return `rollback:${Number.isFinite(ms) ? ms : 'unknown'}`
+}
+// The same version as the one running is not new (Codex updates r1, 8). Update ids are UUIDs; expo-updates gives the
+// running one in lower case.
+const notRunning = (id: unknown) =>
+  typeof id === 'string' && id !== '' && id.toLowerCase() !== Updates.updateId ? id.toLowerCase() : null
 
-// Off in development (__DEV__) and wherever expo-updates is off.
-const updatesLive = () => Updates.isEnabled && !__DEV__
+// A development client reports isEnabled true but rejects every update call; its native constants say so
+// (shouldDeferToNativeForAPIMethodAvailabilityInDevelopment), whatever mode the JavaScript was bundled in (Codex
+// updates r1, 9). __DEV__ covers a development bundle anywhere (adversary r11).
+const devClient = () => {
+  try {
+    return ExpoUpdatesNative?.shouldDeferToNativeForAPIMethodAvailabilityInDevelopment === true
+  } catch {
+    return false
+  }
+}
+const updatesLive = () => Updates.isEnabled && !__DEV__ && !devClient()
+
+// Time that only moves forward, where the platform has it. Deep sleep does not count in it, so the wall clock is read
+// too: the larger of the two is the time since the last check. A clock set back cannot make a check due, and setting
+// it back and forth again cannot either (Codex updates r1, 7); a clock set ahead looks like a long sleep, which is due.
+const steady = () => (typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now())
 
 export function useAppUpdate(): AppUpdate {
-  const {
-    availableUpdate,
-    downloadError,
-    downloadedUpdate,
-    isDownloading,
-    isStartupProcedureRunning,
-    isUpdatePending,
-  } = Updates.useUpdates()
-  // Which version is downloaded and waiting for the next start, followed event by event, never from one render's
-  // context: a check that finds nothing clears the context's roll back but not the waiting roll back (adversary r5),
-  // a roll back only found is not downloaded (adversary r4), and Download and DownloadCompleteWithRollback can reach
-  // React in one render, so only the events themselves show that a download finished (adversary r5). A roll back
-  // keeps the earlier update in downloadedManifest, so it is told apart by its own commit time (adversary r2).
-  // A roll back the launch's own check found (see launchRollbackIn), at render or later.
-  const [launchRollback, setLaunchRollback] = useState<string | null>(() => launchRollbackIn(Updates.latestContext))
-  const [pendingId, setPendingId] = useState<string>(() => {
-    const rb = availableUpdate && String(availableUpdate.type) === 'rollback' ? availableUpdate : null
-    if (downloadedUpdate && String(downloadedUpdate.type) !== 'rollback') return downloadedUpdate.updateId ?? 'pending'
-    if (launchRollback) return launchRollback
-    return rb && isUpdatePending ? rollbackId(rb.createdAt?.getTime?.()) : 'pending'
-  })
-  // The launch can end after the first render and before the listener below subscribes (adversary r7), so the rendered
-  // context is read too. Only until this hook starts a check of its own: after that a roll back in it may be one only
-  // found, not stored.
-  const [checkedHere, setCheckedHere] = useState(false)
-  const renderedLaunchRb =
-    !checkedHere &&
-    availableUpdate &&
-    String(availableUpdate.type) === 'rollback' &&
-    isStartupProcedureRunning === false &&
-    !isDownloading &&
-    !downloadError &&
-    storedAtLaunch(availableUpdate.createdAt?.getTime?.())
-      ? rollbackId(availableUpdate.createdAt?.getTime?.())
+  const { availableUpdate, downloadedUpdate, isStartupProcedureRunning, isUpdatePending } = Updates.useUpdates()
+  const live = updatesLive()
+  // An update native downloaded by itself and is waiting to start.
+  const nativeId =
+    isUpdatePending && downloadedUpdate && String(downloadedUpdate.type) !== 'rollback'
+      ? notRunning(downloadedUpdate.updateId)
       : null
-  if (renderedLaunchRb && renderedLaunchRb !== launchRollback) {
-    setLaunchRollback(renderedLaunchRb)
-    if (pendingId === 'pending') setPendingId(renderedLaunchRb)
+  const [waiting, setWaiting] = useState<string | null>(nativeId)
+  // Followed on change only: a later render with the same downloaded update (say beside a stored roll back) does not
+  // take the roll back's place (adversary r5).
+  const [lastNativeId, setLastNativeId] = useState(nativeId)
+  if (nativeId !== lastNativeId) {
+    setLastNativeId(nativeId)
+    if (nativeId) setWaiting(nativeId)
   }
-  // A new update in downloadedUpdate is also read from the render, where it is the same update the events name.
-  const renderedId =
-    downloadedUpdate && String(downloadedUpdate.type) !== 'rollback' ? (downloadedUpdate.updateId ?? null) : null
-  const [lastRenderedId, setLastRenderedId] = useState(renderedId)
-  if (renderedId !== lastRenderedId) {
-    setLastRenderedId(renderedId)
-    if (renderedId) setPendingId(renderedId)
-  }
-  useEffect(() => {
-    let downloading = Updates.latestContext?.isDownloading === true
-    let downloadedId = manifestId(Updates.latestContext?.downloadedManifest)
-    let starting = Updates.latestContext?.isStartupProcedureRunning === true
-    // Absent where expo-updates is stubbed out (some tests); the context alone then decides, as before.
-    const sub = Updates.addUpdatesStateChangeListener?.(({ context: c }) => {
-      const rb = c.rollback ? rollbackId(Date.parse(c.rollback.commitTime)) : null
-      const id = manifestId(c.downloadedManifest)
-      // A new update downloaded.
-      if (id && id !== downloadedId) setPendingId(id)
-      // A download that finished without an error while a roll back was the answer: the roll back is downloaded.
-      else if (downloading && !c.isDownloading && !c.downloadError && rb) setPendingId(rb)
-      // The launch ended with a roll back its check found: stored for the next start (see launchRollback).
-      else if (
-        starting &&
-        !c.isStartupProcedureRunning &&
-        rb &&
-        !c.isDownloading &&
-        !c.downloadError &&
-        storedAtLaunch(Date.parse(c.rollback!.commitTime))
-      ) {
-        setPendingId(rb)
-        setLaunchRollback(rb)
-      }
-      // Nothing else downloaded and a roll back waiting.
-      else if (!id && rb && c.isUpdatePending) setPendingId(rb)
-      downloadedId = id ?? downloadedId
-      downloading = c.isDownloading
-      starting = c.isStartupProcedureRunning
-    })
-    return () => sub?.remove()
-  }, [])
-  // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
-  const noChange = pendingId.startsWith('rollback:') && Updates.isEmbeddedLaunch
-  // Every version Later was pressed for, so a later check that finds nothing does not bring an old one back.
+
   const [dismissed, setDismissed] = useState<string[]>([])
   const [restarting, setRestarting] = useState(false)
-  // Launch is a check (expo-updates does it), so the first one here waits CHECK_EVERY_MS from mount.
-  const lastCheck = useRef(0)
-  const checking = useRef(false)
+  const [failed, setFailed] = useState(false)
+  const check = useRef<() => void>(() => {})
 
   useEffect(() => {
-    // Off in development and in Expo Go, where every call rejects. A development client reports isEnabled true but
-    // rejects every update call, so __DEV__ turns it off too (adversary r11).
+    // Off in development, in a development client and in Expo Go, where every call rejects.
     if (!updatesLive()) return
-    lastCheck.current = Date.now()
-    const sub = AppState.addEventListener('change', (state) => {
-      // A clock set back makes the time since the last check negative. A step back of more than CHECK_EVERY_MS is
-      // due, so the check never goes silent until the clock catches up (adversary r1); a smaller one, such as a time
-      // sync, still waits (adversary r2).
-      const since = Date.now() - lastCheck.current
-      if (state !== 'active' || checking.current || (since > -CHECK_EVERY_MS && since < CHECK_EVERY_MS)) return
-      checking.current = true
-      lastCheck.current = Date.now()
-      setCheckedHere(true)
+    // Launch is a check (expo-updates does it), so the first one here waits CHECK_EVERY_MS from mount.
+    let wall = Date.now()
+    let mono = steady()
+    let busy = false
+    let off = false
+    let mounted = true
+    const run = () => {
+      if (busy || off) return
+      busy = true
+      wall = Date.now()
+      mono = steady()
+      let settled = false
+      const release = () => {
+        if (!settled) busy = false
+        settled = true
+      }
+      const timer = setTimeout(release, GIVE_UP_MS)
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
           // A roll back to the build's own version (how a bad update is pulled) reports isAvailable false: it is
           // fetched too (adversary r1).
-          if (found.isAvailable || found.isRollBackToEmbedded) await Updates.fetchUpdateAsync()
-        } catch {
-          // No network or the update server is down: the next launch or the next return to the app tries again.
+          if (!found.isAvailable && !found.isRollBackToEmbedded) return
+          const seen = Updates.latestContext?.rollback?.commitTime
+          const got = await Updates.fetchUpdateAsync()
+          if (!mounted) return
+          if (got.isRollBackToEmbedded) setWaiting(rollbackId(Updates.latestContext?.rollback?.commitTime ?? seen))
+          else if (got.isNew) {
+            const id = notRunning((got.manifest as { id?: unknown } | undefined)?.id)
+            if (id) setWaiting(id)
+          }
+        } catch (e) {
+          // A development client says so on the first call: no more calls this session.
+          if ((e as { code?: unknown } | null)?.code === 'ERR_NOT_AVAILABLE_IN_DEV_CLIENT') off = true
+          // Otherwise no network or the update server is down: the next launch or the next return tries again.
         } finally {
-          checking.current = false
+          clearTimeout(timer)
+          release()
         }
       })()
+    }
+    check.current = run
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
     })
-    return () => sub.remove()
+    return () => {
+      mounted = false
+      check.current = () => {}
+      sub.remove()
+    }
   }, [])
 
-  // An update this hook saw downloaded stays waiting for the next start even when a later fetch finds nothing and turns
-  // isUpdatePending off (DownloadCompleteUnavailable; adversary r9), until the app runs it.
-  const downloadedWaiting =
-    pendingId !== 'pending' && !pendingId.startsWith('rollback:') && pendingId !== Updates.updateId
+  // The launch's own check found a roll back. Whether native stored it cannot be read from the state (Codex updates
+  // r1, 3), so this checks once, right away: the fetch's own answer says. A roll back while the build's own version
+  // runs changes nothing and is not asked about.
+  const launchSawRollback =
+    live &&
+    isStartupProcedureRunning === false &&
+    !!availableUpdate &&
+    String(availableUpdate.type) === 'rollback' &&
+    !Updates.isEmbeddedLaunch
+  const askedAfterLaunch = useRef(false)
+  useEffect(() => {
+    if (!launchSawRollback || askedAfterLaunch.current) return
+    askedAfterLaunch.current = true
+    check.current()
+  }, [launchSawRollback])
+
+  // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
+  const noChange = !!waiting?.startsWith('rollback:') && Updates.isEmbeddedLaunch
   return {
-    later: () => setDismissed((d) => (d.includes(pendingId) ? d : [...d, pendingId])),
-    ready:
-      updatesLive() &&
-      (isUpdatePending || downloadedWaiting || pendingId === launchRollback) &&
-      !noChange &&
-      !dismissed.includes(pendingId),
+    failed,
+    later: () => {
+      if (waiting) setDismissed((d) => (d.includes(waiting) ? d : [...d, waiting]))
+    },
+    ready: live && waiting !== null && !noChange && !dismissed.includes(waiting),
     restart: () => {
+      if (restarting || failed) return
       setRestarting(true)
-      // A failed reload leaves the downloaded update for the next cold start, which still applies it.
-      Updates.reloadAsync().catch(() => setRestarting(false))
+      // A reload that fails, or never comes, leaves the update for the next cold start, which still applies it. Native
+      // may not take another reload after a failed one (Codex updates r1, 4), so the card then says to start the app
+      // again instead of offering the button twice.
+      const timer = setTimeout(() => {
+        setRestarting(false)
+        setFailed(true)
+      }, RESTART_GIVE_UP_MS)
+      Updates.reloadAsync().catch(() => {
+        clearTimeout(timer)
+        setRestarting(false)
+        setFailed(true)
+      })
     },
     restarting,
   }

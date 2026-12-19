@@ -156,7 +156,7 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
       return mockWorld.launched.id === 'E'
     },
     isEnabled: true,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
     // CheckForUpdateProcedure
     checkForUpdateAsync: async () => {
       mockApi.send({ t: 'Check' })
@@ -241,13 +241,18 @@ async function startSession(coldStart: boolean, early = false): Promise<Session>
       if (!mockWorld.net) send({ t: 'CheckError' })
       else if (s.kind === 'rollback') {
         send({ commit: s.commit, t: 'CheckCompleteWithRollback' })
-        applyDirective(s.commit)
+        // The launch loads through the same RemoteLoader as a fetch, so a fault that fails every fetch fails it too
+        // (LoaderTask.kt and RemoteLoader.kt:138-148 catch it and report nothing; Codex updates r1, 3).
+        if (!mockWorld.failFetch) applyDirective(s.commit)
       } else if (s.kind === 'manifest' && shouldLoadNew(s.commit)) {
         const m = manifest(s.id, s.commit)
         send({ manifest: m, t: 'CheckCompleteWithUpdate' })
         send({ t: 'Download' })
-        mockWorld.db.set(s.id, s.commit)
-        send({ manifest: m, t: 'DownloadCompleteWithUpdate' })
+        if (mockWorld.failFetch) send({ t: 'DownloadError' })
+        else {
+          mockWorld.db.set(s.id, s.commit)
+          send({ manifest: m, t: 'DownloadCompleteWithUpdate' })
+        }
       } else send({ t: 'CheckCompleteUnavailable' })
       send({ t: 'EndStartup' })
     })

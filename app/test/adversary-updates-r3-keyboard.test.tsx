@@ -9,6 +9,11 @@ import { Keyboard } from 'react-native'
 // A release build: updates are off in development (__DEV__), as they are in a development client (adversary r11).
 ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
+// A release build's native constants: jest-expo's stand-in reports a development client (Codex updates r1, 9).
+jest.mock('expo-updates/build/ExpoUpdates', () => ({
+  __esModule: true,
+  default: { shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false },
+}))
 jest.mock('expo-updates', () => ({
   isEnabled: true,
   checkForUpdateAsync: async () => ({ isAvailable: false }),

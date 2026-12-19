@@ -9,12 +9,18 @@ import { Text } from 'react-native'
 ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
 const mockUpdates = { reloadAsync: jest.fn(async () => undefined) }
+// A release build's native constants: jest-expo's stand-in reports a development client (Codex updates r1, 9).
+jest.mock('expo-updates/build/ExpoUpdates', () => ({
+  __esModule: true,
+  default: { shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false },
+}))
 jest.mock('expo-updates', () => ({
   isEnabled: true,
   checkForUpdateAsync: async () => ({ isAvailable: false }),
   fetchUpdateAsync: async () => ({ isNew: false }),
   reloadAsync: () => mockUpdates.reloadAsync(),
-  useUpdates: () => ({ isUpdatePending: true }),
+  // isUpdatePending is true only with a stored update beside it (UpdatesStateMachine DownloadCompleteWithUpdate).
+  useUpdates: () => ({ downloadedUpdate: { type: 'new', updateId: 'u2' }, isUpdatePending: true }),
 }))
 jest.mock('expo-notifications', () => ({
   addNotificationResponseReceivedListener: () => ({ remove: () => {} }),

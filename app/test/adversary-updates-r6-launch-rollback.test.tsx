@@ -21,6 +21,9 @@ import { act, render, screen } from '@testing-library/react-native'
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,
   default: {
+    // The app's own foreground check and fetch (Codex updates r1, 1 to 3: only their answers say what was stored).
+    checkForUpdateAsync: () => require('./fixtures/update-fetch').native.check(),
+    fetchUpdateAsync: () => require('./fixtures/update-fetch').native.fetch(),
     addListener: () => ({ remove: () => {} }),
     checkAutomatically: 'ALWAYS',
     initialContext: {
@@ -37,13 +40,22 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     // Launched from the cache: a downloaded update, not the build's own code.
     isEmbeddedLaunch: false,
     isEnabled: true,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
+const F = require('./fixtures/update-fetch')
+beforeEach(() => F.installForeground())
+afterEach(() => jest.restoreAllMocks())
+// The server still answers with the roll back while the update it pulls is running (CheckForUpdateProcedure compares
+// the directive with the launched update), so the app's own check finds it and its fetch says it is stored.
+beforeEach(() => {
+  F.native.check = async () => F.FOUND_ROLLBACK
+  F.native.fetch = async () => F.STORED_ROLLBACK
+})
 
 const base = {
   downloadProgress: 0,
@@ -77,5 +89,7 @@ test('a roll back found and stored by the launch check is offered with Restart n
     isUpdateAvailable: true,
     rollback: { commitTime: '2026-12-19T09:00:00Z' },
   })
+  // The app's own check and fetch answer (Codex updates r1, 3: only the fetch says the roll back was stored).
+  await act(async () => {})
   expect(card()).toBeTruthy()
 })

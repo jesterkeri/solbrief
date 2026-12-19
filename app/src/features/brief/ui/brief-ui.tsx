@@ -18,6 +18,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { ART, tokenLogo } from '@/features/brief/ui/art'
 import { Icon, type IconName } from '@/features/brief/ui/icons'
 import { useTheme } from '@/features/shell/data-access/use-theme'
+import { useUpdateCardSpace } from '@/features/shell/data-access/use-update-card-space'
 
 // Colours, type and shapes of the approved design (solbrief-design/design/preview/index.html). Dark first.
 const DARK = {
@@ -162,6 +163,8 @@ export function Screen({
 }: ScrollViewProps & { children: ReactNode; contentStyle?: StyleProp<ViewStyle> }) {
   const c = usePalette()
   const insets = useInsets()
+  // Clear of the update card too while it shows (Codex updates r1, 11).
+  const { space } = useUpdateCardSpace()
   return (
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
@@ -172,7 +175,7 @@ export function Screen({
         contentContainerStyle={[
           {
             gap: 22,
-            paddingBottom: NAV_SPACE + insets.bottom,
+            paddingBottom: Math.max(NAV_SPACE + insets.bottom, space),
             paddingHorizontal: 20,
             paddingTop: Math.max(insets.top, 24) + 22,
           },

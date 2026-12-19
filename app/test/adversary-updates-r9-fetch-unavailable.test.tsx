@@ -74,7 +74,7 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     },
     isEnabled: true,
     isEmbeddedLaunch: false,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
     // CheckForUpdateProcedure
     checkForUpdateAsync: async () => {
       mockPush({ isChecking: true })

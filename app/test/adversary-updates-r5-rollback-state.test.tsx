@@ -15,6 +15,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,
   default: {
+    // The app's own foreground check and fetch (Codex updates r1, 1 to 3: only their answers say what was stored).
+    checkForUpdateAsync: () => require('./fixtures/update-fetch').native.check(),
+    fetchUpdateAsync: () => require('./fixtures/update-fetch').native.fetch(),
     addListener: () => ({ remove: () => {} }),
     checkAutomatically: 'ALWAYS',
     initialContext: {
@@ -30,13 +33,16 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     },
     isEnabled: true,
     isEmbeddedLaunch: false,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
+const F = require('./fixtures/update-fetch')
+beforeEach(() => F.installForeground())
+afterEach(() => jest.restoreAllMocks())
 
 const base = {
   isChecking: false,
@@ -75,27 +81,42 @@ test('a downloaded roll back nobody answered keeps the card when a later check f
   await render(<ShellUiUpdateBanner />)
   await laterOnU1()
   // Check finds the roll back, fetch downloads it (separate events, as when the download takes a while).
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })
-  await emit({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback })
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })
+  const ev = (c: Record<string, unknown>) => () => emitTestStateChangeEvent(context(c))
+  await F.foregroundCheck(
+    { answer: F.FOUND_ROLLBACK, events: [ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })] },
+    {
+      answer: F.STORED_ROLLBACK,
+      events: [
+        ev({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback }),
+        ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback }),
+      ],
+    },
+  )
   expect(card()).toBeTruthy()
   // The next foreground check: the server still sends the roll back, the selection policy refuses it (already
   // downloaded), so CheckCompleteUnavailable clears latestManifest and rollback. Nobody pressed Later on the roll back.
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: false })
+  await F.foregroundCheck({
+    answer: F.FOUND_NOTHING,
+    events: [ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: false })],
+  })
   expect(card()).toBeTruthy()
 })
 
 test('a roll back whose download events arrive in one render still shows the card after Later on an update', async () => {
   await render(<ShellUiUpdateBanner />)
   await laterOnU1()
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })
   // Download, then DownloadCompleteWithRollback, handled in the same tick (a roll back has no assets to fetch), so
   // React renders once with the final context.
-  await act(async () => {
-    emitTestStateChangeEvent(
-      context({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback }),
-    )
-    emitTestStateChangeEvent(context({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback }))
-  })
+  const ev = (c: Record<string, unknown>) => () => emitTestStateChangeEvent(context(c))
+  await F.foregroundCheck(
+    { answer: F.FOUND_ROLLBACK, events: [ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })] },
+    {
+      answer: F.STORED_ROLLBACK,
+      events: [
+        ev({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback }),
+        ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback }),
+      ],
+    },
+  )
   expect(card()).toBeTruthy()
 })

@@ -15,6 +15,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 jest.mock('expo-updates/build/ExpoUpdates', () => ({
   __esModule: true,
   default: {
+    // The app's own foreground check and fetch (Codex updates r1, 1 to 3: only their answers say what was stored).
+    checkForUpdateAsync: () => require('./fixtures/update-fetch').native.check(),
+    fetchUpdateAsync: () => require('./fixtures/update-fetch').native.fetch(),
     addListener: () => ({ remove: () => {} }),
     checkAutomatically: 'ALWAYS',
     initialContext: {
@@ -30,13 +33,16 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     },
     isEnabled: true,
     isEmbeddedLaunch: false,
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))
 
 const { emitTestStateChangeEvent } = require('expo-updates/build/UpdatesEmitter')
 const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-banner')
+const F = require('./fixtures/update-fetch')
+beforeEach(() => F.installForeground())
+afterEach(() => jest.restoreAllMocks())
 
 const base = {
   isChecking: false,
@@ -71,13 +77,24 @@ test('a roll back that is found but not downloaded does not bring the card back 
   // The next foreground check: Check, then CheckCompleteWithRollback. Nothing of the roll back has downloaded yet, so
   // the only thing waiting for the next start is still U1, which Later was pressed on.
   const withU1 = { downloadedManifestString: u1, isUpdatePending: true }
-  await emit({ ...withU1, downloadProgress: 1, isChecking: true, isUpdateAvailable: true })
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })
+  const ev = (c: Record<string, unknown>) => () =>
+    emitTestStateChangeEvent({ context: { ...base, sequenceNumber: ++seq, ...c }, type: 'test' })
+  // fetchUpdateAsync: Download (held here), then DownloadCompleteWithRollback. Only then is the roll back stored.
+  const finish = await F.checkThenHold(
+    {
+      answer: F.FOUND_ROLLBACK,
+      events: [
+        ev({ ...withU1, downloadProgress: 1, isChecking: true, isUpdateAvailable: true }),
+        ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback }),
+      ],
+    },
+    [ev({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback })],
+  )
   expect(card()).toBeNull()
-  // fetchUpdateAsync: Download, then DownloadCompleteWithRollback. Only now is the roll back a downloaded version.
-  await emit({ ...withU1, downloadProgress: 0, isDownloading: true, isUpdateAvailable: true, rollback })
-  expect(card()).toBeNull()
-  await emit({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })
+  await finish({
+    answer: F.STORED_ROLLBACK,
+    events: [ev({ ...withU1, downloadProgress: 1, isUpdateAvailable: true, rollback })],
+  })
   expect(card()).toBeTruthy()
 })
 

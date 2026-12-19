@@ -31,7 +31,7 @@ jest.mock('expo-updates/build/ExpoUpdates', () => ({
     get isEmbeddedLaunch() {
       return mockNative.isEmbeddedLaunch
     },
-    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: true,
+    shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false, // a release build (Codex updates r1, 9)
   },
 }))
 jest.mock('@/features/shell/data-access/use-theme', () => ({ useTheme: () => ({ isLight: false }) }))

@@ -13,6 +13,11 @@ const mockUpdates = {
   checkForUpdateAsync: jest.fn(async (): Promise<Record<string, unknown>> => ({ isAvailable: false })),
   fetchUpdateAsync: jest.fn(async () => ({ isNew: true })),
 }
+// A release build's native constants: jest-expo's stand-in reports a development client (Codex updates r1, 9).
+jest.mock('expo-updates/build/ExpoUpdates', () => ({
+  __esModule: true,
+  default: { shouldDeferToNativeForAPIMethodAvailabilityInDevelopment: false },
+}))
 jest.mock('expo-updates', () => ({
   isEnabled: true,
   checkForUpdateAsync: () => mockUpdates.checkForUpdateAsync(),
@@ -27,6 +32,7 @@ const { ShellUiUpdateBanner } = require('@/features/shell/ui/shell-ui-update-ban
 
 let onChange: ((s: AppStateStatus) => void) | null
 let now: number
+let real: number
 beforeEach(() => {
   mockUpdates.checkForUpdateAsync.mockReset().mockResolvedValue({ isAvailable: false })
   mockUpdates.fetchUpdateAsync.mockReset().mockResolvedValue({ isNew: true })
@@ -37,6 +43,9 @@ beforeEach(() => {
   })
   now = Date.parse('2026-12-19T00:00:00Z')
   jest.spyOn(Date, 'now').mockImplementation(() => now)
+  // The phone's steady clock, which a change of the wall clock does not move (Codex updates r1, 7).
+  real = 0
+  jest.spyOn(performance, 'now').mockImplementation(() => real)
 })
 afterEach(() => jest.restoreAllMocks())
 
@@ -51,11 +60,13 @@ test('after the clock is set back a day, the app still checks once 30 real minut
   await render(<ShellUiUpdateBanner />)
   // 31 minutes in, a check runs (so lastCheck is stamped with the pre-jump clock).
   now += CHECK_EVERY_MS + 60_000
+  real += CHECK_EVERY_MS + 60_000
   await backToApp()
   expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(1)
   // The clock then jumps back a day (manual change, or a bad network time), and 31 real minutes go by.
   now -= 24 * 60 * 60_000
   now += CHECK_EVERY_MS + 60_000
+  real += CHECK_EVERY_MS + 60_000
   await backToApp()
   expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(2)
 })
