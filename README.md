@@ -234,7 +234,7 @@ Search needs at least 2 characters (letters or numbers), on the phone and on the
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row; `?id=` gives one event, also when no brief shows it any more | [index.ts](backend/src/index.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool}` | An allowlisted, D1-cached proxy for the tracked tokens and pools only | [proxy.ts](backend/src/proxy.ts) |
-| `GET /coingecko/{search,token,tokeninfo,chart,holders,holderchart}` | The token checker's routes, for any Solana token: each input is checked, each answer is cached in D1 (1 to 60 minutes by route), one Worker refreshes a key at a time, and their CoinGecko calls share 30 a minute and 3,000 a day. A token CoinGecko does not know is remembered for 5 minutes; a route the key's plan refuses, for an hour. When a copy cannot be refreshed, the Worker serves the saved one with the time it was read, and the screen shows that time beside each section it fills. | [proxy.ts](backend/src/proxy.ts) |
+| `GET /coingecko/{search,token,tokeninfo,chart,holders,holderchart}` | The token checker's routes, for any Solana token: each input is checked, each answer is cached in D1 (1 to 60 minutes by route), one Worker refreshes a key at a time, and their CoinGecko calls share 30 a minute and 3,000 a day. A token CoinGecko does not know is remembered for 5 minutes; a route the key's plan refuses, for an hour. A request that finds another one refreshing the same copy gets the saved one with the time it was read, and the screen shows that time beside each section it fills. | [proxy.ts](backend/src/proxy.ts) |
 
 </details>
 

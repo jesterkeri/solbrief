@@ -86,7 +86,8 @@ const read = async (path: string, what: string) => {
 
 // An answer the Worker could not refresh and served from its saved copy (X-Cache: STALE) carries the time that copy
 // was read (X-Read-At, in seconds), so it is never shown as a fresh read: the market (Codex token r1, 8) and every
-// other route (adversary r29). The Worker serves one while CoinGecko is down or while another request is refreshing.
+// other route (adversary r29). The Worker serves one to a request that finds another refreshing that copy
+// (backend/src/proxy.ts refresh()); the request that refreshes it gets the new answer or an error.
 export type Saved = { staleAt?: number }
 export type MarketRead = TokenMarket & Saved
 const STALE_NO_TIME =
