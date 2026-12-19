@@ -155,7 +155,10 @@ describe('parsers', () => {
       coin('noname', 5, { name: '' }),
       'junk',
     ])
-    expect(m.gainers.map((x: { id: string }) => x.id)).toEqual(['big', 'small'])
+    // A coin with no usable price still ranks, its price shown as missing (Codex discover r1 F7 overrode the old rule
+    // that left it out).
+    expect(m.gainers.map((x: { id: string }) => x.id)).toEqual(['big', 'small', 'noprice'])
+    expect(m.gainers[2].priceUsd).toBeNull()
     expect(m.gainers[0].change24h).toBe(50)
     expect(m.losers.map((x: { id: string }) => x.id)).toEqual(['crash', 'dip'])
   })
@@ -170,6 +173,7 @@ describe('parsers', () => {
     expect(d.opportunities!.map((e: { id: string }) => e.id)).toEqual(['ok'])
     // Only that section fails; the others still show (adversary r3).
     expect(parseDiscover({ now: NOW, jobs: [], sdk: [] })).toEqual({
+      asOf: { jobs: NOW, opportunities: NOW, sdk: NOW },
       jobs: [],
       now: NOW,
       opportunities: null,

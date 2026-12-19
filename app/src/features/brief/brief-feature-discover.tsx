@@ -245,18 +245,23 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
       </View>
       {list.length ? (
         <Box style={{ gap: 0, paddingVertical: 6 }}>
-          {list.map((m, n) => (
-            <TokenRow
-              first={n === 0}
-              key={m.id}
-              logo={m.symbol}
-              verified={STARTER_TOKENS.some((t) => t.coingeckoId === m.id && t.symbol === m.symbol)}
-              move={m.change24h}
-              sub={`${m.symbol}, ${usd(m.volume24hUsd)} traded`}
-              title={m.name}
-              value={price(m.priceUsd)}
-            />
-          ))}
+          {list.map((m, n) => {
+            // A coin we know by its CoinGecko id wears our logo and our name for it, never a name from the row that
+            // could belong to another token (Codex discover r1 F8).
+            const known = STARTER_TOKENS.find((t) => t.coingeckoId === m.id && t.symbol === m.symbol)
+            return (
+              <TokenRow
+                first={n === 0}
+                key={m.id}
+                logo={m.symbol}
+                verified={!!known}
+                move={m.change24h}
+                sub={`${m.symbol}, ${usd(m.volume24hUsd)} traded`}
+                title={known?.name ?? m.name}
+                value={m.priceUsd !== null ? price(m.priceUsd) : null}
+              />
+            )
+          })}
         </Box>
       ) : (
         <Body>{side === 'up' ? 'No Solana coin is up today.' : 'No Solana coin is down today.'}</Body>
@@ -393,7 +398,7 @@ export function BriefFeatureDiscover() {
               isEmpty={!L?.opportunities?.length}
               what="the opportunities"
             >
-              <EventList events={L?.opportunities ?? []} now={L?.now ?? ''} />
+              <EventList events={L?.opportunities ?? []} now={L?.asOf.opportunities ?? ''} />
             </Feeding>
           </Section>
           <Section title="Solana jobs">
@@ -403,7 +408,7 @@ export function BriefFeatureDiscover() {
               isEmpty={!L?.jobs?.length}
               what="the jobs"
             >
-              <EventList events={L?.jobs ?? []} now={L?.now ?? ''} />
+              <EventList events={L?.jobs ?? []} now={L?.asOf.jobs ?? ''} />
             </Feeding>
             {L?.jobs?.length ? (
               <T color={c.ink3} size={13}>
@@ -422,7 +427,7 @@ export function BriefFeatureDiscover() {
             isEmpty={!L?.sdk?.length}
             what="the releases"
           >
-            <EventList events={L?.sdk ?? []} now={L?.now ?? ''} />
+            <EventList events={L?.sdk ?? []} now={L?.asOf.sdk ?? ''} />
           </Feeding>
         </Section>
       ) : null}

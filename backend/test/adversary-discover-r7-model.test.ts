@@ -32,23 +32,33 @@ describe("GET /discover against a model", () => {
           const src = pick(["superteam", "web", "superteam"]);
           const readable = rnd() < 0.85;
           const id = `r${round}_${i}`;
-          const evidence = readable ? JSON.stringify({ source: src, ...(kind ? { listingType: kind } : {}) }) : pick(["not json", "[]", '"x"', "{bad"]);
+          // A release row as the npm collector stores one whose time is its release time (Codex discover r1 F2).
+          const good = type === "sdk_major" ? { source: "npm", version: "4.0.0", major: 4, publishedAt: iso(observed) } : { source: src, ...(kind ? { listingType: kind } : {}) };
+          const evidence = readable ? JSON.stringify(good) : pick(["not json", "[]", '"x"', "{bad"]);
           raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
             .run(id, type, iso(observed), "{}", evidence, deadline === null ? null : iso(deadline), iso(observed));
           rows.push({ id, type, observed, deadline, kind, src, readable });
         }
-        const open = (r: Row) => r.type === "opportunity" && r.readable && (r.deadline === null ? r.observed > NOW - 14 * DAY : r.deadline > NOW);
+        const inWindow = (r: Row) => r.type === "opportunity" && (r.deadline === null ? r.observed > NOW - 14 * DAY : r.deadline > NOW);
+        const open = (r: Row) => inWindow(r) && r.readable;
         const byDeadline = (a: Row, b: Row) =>
           (a.deadline === null ? 1 : 0) - (b.deadline === null ? 1 : 0) || (a.deadline ?? 0) - (b.deadline ?? 0) || b.observed - a.observed || (a.id < b.id ? -1 : 1);
         const ops = rows.filter((r) => open(r) && r.kind !== "project").sort(byDeadline).slice(0, 10).map((r) => r.id);
-        const jobs = rows.filter((r) => open(r) && r.kind === "project").sort(byDeadline).slice(0, 10).map((r) => r.id);
+        // Jobs are Superteam projects (spec); opportunities are Superteam's and the web-found ones.
+        const jobs = rows.filter((r) => open(r) && r.kind === "project" && r.src === "superteam").sort(byDeadline).slice(0, 10).map((r) => r.id);
         const sdk = rows.filter((r) => r.type === "sdk_major" && r.readable && r.observed > NOW - 30 * DAY)
           .sort((a, b) => b.observed - a.observed || (a.id < b.id ? -1 : 1)).slice(0, 10).map((r) => r.id);
+        // A list with no readable row but an unreadable one in its window is unreadable (null), not empty (Codex discover r1 F1).
+        const bad = (rs: Row[], list: string[]) => (list.length === 0 && rs.some((r) => !r.readable) ? null : list);
+        const unreadOps = rows.filter((r) => inWindow(r));
+        const sdkWindow = rows.filter((r) => r.type === "sdk_major" && r.observed > NOW - 30 * DAY);
         const res = await worker.fetch(new Request("http://x/discover"), { DB: db } as Env);
-        const d = (await res.json()) as Record<string, { id: string }[]>;
-        expect({ round, opportunities: d.opportunities!.map((e) => e.id) }).toEqual({ round, opportunities: ops });
-        expect({ round, jobs: d.jobs!.map((e) => e.id) }).toEqual({ round, jobs });
-        expect({ round, sdk: d.sdk!.map((e) => e.id) }).toEqual({ round, sdk });
+        const d = (await res.json()) as Record<string, { id: string }[] | null>;
+        const ids = (l: { id: string }[] | null | undefined) => (l ? l.map((e) => e.id) : null);
+        expect({ round, opportunities: ids(d.opportunities) }).toEqual({ round, opportunities: bad(unreadOps, ops) });
+        // An unreadable row here has no kind, so it is a bounty by default: it belongs to opportunities, not jobs.
+        expect({ round, jobs: ids(d.jobs) }).toEqual({ round, jobs });
+        expect({ round, sdk: ids(d.sdk) }).toEqual({ round, sdk: bad(sdkWindow, sdk) });
       }
     } finally { vi.useRealTimers(); }
   });

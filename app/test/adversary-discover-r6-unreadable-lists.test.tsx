@@ -50,9 +50,10 @@ test('lists: a refresh whose opportunities are all unreadable keeps the rows sho
   expect(await screen.findByText('Listing good1')).toBeTruthy()
   answers.lists = { jobs: [], now: NOW, opportunities: unreadable(10), sdk: [] }
   await qc.refetchQueries({ queryKey: ['discover', 'lists'] })
-  await waitFor(() => expect(screen.queryByText('Listing good1')).toBeTruthy())
+  // Waits for the redraw after the refresh: the rows were already there before it, so they alone do not show it.
+  await waitFor(() => expect(screen.getAllByText(/We could not update the opportunities/).length).toBeGreaterThan(0))
+  expect(screen.queryByText('Listing good1')).toBeTruthy()
   expect(screen.queryByText('No open bounty or hackathon right now.')).toBeNull()
-  expect(screen.getAllByText(/We could not update the opportunities/).length).toBeGreaterThan(0)
 })
 
 test('lists: a first answer of ten unreadable opportunities is an error, not "No open bounty or hackathon right now."', async () => {

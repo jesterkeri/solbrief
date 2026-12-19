@@ -3,14 +3,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
 
-// The Discover tab's four feeds, each its own request so one failing never blanks the others. All come from our own
-// backend: /discover is what it stored (Superteam listings, SDK majors), the other two are CoinGecko through its proxy.
+// The Discover tab's five sections come from three requests, all to our own backend: /discover is what it stored
+// (opportunities, jobs and SDK releases, each list read on its own there, so one failing list is null and the other
+// two still come back), and trending and movers are CoinGecko through its proxy. One failing request never blanks
+// the sections of the other two (Codex discover r1 F12 corrected this note).
 
 // A list that is not a list is null: that section shows an error and the other two still show (adversary r3).
 // `unreadable` names the lists that came back unreadable this time; on a refresh, their rows from before are kept
 // in place of null, so the section says it could not update instead of dropping what it showed (adversary r4).
 export type DiscoverListKey = 'jobs' | 'opportunities' | 'sdk'
+// `asOf` is the server time each list was read at: a list kept from before keeps its own time, so its rows are
+// described as they were then, not against a newer clock (Codex discover r1 F10).
 export type DiscoverLists = {
+  asOf: Record<DiscoverListKey, string>
   jobs: BriefEvent[] | null
   unreadable: DiscoverListKey[]
   now: string
@@ -29,7 +34,8 @@ export type Mover = {
   change24h: number
   id: string
   name: string
-  priceUsd: number
+  // Shown when CoinGecko gives one; ranking needs only the move and the volume (Codex discover r1 F7).
+  priceUsd: number | null
   symbol: string
   volume24hUsd: number
 }
@@ -53,11 +59,22 @@ export const MOVERS_SHOWN = 5
 // A coin that traded less than this in 24 hours is not a "mover": its price is mostly noise.
 export const MIN_MOVER_VOLUME_USD = 100_000
 
+// Where each list's rows come from. A row that does not say so is dropped: the brief parser would call a row with no
+// source "found on the web" (Codex discover r1 F5).
+const SOURCES: Record<DiscoverListKey, readonly string[]> = {
+  jobs: ['superteam'],
+  opportunities: ['superteam', 'web'],
+  sdk: ['npm'],
+}
+
 // One list of stored events, read through the brief parser so a malformed item is dropped, not drawn half-filled.
-function events(body: Record<string, unknown>, key: string, now: string): BriefEvent[] | null {
+function events(body: Record<string, unknown>, key: DiscoverListKey, now: string): BriefEvent[] | null {
   const list = body[key]
   if (!Array.isArray(list)) return null
-  const read = parseBrief({ items: list.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
+  const sourced = list.map((event) =>
+    isObj(event) && isObj(event.evidence) && SOURCES[key].includes(event.evidence.source as string) ? event : null,
+  )
+  const read = parseBrief({ items: sourced.map((event) => ({ event, reasons: [] })), now }).items.map((i) => i.event)
   // Items came back but none could be read: unreadable like a list that is not a list, never "nothing open"
   // (adversary r6).
   return list.length && !read.length ? null : read
@@ -73,13 +90,20 @@ export function parseDiscover(body: unknown): DiscoverLists {
     sdk: events(body, 'sdk', body.now),
   }
   const keys: DiscoverListKey[] = ['jobs', 'opportunities', 'sdk']
-  return { ...out, unreadable: keys.filter((k) => out[k] === null) }
+  return {
+    ...out,
+    asOf: { jobs: body.now, opportunities: body.now, sdk: body.now },
+    unreadable: keys.filter((k) => out[k] === null),
+  }
 }
 
-// A list that came back unreadable keeps the rows it had before, still marked unreadable.
+// A list that came back unreadable keeps the rows it had before, still marked unreadable, and the time they were read.
 export function keepShown(next: DiscoverLists, before: DiscoverLists | undefined): DiscoverLists {
-  const out = { ...next }
-  for (const k of next.unreadable) out[k] = before?.[k] ?? null
+  const out = { ...next, asOf: { ...next.asOf } }
+  for (const k of next.unreadable) {
+    out[k] = before?.[k] ?? null
+    if (before?.[k]) out.asOf[k] = before.asOf[k]
+  }
   return out
 }
 
@@ -93,9 +117,13 @@ export function parseTrending(body: unknown): TrendingPool[] {
     if (!isObj(row)) continue
     const a = isObj(row.attributes) ? row.attributes : null
     const name = typeof a?.name === 'string' ? a.name.trim() : ''
-    const address = typeof a?.address === 'string' ? a.address : typeof row.id === 'string' ? row.id : ''
-    if (!a || !name || !address || seen.has(address)) continue
-    seen.add(address)
+    // One pool is one pool whether a row names it by its address or by its resource id ("solana_<address>"), so
+    // both count when looking for a pool already listed (Codex discover r1 F9).
+    const fromId = typeof row.id === 'string' ? row.id.replace(/^solana_/, '') : ''
+    const address = typeof a?.address === 'string' && a.address ? a.address : fromId
+    const names = [address, fromId].filter(Boolean)
+    if (!a || !name || !address || names.some((n) => seen.has(n))) continue
+    for (const n of names) seen.add(n)
     const move = num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null)
     const price = num(a.base_token_price_usd)
     out.push({
@@ -127,30 +155,13 @@ export function parseMovers(body: unknown): Movers {
   for (const c of body) {
     if (!isObj(c) || typeof c.id !== 'string' || seen.has(c.id)) continue
     const change = num(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h)
-    const priceUsd = num(c.current_price)
+    const given = num(c.current_price)
+    const priceUsd = given !== null && given > 0 ? given : null
     const volume = num(c.total_volume)
     const symbol = typeof c.symbol === 'string' ? c.symbol.trim().toUpperCase() : ''
     const name = typeof c.name === 'string' ? c.name.trim() : ''
-    if (
-      change !== null &&
-      change >= -100 &&
-      priceUsd !== null &&
-      priceUsd > 0 &&
-      volume !== null &&
-      volume >= 0 &&
-      symbol &&
-      name
-    )
-      readable++
-    if (
-      change === null ||
-      change < -100 ||
-      priceUsd === null ||
-      priceUsd <= 0 ||
-      volume === null ||
-      volume < MIN_MOVER_VOLUME_USD
-    )
-      continue
+    if (change !== null && change >= -100 && volume !== null && volume >= 0 && symbol && name) readable++
+    if (change === null || change < -100 || volume === null || volume < MIN_MOVER_VOLUME_USD) continue
     if (!symbol || !name) continue
     seen.add(c.id)
     all.push({ change24h: change, id: c.id, name, priceUsd, symbol, volume24hUsd: volume })
@@ -167,11 +178,24 @@ export function parseMovers(body: unknown): Movers {
   return { gainers, losers }
 }
 
-function useFeed<T>(key: string, path: string, what: string, parse: (body: unknown) => T) {
+// The proxy answers STALE when another request is fetching CoinGecko's newer figures and its last answer ran out a
+// moment ago. That is not a current answer, so the read is tried again shortly, by when the newer answer is stored
+// (an upstream call takes at most 8 s). Still stale after that: an error, and rows shown before stay with "could not
+// update" (Codex discover r1 F6).
+export const STALE_TRIES = 4
+export const STALE_WAIT_MS = 3000
+
+function useFeed<T>(key: string, path: string, what: string, parse: (body: unknown) => T, market = false) {
   return useQuery({
     queryFn: async () => {
       if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no data.')
-      return parse((await getJson(path, what)).body)
+      for (let i = 1; ; i++) {
+        const { body, res } = await getJson(path, what)
+        if (!market || res.headers?.get?.('x-cache') !== 'STALE') return parse(body)
+        if (i === STALE_TRIES)
+          throw new Error(`CoinGecko's newest figures for ${what} were still on their way. Try again in a moment.`)
+        await new Promise((r) => setTimeout(r, STALE_WAIT_MS))
+      }
     },
     queryKey: ['discover', key],
     // The backend caches CoinGecko's two lists for five minutes, and its stored listings change when a collector runs.
@@ -186,5 +210,5 @@ export function useDiscoverLists() {
     keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
   )
 }
-export const useTrending = () => useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending)
-export const useMovers = () => useFeed('movers', '/coingecko/movers', 'the movers', parseMovers)
+export const useTrending = () => useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending, true)
+export const useMovers = () => useFeed('movers', '/coingecko/movers', 'the movers', parseMovers, true)

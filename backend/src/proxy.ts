@@ -164,6 +164,26 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
   return { body: null, state: "MISS" };
 }
 
+// An answer of which the app could read no row is not kept for the success TTL: it is a failed call, remembered only
+// FAILURE_TTL, so Try again reaches CoinGecko again soon (Codex discover r1 F6). The tests mirror the app's parsers
+// (discover-api.ts); an empty list counts too, as neither list is ever really empty.
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const figure = (v: unknown) => {
+  const n = typeof v === "string" && /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
+const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
+  trending: (j) => obj(j) && Array.isArray(j.data) && j.data.some((r) =>
+    obj(r) && obj(r.attributes) && text(r.attributes.name) && (text(r.attributes.address) || text(r.id))),
+  movers: (j) => Array.isArray(j) && j.some((c) => {
+    if (!obj(c) || typeof c.id !== "string" || !text(c.symbol) || !text(c.name)) return false;
+    const change = figure(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h);
+    const volume = figure(c.total_volume);
+    return change !== null && change >= -100 && volume !== null && volume >= 0;
+  }),
+};
+
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
 async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, lease: string, fetchImpl?: typeof fetch): Promise<string | null> {
   let body: string;
@@ -171,6 +191,7 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     const json = await cgGet(env, built.path, built.params, fetchImpl);
     // An error can come with status 200; it is not an answer to keep (Codex prices r2 F7).
     if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
+    if (READABLE[route] && !READABLE[route]!(json)) throw new UpstreamError("parse");
     body = JSON.stringify(json);
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);

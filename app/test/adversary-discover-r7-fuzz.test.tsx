@@ -96,7 +96,8 @@ describe('fuzz', () => {
       expect(new Set(all.map((m: { id: string }) => m.id)).size).toBe(all.length)
       for (const m of all) {
         expect(m.volume24hUsd).toBeGreaterThanOrEqual(100000)
-        expect(m.priceUsd).toBeGreaterThan(0)
+        // A missing price is shown as missing; a given one is never zero or below (Codex discover r1 F7).
+        if (m.priceUsd !== null) expect(m.priceUsd).toBeGreaterThan(0)
         expect(m.change24h).toBeGreaterThanOrEqual(-100)
         expect(m.name.length).toBeGreaterThan(0)
         expect(m.symbol.length).toBeGreaterThan(0)

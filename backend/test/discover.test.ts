@@ -27,7 +27,8 @@ describe("proxy routes for Discover", () => {
 
   it.each(["trending", "movers"])("%s: served through the Worker, then from the cache, key never in the answer", async (route) => {
     const { db } = makeD1();
-    const body = route === "movers" ? [{ id: "bonk", symbol: "bonk" }] : { data: [{ id: "solana_x" }] };
+    // Rows the app can read: an answer with none is not cached as a success (Codex discover r1 F6).
+    const body = route === "movers" ? [{ id: "bonk", symbol: "bonk", name: "Bonk", price_change_percentage_24h_in_currency: 4.2, total_volume: 250000, current_price: 0.00002 }] : { data: [{ id: "solana_x", attributes: { name: "X / SOL", address: "x" } }] };
     const f = vi.fn(async (_u: unknown, _i?: unknown) => new Response(JSON.stringify(body)));
     vi.stubGlobal("fetch", f);
     try {
@@ -83,8 +84,8 @@ describe("GET /discover", () => {
       add(raw, "op_expired_job", "opportunity", iso(-9), { source: "superteam", listingType: "project" }, iso(-1));
       add(raw, "op_nodl_new", "opportunity", iso(-3), { source: "superteam", listingType: "bounty" });
       add(raw, "op_nodl_old", "opportunity", iso(-20), { source: "superteam", listingType: "bounty" });
-      add(raw, "sdk_new", "sdk_major", iso(-2), { source: "npm", version: "3.0.0", major: 3 });
-      add(raw, "sdk_old", "sdk_major", iso(-40), { source: "npm", version: "2.0.0", major: 2 });
+      add(raw, "sdk_new", "sdk_major", iso(-2), { source: "npm", version: "3.0.0", major: 3, publishedAt: iso(-2) });
+      add(raw, "sdk_old", "sdk_major", iso(-40), { source: "npm", version: "2.0.0", major: 2, publishedAt: iso(-40) });
       add(raw, "px", "price_move", iso(-1), { source: "coingecko" });
       const r = await get(db);
       expect(r.status).toBe(200);
@@ -113,7 +114,9 @@ describe("GET /discover", () => {
     const d = (await (await get(db)).json()) as { jobs: { id: string }[]; opportunities: unknown[] };
     expect(d.jobs).toHaveLength(10);
     expect(d.jobs[0]!.id).toBe("op_0");
-    expect(d.opportunities).toEqual([]); // the unreadable row is left out
+    // The unreadable row takes no job's place; with no readable row beside it, its list is unreadable (null, the
+    // app's section error), never "nothing open" (Codex discover r1 F1, which overrode this test's old [] answer).
+    expect(d.opportunities).toBeNull();
   });
 
   it("rejects parameters and non-GET", async () => {

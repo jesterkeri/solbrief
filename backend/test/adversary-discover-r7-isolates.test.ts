@@ -8,7 +8,7 @@ describe("proxy leases on the Discover routes", () => {
   const env = (db: D1Database) => ({ DB: db, COINGECKO_API_KEY: "SENTINEL_KEY" }) as Env;
   const isolate = async () => { vi.resetModules(); return (await import("../src/index")).default; };
 
-  for (const [route, body] of [["trending", { data: [{ id: "solana_x", attributes: { name: "A / B", address: "x" } }] }], ["movers", [{ id: "bonk" }]]] as const) {
+  for (const [route, body] of [["trending", { data: [{ id: "solana_x", attributes: { name: "A / B", address: "x" } }] }], ["movers", [{ id: "bonk", symbol: "bonk", name: "Bonk", price_change_percentage_24h_in_currency: 4.2, total_volume: 250000, current_price: 0.00002 }]]] as const) {
     for (const mode of ["ok", "fail"] as const) {
       it(`${route} (${mode}): 8 isolates at once make one upstream call`, async () => {
         const { db } = makeD1();
