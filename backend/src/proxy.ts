@@ -612,11 +612,17 @@ async function fetchAndCache(
 // read 2026-12-20): 10005, "Plan Restricted". Read from the error answer's status block, or its top level.
 export function planRestricted(body: string | undefined): boolean {
   try {
+    // CoinGecko has sent the code at the top level, under status, and under error.status (adversary r31).
     const j = JSON.parse(body ?? "") as {
+      error?: { status?: { error_code?: unknown } };
       error_code?: unknown;
       status?: { error_code?: unknown };
     };
-    return Number(j?.status?.error_code ?? j?.error_code) === 10005;
+    return (
+      Number(
+        j?.status?.error_code ?? j?.error?.status?.error_code ?? j?.error_code,
+      ) === 10005
+    );
   } catch {
     return false;
   }

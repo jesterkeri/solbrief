@@ -658,6 +658,14 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
       title,
       tone: 'unknown',
     }
+  // The search's figure for this token covers only the pools it found, so it is at most the total. If it is more,
+  // the two answers contradict each other and neither is a fact to compare against (adversary r31).
+  if (self?.liquidityUsd != null && self.liquidityUsd > own * 1.01)
+    return {
+      detail: 'CoinGecko’s answers disagree on this token’s liquidity, so it is not compared.',
+      title,
+      tone: 'unknown',
+    }
   const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
   const bigger = others
     // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).

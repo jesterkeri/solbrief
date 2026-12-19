@@ -80,7 +80,9 @@ test('a token named like a far bigger listed one is flagged even when its symbol
       p.relationships.base_token.data.id = `solana_${COPY}`
     })
   // Its total is its pools' total too (the input left the real $2.96M here; adversary r5 compares with the total).
-  token.data.attributes.total_reserve_in_usd = '1020'
+  // The real search lists this copy with a $59,784 pool, so its total is at least that (adversary r31 refuses a total
+  // the search contradicts). The real token's listed pools still hold over ten times as much.
+  token.data.attributes.total_reserve_in_usd = '60000'
   routes.token = { status: 200, body: token }
   // Every safety check clean (the real JUP answer with the honeypot check answered and the top 10 under half).
   const info = JSON.parse(JSON.stringify(FIX.info))

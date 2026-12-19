@@ -7,6 +7,7 @@ import {
   handleProxy,
   isSolanaAddress,
   OPEN_BUDGET,
+  planRestricted,
   searchQuery,
 } from "../src/proxy";
 import type { Env } from "../src/types";
@@ -581,5 +582,18 @@ describe("token analytics routes: chart, holders, holderchart", () => {
       include_empty_intervals: "true",
     });
     expect(seen[0]).not.toContain("SENTINEL_KEY_123");
+  });
+});
+
+describe("planRestricted reads every shape CoinGecko uses for its plan error (adversary r31)", () => {
+  it("finds 10005 at the top level, under status, and under error.status", () => {
+    expect(planRestricted(JSON.stringify({ error_code: 10005 }))).toBe(true);
+    expect(planRestricted(JSON.stringify({ status: { error_code: 10005 } }))).toBe(true);
+    expect(planRestricted(JSON.stringify({ error: { status: { error_code: 10005 } } }))).toBe(true);
+  });
+  it("any other code, or no JSON, is not a plan refusal", () => {
+    expect(planRestricted(JSON.stringify({ error: { status: { error_code: 10002 } } }))).toBe(false);
+    expect(planRestricted("not json")).toBe(false);
+    expect(planRestricted(undefined)).toBe(false);
   });
 });

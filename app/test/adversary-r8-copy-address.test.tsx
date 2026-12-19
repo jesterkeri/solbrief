@@ -30,7 +30,9 @@ Object.assign(token.data.attributes, {
   coingecko_coin_id: null,
   name: 'Pudgy Penguins',
   symbol: 'PENGU2',
-  total_reserve_in_usd: '1020',
+  // The real search lists this copy with a $59,784 pool, so its total is at least that (adversary r31 refuses a total
+  // the search contradicts). The real token's listed pools still hold over ten times as much.
+  total_reserve_in_usd: '60000',
 })
 token.included
   .filter((p: any) => p.type === 'pool')
