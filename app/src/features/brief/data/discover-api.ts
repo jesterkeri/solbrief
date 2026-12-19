@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
@@ -195,7 +196,16 @@ export function parseMovers(body: unknown): Movers {
 export const STALE_TRIES = 4
 export const STALE_WAIT_MS = 3000
 
-// `active`: the screen is the one in front. A tab left open behind another does not keep polling (Codex discover r2 N10).
+// Waits ms, or less if the read is cancelled.
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, ms)
+    signal.addEventListener('abort', () => (clearTimeout(t), done()), { once: true })
+  })
+
+// `active`: the screen is the one in front. A tab left open behind another does not keep polling (Codex discover r2 N10),
+// and a read still going when it goes behind is cancelled, so its STALE tries stop too (adversary discover r11). A
+// cancelled read puts the list back as it was, and coming back to the tab reads it again once it is due.
 function useFeed<T>(
   key: string,
   path: string,
@@ -204,15 +214,20 @@ function useFeed<T>(
   market: boolean,
   active: boolean,
 ) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!active) void qc.cancelQueries({ queryKey: ['discover', key] })
+  }, [active, key, qc])
   return useQuery({
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no data.')
       for (let i = 1; ; i++) {
         const { body, res } = await getJson(path, what)
         if (!market || res.headers?.get?.('x-cache') !== 'STALE') return parse(body)
         if (i === STALE_TRIES)
           throw new Error(`CoinGecko's newest figures for ${what} were still on their way. Try again in a moment.`)
-        await new Promise((r) => setTimeout(r, STALE_WAIT_MS))
+        await pause(STALE_WAIT_MS, signal)
+        if (signal.aborted) throw new Error(`The read of ${what} was cancelled.`)
       }
     },
     queryKey: ['discover', key],
