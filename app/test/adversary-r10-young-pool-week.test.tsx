@@ -5,6 +5,7 @@
 // and "an average day this week" about 3 days of data. Built from the real saved JUP chart (jup-chart.json): only the
 // candle times are moved, so the 18 newest candles end now and are evenly spaced; prices and volumes are the real ones.
 // Run: cd app && npx jest test/adversary-r10-young-pool-week.test.tsx --testTimeout=60000
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -43,7 +44,7 @@ test('3 days of candles are not written up as a 7-day high and an average day of
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Last 7 days')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
   // Either "not enough" or a figure that says how many days it covers: never "7-day" / "this week" for 3 days.
   const said = (re: RegExp) => screen.queryAllByText(re).map((n) => String(n.props.children))
   expect(said(/7-day high/)).toEqual([])

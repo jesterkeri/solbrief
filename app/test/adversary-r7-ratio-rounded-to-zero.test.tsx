@@ -5,6 +5,7 @@
 // with one decimal: "0.0× an average day". A positive volume is not shown as zero times the average (compare the
 // "-99.95% is not shown as -100.0%" fix of r5 and the "$0.40 is not $0" fix of r4).
 // Run: cd app && npx jest test/adversary-r7-ratio-rounded-to-zero.test.tsx --testTimeout=60000
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 import { freshChart } from './fixtures/fresh-chart'
@@ -42,6 +43,6 @@ test('$0.06 in a day against an average day of $600K is not "0.0× an average da
       <TokenFeatureCheck start={JUP} />
     </QueryClientProvider>,
   )
-  expect(await screen.findByText(/traded in the last 24 h/)).toBeTruthy()
+  expect(await screen.findByText(/traded in the 24 hours to /)).toBeTruthy()
   expect(screen.queryByText(/ 0\.0× an average day/)).toBeNull()
 })

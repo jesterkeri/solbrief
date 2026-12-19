@@ -150,7 +150,8 @@ export function searchQuery(raw: string): string | null {
     .slice(0, MAX_QUERY_CHARS)
     .join("")
     .trim();
-  return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null;
+  // At least 2 letters or numbers, as the README says: "A!" is one (Codex token r2, 10).
+  return (q.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2 ? q : null;
 }
 export class BadRequest extends Error {}
 

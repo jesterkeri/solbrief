@@ -5,6 +5,7 @@
 // and "traded in the last 24 h" written about the day that ended 3 days ago. Built from the real saved JUP chart
 // (jup-chart.json): only the candle times are moved, so the newest candle starts 3 days ago; prices and volumes are real.
 // Run: cd app && npx jest test/adversary-r15-stale-chart.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -44,8 +45,8 @@ test('a chart whose newest candle is 3 days old is not described as "Now" with "
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Last 7 days')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
   const said = (re: RegExp) => screen.queryAllByText(re).map((n) => String(n.props.children))
-  expect(said(/^Now \$/)).toEqual([])
-  expect(said(/traded in the last 24 h/)).toEqual([])
+  expect(said(/^(Now \$|Last 4-hour close)/)).toEqual([])
+  expect(said(/traded in the (last 24 h|24 hours to)/)).toEqual([])
 })

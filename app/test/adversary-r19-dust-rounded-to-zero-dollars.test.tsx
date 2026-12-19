@@ -8,6 +8,7 @@
 // Built from the saved JUP answers (jup-token.json, jup-info.json, jup-chart.json, 18 Dec 2026) and CoinGecko's
 // documented top-holders example (docs-pippin-holders.json): only the dollar amounts are scaled down to dust.
 // Run: cd app && npx jest test/adversary-r19-dust-rounded-to-zero-dollars.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -25,6 +26,11 @@ const FIX = (n: string) => require(`../src/features/token/data/fixtures/${n}`)
 
 const token = copy(FIX('jup-token.json'))
 token.included = token.included.slice(0, 1)
+// The top-pools list keeps only that pool too: a pool listed but left out of the answer is read as missing since
+// Codex token r2 (3), which would hide the week this test reads.
+token.data.relationships.top_pools.data = token.data.relationships.top_pools.data.filter(
+  (p: { id: string }) => p.id === token.included[0].id,
+)
 token.included[0].attributes.reserve_in_usd = '0.004'
 token.included[0].attributes.volume_usd.h24 = '0.003'
 token.data.attributes.total_reserve_in_usd = '0.004'
@@ -60,7 +66,7 @@ test('dust dollar amounts are not printed as $0.00', async () => {
   )
   expect(await screen.findByText(/^JUP · Jupiter$/)).toBeTruthy()
   expect(await screen.findByText(/^Wallet 1 · /)).toBeTruthy()
-  expect(await screen.findByText(/traded in the last 24 h/)).toBeTruthy()
+  expect(await screen.findByText(/traded in the 24 hours to /)).toBeTruthy()
   const zeros = screen
     .queryAllByText(/\$0\.00(?![0-9])/)
     .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children)))

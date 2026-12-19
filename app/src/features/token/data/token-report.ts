@@ -67,6 +67,8 @@ export type TokenMarket = {
   marketCapUsd: number | null
   name: string
   pools: Pool[]
+  // The answer names a top pool it then leaves out, so which pool is the biggest is not known (Codex token r2, 3).
+  poolsMissing?: boolean
   priceUsd: number | null
   symbol: string
   volume24h: number | null
@@ -156,18 +158,30 @@ export function parseSearch(body: unknown, query?: string): TokenHit[] {
   const asked = (t: { name: string; symbol: string }) =>
     q !== '' && (nameKey(t.symbol).includes(q) || nameKey(t.name).includes(q))
   const out = new Map<string, TokenHit>()
-  const pools = new Set<string>()
+  // Each pool once, with the reserve it was first listed with (adversary r9).
+  const pools = new Map<string, number | null>()
   for (const p of root.data) {
     const id = str(obj(p)?.id)
-    if (id && pools.has(id)) continue
-    if (id) pools.add(id)
     const rel = obj(obj(p)?.relationships)
     const base = idAddress(obj(obj(rel?.base_token)?.data)?.id)
     const t = base ? tokens.get(base) : undefined
     if (!base || !t) throw shapeError('search results')
+    // The Worker asks for the quote tokens too, so one left out makes the answer incomplete: it may be the bigger
+    // token of the same name (Codex token r2, 2).
     const quote = idAddress(obj(obj(rel?.quote_token)?.data)?.id)
+    if (quote && quote !== base && !tokens.has(quote)) throw shapeError('search results')
     const qt = quote && quote !== base ? tokens.get(quote) : undefined
     const reserve = money(obj(obj(p)?.attributes)?.reserve_in_usd)
+    if (id && pools.has(id)) {
+      // The same pool listed twice with different reserves: which one is right is not known (Codex token r2, 4).
+      if (pools.get(id) !== reserve)
+        for (const a of [base, qt && asked(qt) ? quote : null]) {
+          const seen = a ? out.get(a) : undefined
+          if (seen) seen.unreported = true
+        }
+      continue
+    }
+    if (id) pools.set(id, reserve)
     for (const [address, tok] of qt && asked(qt)
       ? ([
           [base, t],
@@ -199,11 +213,13 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   // What the pools that name this token as a side hold and trade together; the totals cannot be less (adversary r12).
   let listed = 0
   let traded = 0
+  const present = new Set<string>()
   for (const p of arr(obj(body)?.included)) {
     const po = obj(p)
     const pa = obj(po?.attributes)
     const poolAddress = str(pa?.address)
     const poolId = str(po?.id)
+    if (po?.type === 'pool' && poolId) present.add(poolId)
     if (po?.type !== 'pool' || !pa || !poolAddress || !poolId || !top.has(poolId)) continue
     if (idAddress(poolId) !== poolAddress || pools.some((x) => x.address === poolAddress)) continue
     const day = obj(obj(pa.transactions)?.h24)
@@ -253,6 +269,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     })
   }
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
+  const poolsMissing = [...top].some((id) => !present.has(id))
   // A price is a dollar figure too: a quadrillion or more is broken, not printed (adversary r9).
   const price = money(a.price_usd)
   // All pools together cannot hold less than the pools listed under them: a total under their sum (1% allowed for the
@@ -267,14 +284,16 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   const clash = cap !== null && fdv !== null && cap > fdv * 1.01
   return {
     address,
-    // The biggest pool's move only: a small pool's move is not the token's (adversary r16).
-    change24h: pools[0]?.change24h ?? null,
+    // The biggest pool's move only: a small pool's move is not the token's (adversary r16), and with a top pool left
+    // out of the answer the biggest is not known (Codex token r2, 3).
+    change24h: poolsMissing ? null : (pools[0]?.change24h ?? null),
     coingeckoId: str(a.coingecko_coin_id),
     fdvUsd: clash ? null : fdv,
     liquidityUsd: total !== null && total < listed * 0.99 ? null : total,
     marketCapUsd: clash ? null : cap,
     name: label(a.name) ?? symbol,
     pools,
+    poolsMissing,
     priceUsd: price !== null && price > 0 ? price : null,
     symbol,
     volume24h: volume !== null && volume < traded * 0.99 ? null : volume,
@@ -544,7 +563,7 @@ function marketChecks(m: TokenMarket, now: number): Check[] {
     .filter((t) => !Number.isNaN(t) && t <= now)
   // A pool whose opening date is missing or impossible may be the oldest: young pools alone then say nothing about the
   // token's age, and old ones only that it is at least that old (adversary r14).
-  const partial = born.length < m.pools.length
+  const partial = born.length < m.pools.length || !!m.poolsMissing
   const oldest = born.length ? Math.floor((now - Math.min(...born)) / DAY) : null
   if (oldest !== null && partial && oldest < RULES.youngDays) out.push(missing('Pool age'))
   else if (oldest !== null && partial)
@@ -562,7 +581,7 @@ function marketChecks(m: TokenMarket, now: number): Check[] {
     )
   } else out.push(missing('Pool age'))
 
-  const top = m.pools[0]
+  const top = m.poolsMissing ? undefined : m.pools[0]
   if (top && top.buyers24h !== null && top.sellers24h !== null) {
     const { buyers24h: b, sellers24h: s, traders24h: t } = top
     // Different wallets, not buyers plus sellers: ten wallets that each bought and sold are ten traders, not twenty.
@@ -668,15 +687,19 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
   const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
   const bigger = others
     // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
-    .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= own * COPY_RATIO && h.liquidityUsd > own)
+    // Only a namesake whose every pool was reported: a part of its liquidity is not what it holds (Codex token r2, 4).
+    .filter(
+      (h) => !h.unreported && h.liquidityUsd !== null && h.liquidityUsd >= own * COPY_RATIO && h.liquidityUsd > own,
+    )
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
-  // (adversary r10). So could one with some pools unreported, below ten times on the pools it did report (adversary r32).
+  // (adversary r10). So could one with some pools unreported or listed twice with different figures (adversary r32, Codex
+  // token r2, 4).
   // A token listed on CoinGecko is still not called a copy.
   const unmeasured = others.find((h) => h.liquidityUsd === null || h.unreported)
   if (!bigger && unmeasured && !m.coingeckoId)
     return {
-      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : 'the liquidity of all its pools'} to compare.`,
+      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : 'one clear figure for all its pools'} to compare.`,
       title,
       tone: 'unknown',
     }
@@ -738,8 +761,11 @@ export function verdict(cs: Check[]): Verdict {
       tone: 'unknown',
     }
   }
+  // The name check reads one page of CoinGecko's pool search, so its pass is bounded: the verdict says so (Codex token
+  // r2, 2).
+  const bounded = cs.some((c) => c.title === 'No bigger token with this name')
   return {
-    detail: 'That does not make it safe. It is what CoinGecko’s data shows right now.',
+    detail: `That does not make it safe. It is what CoinGecko’s data shows right now${bounded ? ', and the name check covers only the top results of its pool search' : ''}.`,
     title: 'No warning signs found',
     tone: 'clear',
   }
@@ -776,10 +802,16 @@ export type ChartStats = {
   days: number
   // Below zero: how far the last close is under the highest price of the 7 days, in percent.
   fromHighPct: number
+  // A 4-hour candle is missing anywhere in the chart: its high is not the period's high, and the line would join
+  // closes that are not neighbours, so neither is shown (Codex token r2, 6).
+  gapped: boolean
   high: number
   last: number
   // When the 4 hours of the last close started.
   lastAt: number
+  // When the 24 hours that volume24h covers end: the end of the newest closed candle, never an open one (Codex token
+  // r2, 8).
+  volumeTo: number
   // The last 24 hours' volume against the average day of the days before it; null when those had no trading or a
   // 4-hour candle is missing from them.
   volumeRatio: number | null
@@ -826,13 +858,17 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
   const last = cs[cs.length - 1]!.close
   // By time, not by count: a candle parseChart dropped must not pull an older one into "the last 24 hours" (adversary r2).
   const lastT = cs[cs.length - 1]!.t
-  const cut = lastT - DAY_MS
-  const recent = cs.filter((c) => c.t > cut)
-  const before = cs.filter((c) => c.t <= cut)
+  // The day's volume is read from closed candles only, and labelled with when they end: an open candle has a few
+  // minutes of trading, and a chart that ends hours before the read is not "the last 24 h" (Codex token r2, 8).
+  const closed = now === undefined ? cs : cs.filter((c) => c.t + CANDLE_MS <= now)
+  const volumeTo = closed.length ? closed[closed.length - 1]!.t + CANDLE_MS : lastT + CANDLE_MS
+  const cut = volumeTo - DAY_MS
+  const recent = closed.filter((c) => c.t >= cut)
+  const before = closed.filter((c) => c.t < cut)
   // A pool with no trades in 4 hours still has that candle (flat, volume 0); a candle that is not there is not known.
   const volume24h = recent.length >= CANDLES_PER_DAY ? recent.reduce((s, c) => s + c.volume, 0) : null
-  // The earlier candles start at before[0].t and run up to the first candle of the last day (cut + one candle).
-  const beforeDays = before.length ? (cut + CANDLE_MS - before[0]!.t) / DAY_MS : 0
+  // The earlier candles start at before[0].t and run up to the first candle of the day (cut).
+  const beforeDays = before.length ? (cut - before[0]!.t) / DAY_MS : 0
   const gaps = before.length < Math.round(beforeDays * CANDLES_PER_DAY)
   const perDay = beforeDays >= 1 && !gaps ? before.reduce((s, c) => s + c.volume, 0) / beforeDays : 0
   // By time, like the last day: from the first candle's start to the last candle's end. The small allowance keeps a
@@ -849,11 +885,13 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
     days,
     earlierMissing: gaps,
     fromHighPct: ((last - high) / high) * 100,
+    gapped: cs.length < Math.round((lastT - cs[0]!.t) / CANDLE_MS) + 1,
     high,
     last,
     lastAt: lastT,
     volumeRatio: perDay > 0 && volume24h !== null ? volume24h / perDay : null,
     volume24h,
+    volumeTo,
   }
 }
 

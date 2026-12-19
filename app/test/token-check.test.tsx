@@ -2,6 +2,7 @@
 // The token checker screen against real CoinGecko onchain answers (saved 2026-12-18 from the public onchain API,
 // the same schema as the paid routes our backend proxies: src/features/token/data/fixtures). Each backend route
 // is answered by URL; failures are the backend's real status codes (404 token not found, 429 busy, 502 upstream).
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react-native'
 import { freshChart, freshHolderChart, infoCounting } from './fixtures/fresh-chart'
@@ -167,8 +168,10 @@ test('the report shows the 7-day chart, the holder trend and the top holders, ea
   routes.tokeninfo = { status: 200, body: infoCounting(FIX.info, 52_865) }
   await show(JUP)
   expect(await screen.findByText(/below its 7-day high of|at its 7-day high/)).toBeTruthy()
-  expect(screen.getByText(/traded in the last 24 h, .*× an average day this week/)).toBeTruthy()
-  expect(screen.getByLabelText(/^Price over 7 days\. Now \$/)).toBeTruthy()
+  expect(
+    screen.getByText(/traded in the 24 hours to \d\d:\d\d UTC, \d+ \w+, .*× an average day this week/),
+  ).toBeTruthy()
+  expect(screen.getByLabelText(/^Price over 7 days\. Last 4-hour close \$/)).toBeTruthy()
   expect(await screen.findByText('52,865 holders, up 0.1% in 1 day.')).toBeTruthy()
   expect(screen.getByText(/^Wallet 1 · /)).toBeTruthy()
   expect(screen.getByText('31.00% · $6.16M')).toBeTruthy()
@@ -185,7 +188,7 @@ test('holders the plan leaves out say so plainly; the rest of the report stays',
   expect(await screen.findByText('Top holders: Not available on Sol Brief’s current CoinGecko plan.')).toBeTruthy()
   expect(screen.getByText('Holder history: Not available on Sol Brief’s current CoinGecko plan.')).toBeTruthy()
   expect(screen.getByText('No one can mint more')).toBeTruthy()
-  expect(await screen.findByText(/^Now \$.*7-day high/)).toBeTruthy()
+  expect(await screen.findByText(/^Last 4-hour close \$.*7-day high/)).toBeTruthy()
 })
 
 test('a chart that fails is an error with Try again in its own section', async () => {

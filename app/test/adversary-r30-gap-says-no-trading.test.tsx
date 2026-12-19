@@ -8,6 +8,7 @@
 // Real saved JUP answers (jup-token.json, jup-chart.json, 18 Dec 2026), changed only here: the chart's newest candle
 // moved to the current 4 hours (freshChart), and one candle from the 3rd day back is deleted.
 // Run: cd app && npx jest test/adversary-r30-gap-says-no-trading.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -58,7 +59,9 @@ test('control: an earlier week that really had no trading still says so', async 
   await show()
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
   expect(
-    await screen.findByText(/traded in the last 24 h, with no trading earlier in the week to compare/),
+    await screen.findByText(
+      /traded in the 24 hours to \d\d:\d\d UTC, \d+ \w+, with no trading earlier in the week to compare/,
+    ),
   ).toBeTruthy()
 })
 
@@ -67,7 +70,7 @@ test('a candle missing from the earlier days is not written up as "no trading ea
   await show()
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
   // The last 24 h are complete, so their volume is shown.
-  expect(await screen.findByText(/traded in the last 24 h/)).toBeTruthy()
+  expect(await screen.findByText(/traded in the 24 hours to /)).toBeTruthy()
   // The earlier days did trade: saying they had none is false.
   expect(screen.queryAllByText(/with no trading/)).toEqual([])
 })

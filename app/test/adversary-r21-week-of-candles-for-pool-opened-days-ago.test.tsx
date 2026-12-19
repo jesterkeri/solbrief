@@ -6,6 +6,7 @@
 // "Last 7 days" while "Very new, opened 2 days ago" is a warning sign two sections up. Real saved JUP answers
 // (jup-token.json, jup-chart.json, 18 Dec 2026), changed only here: every pool's pool_created_at is 2 days before now.
 // Run: cd app && npx jest test/adversary-r21-week-of-candles-for-pool-opened-days-ago.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -44,7 +45,7 @@ test('a pool that opened 2 days ago is not given a 7-day high and an average day
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
   // Control: the screen itself says the pool is two days old.
   expect(screen.queryAllByText(/Its oldest pool opened 2 days ago/).length).toBe(1)
   const said = (re: RegExp) => screen.queryAllByText(re).map((n) => String(n.props.children))

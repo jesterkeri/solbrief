@@ -7,6 +7,7 @@
 // (jup-token.json, jup-chart.json, 18 Dec 2026), changed only here: every candle's volume is multiplied by 1000 (the
 // chart then says about $736M in 24 h; the pool says $776.8K and the token $2.38M).
 // Run: cd app && npx jest test/adversary-r20-chart-volume-over-pool.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -47,11 +48,11 @@ const show = async () => {
   )
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
   // Wait for the week to settle: either the volume line or the "not enough trading" line.
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
 }
 const lines = () => ({
   pool: screen.queryAllByText(/\$776\.8K traded in 24 h/).length,
-  week: screen.queryAllByText(/traded in the last 24 h/).length,
+  week: screen.queryAllByText(/traded in the 24 hours to /).length,
 })
 
 test('control: the real chart (about $736K in 24 h) agrees with the pool ($776.8K), and both are shown', async () => {

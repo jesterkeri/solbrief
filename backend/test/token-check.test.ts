@@ -85,8 +85,18 @@ describe("address and query checks", () => {
     expect(searchQuery("x".repeat(80))).toBe("x".repeat(64));
   });
 
+  it("needs at least 2 letters or numbers, the same rule as the phone (Codex token r2, 10)", () => {
+    for (const bad of ["A!", "$W", "x.", "-1-", "ü?"]) {
+      expect(searchQuery(bad)).toBeNull();
+    }
+    expect(searchQuery("AI")).toBe("ai");
+    expect(searchQuery("$W1")).toBe("w1");
+    expect(searchQuery("üb")).toBe("üb");
+  });
+
   it("sends any name as one encoded query value, never as URL syntax", () => {
-    for (const name of ["bonk?x=1", "../pools", "bonk&network=eth", "<b>"]) {
+    // "<br>", not "<b>": a single letter is refused before any URL is built (Codex token r2, 10).
+    for (const name of ["bonk?x=1", "../pools", "bonk&network=eth", "<br>"]) {
       const built = buildUpstream(
         "search",
         new URLSearchParams({ query: name }),

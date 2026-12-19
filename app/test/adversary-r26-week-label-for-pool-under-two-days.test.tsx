@@ -8,6 +8,7 @@
 // jup-chart.json, 18 Dec 2026), changed only here: the chart keeps its newest 12 candles, and every pool's
 // pool_created_at is 46 hours before the end of the newest candle.
 // Run: cd app && npx jest test/adversary-r26-week-label-for-pool-under-two-days.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -61,7 +62,7 @@ test('a pool that opened 46 hours ago is not written up as "1 days" with "0 days
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
   // Control: the screen itself says the pool is a day old.
   expect(screen.queryAllByText(/Its oldest pool opened 1 day ago/).length).toBe(1)
   const text = allText(screen.toJSON())

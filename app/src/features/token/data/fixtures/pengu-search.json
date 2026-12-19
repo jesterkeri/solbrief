@@ -921,6 +921,78 @@
         "image_url": "https://assets.geckoterminal.com/lykla63il8muk189coau6q922wid",
         "coingecko_coin_id": null
       }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "decimals": 9,
+        "coingecko_coin_id": "wrapped-solana"
+      }
+    },
+    {
+      "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "type": "token",
+      "attributes": {
+        "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "image_url": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
+        "decimals": 6,
+        "coingecko_coin_id": "usd-coin"
+      }
+    },
+    {
+      "id": "solana_7MCgYMzq3fov6oERdtTMAYbN2U9LZrrSYS1MBhjixZFr",
+      "type": "token",
+      "attributes": {
+        "address": "7MCgYMzq3fov6oERdtTMAYbN2U9LZrrSYS1MBhjixZFr",
+        "name": "Pudgy Polly",
+        "symbol": "POLLY",
+        "image_url": "https://assets.geckoterminal.com/ytmizosc3h8gk82qqsar7h80ttyp",
+        "decimals": 6,
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_49VZNZqvkcsGajJ8k9xrEzDZTLRDV5rZn9YYthg53czn",
+      "type": "token",
+      "attributes": {
+        "address": "49VZNZqvkcsGajJ8k9xrEzDZTLRDV5rZn9YYthg53czn",
+        "name": "EGGU",
+        "symbol": "EGGU",
+        "image_url": "https://coin-images.coingecko.com/coins/images/102179295/large/eggu.png?1791443157",
+        "decimals": 6,
+        "coingecko_coin_id": "eggu"
+      }
+    },
+    {
+      "id": "solana_EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump",
+      "type": "token",
+      "attributes": {
+        "address": "EHmZM5QD7NFpu6hm3o8yYSA6EhYYunHL21fzN2ucpump",
+        "name": "Coinomi wallet$",
+        "symbol": "Coinomi",
+        "image_url": "https://assets.geckoterminal.com/b8adp93onp4uh15xkz7huvq41b4v",
+        "decimals": 6,
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_BhmPSRoEYPT7epsM87xWKcSoLkgaf7b5SqTzZpufApMQ",
+      "type": "token",
+      "attributes": {
+        "address": "BhmPSRoEYPT7epsM87xWKcSoLkgaf7b5SqTzZpufApMQ",
+        "name": "SuuZcoin",
+        "symbol": "SZ",
+        "image_url": null,
+        "decimals": 9,
+        "coingecko_coin_id": null
+      }
     }
   ]
 }

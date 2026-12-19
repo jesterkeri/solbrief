@@ -6,6 +6,7 @@
 // Real saved answers: jup-token / jup-info / jup-chart / bonk-search; holders from CoinGecko's documentation example
 // (docs-pippin-*), re-addressed to JUP.
 // Run: cd app && npx jest test/adversary-r14-checks-credit.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 import { freshChart, freshHolderChart, infoCounting } from './fixtures/fresh-chart'
@@ -50,7 +51,7 @@ test('the checks section has the CoinGecko credit beside it, not only the sectio
   )
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
   expect(await screen.findByText(/holders, /)).toBeTruthy()
-  await screen.findByText(/traded in the last 24 h/)
+  await screen.findByText(/traded in the 24 hours to /)
   const all = texts(screen.toJSON())
   const from = all.indexOf('What the data shows')
   const to = all.indexOf('Last 7 days')

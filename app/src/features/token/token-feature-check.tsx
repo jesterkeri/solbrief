@@ -293,7 +293,8 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   const top = useTopHolders(address)
   const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
   const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
-  const i: TokenInfo | null = info.data ?? null
+  // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
+  const i: TokenInfo | null = info.error ? null : (info.data ?? null)
   const checking = info.isPending || top.isPending
   const cs = [...infoChecks(i, listed, wallets), ...marketMissing()]
   const v: Verdict = checking
@@ -317,7 +318,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
       ) : null}
       {checking ? null : (
         <Section title="What the data shows">
-          <SavedNote at={info.data?.staleAt} what="The safety details are" />
+          <SavedNote at={info.error ? undefined : info.data?.staleAt} what="The safety details are" />
           <Box>
             {cs.map((x, n) => (
               <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
@@ -326,7 +327,12 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
         </Section>
       )}
-      <Holders address={address} count={i?.holders?.count ?? null} countPending={info.isPending} />
+      <Holders
+        address={address}
+        count={i?.holders?.count ?? null}
+        countImpossible={holderCountImpossible(i?.holders)}
+        countPending={info.isPending}
+      />
     </View>
   )
 }
@@ -350,11 +356,14 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
     (s) => s !== null,
   )
   const partial = !symbolQuery || !nameQuery || searches.some((s) => s.error)
-  const found = searches.some((s) => s.data)
+  // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
+  const i: TokenInfo | null = info.error ? null : (info.data ?? null)
+  const hitsOf = (s: (typeof searches)[number]) => (s.error ? undefined : s.data)
+  const found = searches.some((s) => hitsOf(s))
     ? lookalike(
         m,
-        searches.flatMap((s) => s.data ?? []),
-        info.data?.coingeckoId ?? null,
+        searches.flatMap((s) => hitsOf(s) ?? []),
+        i?.coingeckoId ?? null,
       )
     : null
   // Not made until the safety details are in too: they are the second source of the coin id that clears a token
@@ -366,7 +375,6 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         ? found
         : lookalike(m, null)
   const searchError = searches.find((s) => s.error)?.error ?? null
-  const i: TokenInfo | null = info.data ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
   const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
@@ -414,7 +422,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
       ) : null}
       <Section title="What the data shows">
         <SavedNote
-          at={oldest(info.data?.staleAt, ...searches.map((s) => s.data?.staleAt))}
+          at={oldest(info.error ? undefined : info.data?.staleAt, ...searches.map((s) => hitsOf(s)?.staleAt))}
           what="The safety details and the look-alike search are"
         />
         <Box>
@@ -433,7 +441,12 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
         <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       </Section>
       <Week m={m} />
-      <Holders address={m.address} count={i?.holders?.count ?? null} countPending={info.isPending} />
+      <Holders
+        address={m.address}
+        count={i?.holders?.count ?? null}
+        countImpossible={holderCountImpossible(i?.holders)}
+        countPending={info.isPending}
+      />
       <Facts info={i} m={m} now={now} wallets={wallets} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
@@ -453,10 +466,17 @@ const ratio = (r: number) => (r >= 10 ? `${Math.round(r)}×` : r < 0.05 ? 'under
 // Price over 7 days in the biggest pool: how far below its high it is, and whether today's trading is unusual.
 function Week({ m }: { m: TokenMarket }) {
   const c = usePalette()
-  const pool = m.pools[0] ?? null
+  const pool = m.poolsMissing ? null : (m.pools[0] ?? null)
   const chart = useTokenChart(pool?.address ?? null, m.address)
   let body: React.ReactNode
-  if (!pool) body = <Body muted>CoinGecko lists no pool for this token, so there is no price history.</Body>
+  if (m.poolsMissing)
+    body = (
+      <Body muted>
+        CoinGecko’s answer leaves out some of this token’s top pools, so its biggest pool is not known and there is no
+        price history.
+      </Body>
+    )
+  else if (!pool) body = <Body muted>CoinGecko lists no pool for this token, so there is no price history.</Body>
   else if (chart.isPending) body = <ActivityIndicator color={c.primary} />
   else if (chart.error)
     body = <Failed error={chart.error} retry={() => void chart.refetch()} title="The price history did not load" />
@@ -491,27 +511,37 @@ function Week({ m }: { m: TokenMarket }) {
       // The chart is this pool's, so its last 24 h cannot have traded much more than the pool's own 24 h figure: when
       // it did, one of the two is wrong, and the chart's is not shown (adversary r20).
       const clash = pool.volume24h !== null && s.volume24h !== null && s.volume24h > pool.volume24h * 1.5 + 1
+      // The 24 hours the volume covers end with the newest closed candle, which is said (Codex token r2, 8).
+      const to = `in the 24 hours to ${observedLabel(new Date(s.volumeTo).toISOString())}`
       const vol =
         s.volume24h === null
           ? `CoinGecko's history for this pool misses part of the last 24 h, so its trading then is not shown here.`
           : clash
             ? `CoinGecko's trading figures for this pool disagree, so its last 24 h are not shown here.`
             : s.earlierMissing
-              ? `${usd(s.volume24h)} traded in the last 24 h. Part of CoinGecko's history ${earlier} is missing, so there is no average to compare.`
+              ? `${usd(s.volume24h)} traded ${to}. Part of CoinGecko's history ${earlier} is missing, so there is no average to compare.`
               : s.volumeRatio === null
-                ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
-                : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
-      const head = moved
-        ? `Last 4-hour close ${price(s.last)}, in the 4 hours from ${observedLabel(new Date(s.lastAt).toISOString())}, ${below}.`
-        : `Now ${price(s.last)}, ${below}.`
+                ? `${usd(s.volume24h)} traded ${to}, with no trading ${earlier} to compare.`
+                : `${usd(s.volume24h)} traded ${to}, ${ratio(s.volumeRatio)} ${average}.`
+      // The close is always dated: the price at the top is newer, and a close hours old is not "now" (Codex token
+      // r2, 7). With a candle missing the period's high is not known (Codex token r2, 6).
+      const head = `Last 4-hour close ${price(s.last)}, in the 4 hours from ${observedLabel(new Date(s.lastAt).toISOString())}${
+        s.gapped ? '' : `, ${below}`
+      }.`
       body = (
         <Box>
           <SavedNote at={saved} what="This price history is" />
-          <Spark
-            label={`Price over ${s.days} days. ${head}`}
-            mark={{ index: peak, value: s.high }}
-            values={candles.map((x) => x.close)}
-          />
+          {s.gapped ? (
+            <T color={c.ink2} size={14}>
+              {`Part of CoinGecko's ${span} history for this pool is missing, so its line and its ${span} high are not shown.`}
+            </T>
+          ) : (
+            <Spark
+              label={`Price over ${s.days} days. ${head}`}
+              mark={{ index: peak, value: s.high }}
+              values={candles.map((x) => x.close)}
+            />
+          )}
           <T f="semi" size={16}>
             {head}
           </T>
@@ -524,7 +554,7 @@ function Week({ m }: { m: TokenMarket }) {
             {vol}
           </T>
           <T color={c.ink3} size={13}>
-            {`4-hour closes in the ${pool.name} pool.${week ? '' : ` CoinGecko has ${s.days} days of its history.`} The ring marks the ${span} high.`}
+            {`4-hour closes in the ${pool.name} pool.${week ? '' : ` CoinGecko has ${s.days} days of its history.`}${s.gapped ? '' : ` The ring marks the ${span} high.`}`}
           </T>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
         </Box>
@@ -550,16 +580,32 @@ const oldest = (...xs: (number | undefined)[]) => {
 // The 10 biggest holders and how the number of holders changed over 30 days.
 // The trend waits for the safety details while they load: their holder count can show the history is wrong
 // (adversary r19).
-function Holders({ address, count, countPending }: { address: string; count: number | null; countPending: boolean }) {
+function Holders({
+  address,
+  count,
+  countImpossible,
+  countPending,
+}: {
+  address: string
+  count: number | null
+  // The holder count cannot be true beside the holder shares, so a history that agrees with it is no support either.
+  countImpossible: boolean
+  countPending: boolean
+}) {
   const c = usePalette()
   const top = useTopHolders(address)
   const history = useHolderChart(address)
   const historyAt = Array.isArray(history.data) ? history.data.staleAt : undefined
-  const problem = Array.isArray(history.data)
-    ? holderHistoryProblem(history.data, historyAt ?? serverTime(history.dataUpdatedAt), count)
-    : null
-  const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
+  // The same count the Market table leaves out (adversary r15, r33) is not shown as the trend's headline either
+  // (Codex token r2, 5).
+  const countBad = countImpossible || (count !== null && list !== null && holderClash(count, listedWalletCount(list)))
+  const problem = !Array.isArray(history.data)
+    ? null
+    : countBad
+      ? 'CoinGecko’s holder count for this token disagrees with its own holder shares, so no trend is shown.'
+      : holderHistoryProblem(history.data, historyAt ?? serverTime(history.dataUpdatedAt), count)
+  const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const topAt = top.data && top.data !== 'not-on-plan' ? top.data.staleAt : undefined
   return (
     <Section title="Holders">
@@ -763,7 +809,7 @@ function Facts({
       {pools.length ? (
         <Box>
           <T f="button" size={15}>
-            Biggest pools
+            {m.poolsMissing ? 'Some of its pools (CoinGecko left the rest out)' : 'Biggest pools'}
           </T>
           {pools.map((p) => (
             <View key={p.address} style={{ gap: 2 }}>

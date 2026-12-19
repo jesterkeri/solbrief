@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 // Regression tests for Codex's token checker review, round 1 (the screen): findings 6, 8, 12, 13 and 14, on the real
 // checker screen with real saved CoinGecko answers (src/features/token/data/fixtures), changed only as each test says.
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react-native'
 
@@ -80,17 +81,29 @@ test('12: a last close far from the price keeps the week, dated, never called th
     await screen.findByText(/^Last 4-hour close \$[\d.]+, in the 4 hours from \d\d:\d\d UTC, \d+ \w+, /),
   ).toBeTruthy()
   expect(screen.getByText(/moved sharply since, or CoinGecko's figures disagree/)).toBeTruthy()
-  expect(screen.getByText(/traded in the last 24 h/)).toBeTruthy()
+  expect(screen.getByText(/traded in the 24 hours to /)).toBeTruthy()
   expect(screen.queryByText(/^Now \$/)).toBeNull()
 })
 
 test('6: a chart with a candle of the last day missing does not call the rest "the last 24 h"', async () => {
   const c = copy(CHART)
-  c.data.attributes.ohlcv_list.splice(1, 1) // newest first: the second newest candle
+  const [gone] = c.data.attributes.ohlcv_list.splice(1, 1) // newest first: the second newest candle
   routes.chart = { body: c, status: 200 }
   await show(JUP)
-  expect(await screen.findByText(/misses part of the last 24 h/)).toBeTruthy()
+  // Since Codex token r2 (6, 8) the gap is said in place of the line, and a day's volume names when its 24 hours
+  // end. Either it says the day is incomplete, or the 24 hours it sums end before the missing candle starts.
+  expect(await screen.findByText(/^Part of CoinGecko's 7-day history for this pool is missing/)).toBeTruthy()
   expect(screen.queryByText(/traded in the last 24 h/)).toBeNull()
+  const line = screen.queryAllByText(/misses part of the last 24 h|traded in the 24 hours to /)
+  expect(line.length).toBe(1)
+  const to = /traded in the 24 hours to (\d\d):(\d\d) UTC, (\d+) (\w+)/.exec(String(line[0]!.props.children))
+  if (to) {
+    const year = new Date(gone[0] * 1000).getUTCFullYear()
+    const end = Date.parse(`${to[3]} ${to[4]} ${year} ${to[1]}:${to[2]} UTC`)
+    expect(Number.isNaN(end)).toBe(false)
+    const missing = gone[0] * 1000
+    expect(missing >= end - 24 * 3600_000 && missing < end).toBe(false)
+  }
 })
 
 test('14: thin liquidity reads the same in the checks and in Market', async () => {

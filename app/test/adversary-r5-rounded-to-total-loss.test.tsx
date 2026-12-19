@@ -3,6 +3,7 @@
 // price is $0.000063 after being $0.21, and whose 24 h move is -99.96%. The price is still above zero, so no number on
 // the screen may say the loss is 100%.
 // Run: cd app && npx jest test/adversary-r5-rounded-to-total-loss.test.tsx --testTimeout=60000
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 import { freshChart } from './fixtures/fresh-chart'
@@ -45,7 +46,11 @@ test('a price still above zero is never said to be 100.0% down, in the week line
       <TokenFeatureCheck start={JUP} />
     </QueryClientProvider>,
   )
-  expect(await screen.findByText(/^Now \$0\.00006300, .*below its 7-day high/)).toBeTruthy()
+  expect(
+    await screen.findByText(
+      /^Last 4-hour close \$0\.00006300, in the 4 hours from [^,]+, [^,]+, .*below its 7-day high/,
+    ),
+  ).toBeTruthy()
   expect(await screen.findByText(/^[+-][0-9.]+% in 24 h$/)).toBeTruthy()
   expect(screen.queryByText(/100\.0% below/)).toBeNull()
   expect(screen.queryByText(/^-100\.0% in 24 h/)).toBeNull()

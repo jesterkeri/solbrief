@@ -7,6 +7,7 @@
 // 18 Dec 2026), changed only here: every candle's open, high, low and close is multiplied by 1000 (the chart then
 // says "Now $199.61"; the token's price is $0.1996).
 // Run: cd app && npx jest test/adversary-r21-chart-price-vs-token-price.test.tsx --testTimeout=60000 --maxWorkers=3
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -57,8 +58,8 @@ const show = async () => {
 }
 // The dollar figure after "Now " in the 7-day line, or null when the screen does not print one.
 const weekNow = (): number | null => {
-  const t = screen.queryAllByText(/^Now \$/).map((n) => String(n.props.children))[0]
-  return t ? Number(/^Now \$([\d,.]+)/.exec(t)![1]!.replace(/,/g, '')) : null
+  const t = screen.queryAllByText(/^Last 4-hour close \$/).map((n) => String(n.props.children))[0]
+  return t ? Number(/^Last 4-hour close \$([\d,.]+)/.exec(t)![1]!.replace(/,/g, '')) : null
 }
 
 test('control: the real chart agrees with the token price ($0.1996) and both are shown', async () => {
@@ -72,6 +73,10 @@ test('the screen does not print $0.1996 as the price and "Now $199.61" as the sa
   await show()
   const top = screen.queryAllByText('$0.1996').length
   const now = weekNow()
-  // Either figure may be dropped by a fix, but two prices of the same token 1000 times apart cannot both be shown.
-  expect(top > 0 && now !== null && Math.max(now / 0.1996, 0.1996 / now) > 3).toBe(false)
+  // Codex token r1 (12) keeps a dated close far from the price, with a line saying the two disagree. So two prices of
+  // the same token 1000 times apart are never shown side by side without that line.
+  const explained = screen.queryAllByText(
+    /far from this close: it moved sharply since, or CoinGecko's figures disagree/,
+  )
+  expect(top > 0 && now !== null && Math.max(now / 0.1996, 0.1996 / now) > 3 && explained.length === 0).toBe(false)
 })

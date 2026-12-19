@@ -49,7 +49,8 @@ export function searchText(raw: string): string | null {
   // Every leading "$" goes, with any space after it, the same rule as the Worker's searchQuery, so the Worker gets back
   // the same text from what is sent (adversary r17).
   const q = [...t.replace(/^[$\s]+/, '').toLowerCase()].slice(0, MAX_QUERY_CHARS).join('').trim()
-  return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null
+  // At least 2 letters or numbers, as the README says: "A!" is one (Codex token r2, 10).
+  return (q.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2 ? q : null
 }
 
 export function useTokenSearch(query: string | null) {

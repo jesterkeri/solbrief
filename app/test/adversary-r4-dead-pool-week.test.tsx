@@ -3,6 +3,7 @@
 // pool nobody has traded in all week still answers 42 candles: every one flat at the last trade's price, volume 0.
 // Built from the real saved JUP chart (jup-chart.json) by setting every candle to its last close with no volume.
 // Run: cd app && npx jest test/adversary-r4-dead-pool-week.test.tsx --testTimeout=60000
+// Wording per Codex token r2 (7, 8): the close is dated, and the day's volume names when its 24 hours end.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
 
@@ -44,7 +45,7 @@ test('a pool with no trading all week says there is too little trading, not "Now
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Last 7 days')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading)/)).toBeTruthy()
-  expect(screen.queryByText(/^Now \$/)).toBeNull()
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
+  expect(screen.queryByText(/^(Now \$|Last 4-hour close)/)).toBeNull()
   expect(screen.getByText(/Not enough trading/)).toBeTruthy()
 })
