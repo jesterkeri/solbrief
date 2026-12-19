@@ -17,6 +17,9 @@ const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const copy = (x: unknown) => JSON.parse(JSON.stringify(x))
 const token = copy(require('../src/features/token/data/fixtures/jup-token.json'))
 for (const p of token.included) if (p.type === 'pool') p.attributes.price_change_percentage.h24 = '-99.96'
+// The token's own price is the rugged one too (fixture fix, adversary r21: the chart's last close and the token's price
+// are checked against each other).
+token.data.attributes.price_usd = '0.000063'
 const chart = freshChart(require('../src/features/token/data/fixtures/jup-chart.json'))
 // The newest candle (the list is newest first): 0.2112 high a week ago, now 0.000063.
 chart.data.attributes.ohlcv_list[0] = [chart.data.attributes.ohlcv_list[0][0], 0.00006, 0.0001, 0.00005, 0.000063, 5000]

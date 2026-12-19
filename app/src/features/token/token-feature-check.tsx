@@ -34,6 +34,7 @@ import {
   useTopHolders,
 } from './data/token-api'
 import {
+  chartPriceClash,
   chartStats,
   holderClash,
   listedWalletCount,
@@ -43,6 +44,7 @@ import {
   listedShare,
   lookalike,
   share,
+  sincePoolOpened,
   type Check,
   type TokenHit,
   type TokenInfo,
@@ -386,10 +388,18 @@ function Week({ m }: { m: TokenMarket }) {
   else if (chart.error)
     body = <Failed error={chart.error} retry={() => void chart.refetch()} title="The price history did not load" />
   else {
-    const candles = chart.data === 'not-on-plan' ? null : chart.data
+    const candles = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
     // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15).
     const s = candles ? chartStats(candles, serverTime(chart.dataUpdatedAt)) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
+    else if (chartPriceClash(s.last, m.priceUsd))
+      body = (
+        <Body muted>
+          {
+            "The pool's price history ends far from the token's current price, so its last 7 days are not shown here. Either the price moved sharply in the last few hours or CoinGecko's figures disagree."
+          }
+        </Body>
+      )
     else {
       const peak = candles.findIndex((x) => x.high === s.high)
       // A pool younger than a week has fewer days, and every line names the days it really covers (adversary r10).

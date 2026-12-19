@@ -668,6 +668,21 @@ export type ChartStats = {
 const CANDLES_PER_DAY = 6
 const DAY_MS = 86_400_000
 const CANDLE_MS = DAY_MS / CANDLES_PER_DAY
+// Candles from before the pool opened are not its trading (an empty interval or a padded answer): the week is read
+// only from the candle the pool opened in onwards, so a 2-day-old pool is never written up as a week (adversary r21).
+export function sincePoolOpened(cs: Candle[], createdAt: string | null): Candle[] {
+  const opened = createdAt ? Date.parse(createdAt) : NaN
+  return Number.isFinite(opened) ? cs.filter((c) => c.t + CANDLE_MS > opened) : cs
+}
+
+// The chart's last close and the token's price, more than 3 times apart: the price moved that much in the last hours
+// or one of the two answers is wrong, and either way the chart's "now" is not the price shown at the top
+// (adversary r21).
+export function chartPriceClash(last: number, priceUsd: number | null): boolean {
+  if (priceUsd === null || !(priceUsd > 0) || !(last > 0)) return false
+  return Math.max(last / priceUsd, priceUsd / last) > 3
+}
+
 // Under two days of candles there is no "week" to compare with.
 export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 
