@@ -34,6 +34,8 @@ import {
 } from './data/token-api'
 import {
   chartStats,
+  holderClash,
+  listedWalletCount,
   checks,
   holderTrend,
   listedShare,
@@ -292,8 +294,9 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
   const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
+  const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
-  const cs = checks(m, i, now, copy, listed).map((x) =>
+  const cs = checks(m, i, now, copy, listed, wallets).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
       : x,
@@ -343,7 +346,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
       </Section>
       <Week m={m} />
       <Holders address={m.address} />
-      <Facts info={i} m={m} now={now} />
+      <Facts info={i} m={m} now={now} wallets={wallets} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
         {i?.gtScore !== null && i?.gtScore !== undefined
@@ -370,7 +373,8 @@ function Week({ m }: { m: TokenMarket }) {
     body = <Failed error={chart.error} retry={() => void chart.refetch()} title="The price history did not load" />
   else {
     const candles = chart.data === 'not-on-plan' ? null : chart.data
-    const s = candles ? chartStats(candles) : null
+    // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15).
+    const s = candles ? chartStats(candles, chart.dataUpdatedAt) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else {
       const peak = candles.findIndex((x) => x.high === s.high)
@@ -563,14 +567,25 @@ function CheckRow({ check, last }: { check: Check & { loading?: boolean }; last:
   )
 }
 
-function Facts({ m, info, now }: { m: TokenMarket; info: TokenInfo | null; now: number }) {
+function Facts({
+  m,
+  info,
+  now,
+  wallets,
+}: {
+  m: TokenMarket
+  info: TokenInfo | null
+  now: number
+  wallets: number | null
+}) {
   const c = usePalette()
   const rows: [string, string][] = []
   if (m.liquidityUsd !== null) rows.push(['Liquidity, all pools', usd(m.liquidityUsd)])
   if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
   if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
   if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])
-  if (info?.holders?.count !== null && info?.holders?.count !== undefined)
+  // A count below the wallets listed further down is not shown (adversary r15).
+  if (info?.holders?.count !== null && info?.holders?.count !== undefined && !holderClash(info.holders.count, wallets))
     rows.push(['Holders', info.holders.count.toLocaleString('en-US')])
   const pools = m.pools.slice(0, 3)
   return (

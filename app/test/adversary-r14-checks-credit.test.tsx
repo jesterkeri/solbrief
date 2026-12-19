@@ -8,6 +8,7 @@
 // Run: cd app && npx jest test/adversary-r14-checks-credit.test.tsx --testTimeout=60000 --maxWorkers=3
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
+import { freshChart } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -22,7 +23,7 @@ holders.data.id = `solana_${JUP}`
 const holderchart = JSON.parse(JSON.stringify(require(D + 'docs-pippin-holderchart.json')))
 holderchart.meta.token.address = JUP
 const ROUTES: Record<string, unknown> = {
-  chart: require(D + 'jup-chart.json'),
+  chart: freshChart(require(D + 'jup-chart.json')),
   holderchart,
   holders,
   search: require(D + 'bonk-search.json'),

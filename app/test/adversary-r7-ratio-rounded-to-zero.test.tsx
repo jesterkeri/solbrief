@@ -7,6 +7,7 @@
 // Run: cd app && npx jest test/adversary-r7-ratio-rounded-to-zero.test.tsx --testTimeout=60000
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
+import { freshChart } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -15,7 +16,7 @@ jest.mock('expo-clipboard', () => ({ getStringAsync: jest.fn(async () => '') }))
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
-const chart = JSON.parse(JSON.stringify(require('../src/features/token/data/fixtures/jup-chart.json')))
+const chart = freshChart(require('../src/features/token/data/fixtures/jup-chart.json'))
 const list: number[][] = chart.data.attributes.ohlcv_list
 list.sort((a, b) => b[0]! - a[0]!)
 list.slice(0, 6).forEach((r) => {

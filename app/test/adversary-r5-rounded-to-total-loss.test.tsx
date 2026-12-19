@@ -5,6 +5,7 @@
 // Run: cd app && npx jest test/adversary-r5-rounded-to-total-loss.test.tsx --testTimeout=60000
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react-native'
+import { freshChart } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -16,7 +17,7 @@ const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const copy = (x: unknown) => JSON.parse(JSON.stringify(x))
 const token = copy(require('../src/features/token/data/fixtures/jup-token.json'))
 for (const p of token.included) if (p.type === 'pool') p.attributes.price_change_percentage.h24 = '-99.96'
-const chart = copy(require('../src/features/token/data/fixtures/jup-chart.json'))
+const chart = freshChart(require('../src/features/token/data/fixtures/jup-chart.json'))
 // The newest candle (the list is newest first): 0.2112 high a week ago, now 0.000063.
 chart.data.attributes.ohlcv_list[0] = [chart.data.attributes.ohlcv_list[0][0], 0.00006, 0.0001, 0.00005, 0.000063, 5000]
 

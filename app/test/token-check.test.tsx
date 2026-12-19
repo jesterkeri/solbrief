@@ -4,6 +4,7 @@
 // is answered by URL; failures are the backend's real status codes (404 token not found, 429 busy, 502 upstream).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react-native'
+import { freshChart } from './fixtures/fresh-chart'
 
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }))
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, navigate: jest.fn() } }))
@@ -144,7 +145,7 @@ test('input too short to search is refused on the phone, without a request', asy
 })
 
 // ---- Analytics: the 7-day chart, holders, and the look-alike check ----
-const CHART = require('../src/features/token/data/fixtures/jup-chart.json')
+const CHART = freshChart(require('../src/features/token/data/fixtures/jup-chart.json'))
 const PENGU_SEARCH = require('../src/features/token/data/fixtures/pengu-search.json')
 // CoinGecko's documented examples for the paid-only holder routes, re-addressed to JUP for the screen.
 const DOC_HOLDERS = require('../src/features/token/data/fixtures/docs-pippin-holders.json')

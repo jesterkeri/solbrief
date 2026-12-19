@@ -287,6 +287,16 @@ export const usd = (n: number): string => {
 
 const DAY = 86_400_000
 
+// A dollar figure for "at least": rounded down, so $12,360 is "$12.3K", never "$12.4K" (adversary r15).
+const down = (x: number, d: number) => (Math.floor(x * 10 ** d) / 10 ** d).toFixed(d)
+export const usdAtLeast = (n: number): string => {
+  if (n >= 1e12) return `$${down(n / 1e12, 2)}T`
+  if (n >= 1e9) return `$${down(n / 1e9, 2)}B`
+  if (n >= 1e6) return `$${down(n / 1e6, 2)}M`
+  if (n >= 1e3) return `$${down(n / 1e3, 1)}K`
+  return `$${down(n, 2)}`
+}
+
 // A dollar figure under a line, never printed as the line: $49,996 would round to "$50.0K", so it is "$49,996"
 // (adversary r9).
 const under = (n: number, line: number): string =>
@@ -303,6 +313,7 @@ export function checks(
   now: number,
   copy?: Check,
   listedTop10: number | null = null,
+  listedWallets: number | null = null,
 ): Check[] {
   const out: Check[] = []
   const missing = (title: string): Check => ({ detail: 'CoinGecko did not report this.', title, tone: 'unknown' })
@@ -365,25 +376,32 @@ export function checks(
               title: 'Holder concentration',
               tone: 'unknown',
             }
-          : holderCount <= 10
-            ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
-              {
-                detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
-                title: 'A few wallets hold all of it',
-                tone: 'bad',
+          : holderClash(holderCount, listedWallets)
+            ? {
+                detail: `CoinGecko’s answers disagree: ${listedWallets} wallets are listed below, more than the ${holderCount} holders it counts.`,
+                title: 'Holder concentration',
+                tone: 'unknown',
               }
-            : top10 >= RULES.concentratedPct
-              ? {
-                  detail: `The 10 largest wallets hold ${top10.toFixed(1)}% of the supply (exchanges and treasuries count too).`,
-                  title: 'A few wallets hold most of it',
+            : holderCount <= 10
+              ? // Ten wallets or fewer hold all of it, whatever share the answer gives for its top 10.
+                {
+                  detail: `Only ${holderCount} wallet${holderCount === 1 ? '' : 's'} hold${holderCount === 1 ? 's' : ''} it.`,
+                  title: 'A few wallets hold all of it',
                   tone: 'bad',
                 }
-              : {
-                  // Rounded down: a share under the line never prints as the line itself, 49.96 as "50.0%" (adversary r9).
-                  detail: `The 10 largest wallets hold ${(Math.floor(top10 * 10) / 10).toFixed(1)}% of the supply.`,
-                  title: 'Holdings are spread out',
-                  tone: 'good',
-                },
+              : top10 >= RULES.concentratedPct
+                ? {
+                    // Never "100.0%" while other wallets hold some: 99.96 prints as 99.9 (adversary r15).
+                    detail: `The 10 largest wallets hold ${(top10 < 100 ? Math.min(top10, 99.9) : 100).toFixed(1)}% of the supply (exchanges and treasuries count too).`,
+                    title: 'A few wallets hold most of it',
+                    tone: 'bad',
+                  }
+                : {
+                    // Rounded down: a share under the line never prints as the line itself, 49.96 as "50.0%" (adversary r9).
+                    detail: `The 10 largest wallets hold ${(Math.floor(top10 * 10) / 10).toFixed(1)}% of the supply.`,
+                    title: 'Holdings are spread out',
+                    tone: 'good',
+                  },
     )
     // A launchpad block whose state cannot be read is said, not passed over (adversary r3).
     if (info.bondingCurve === null) out.push(missing('Launchpad state'))
@@ -536,7 +554,7 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
       tone: 'good',
     }
   return {
-    detail: `${them} has at least ${usd(bigger.liquidityUsd!)} across its pools, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
+    detail: `${them} has at least ${usdAtLeast(bigger.liquidityUsd!)} across its pools, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
     title: 'May be a copy of another token',
     tone: 'bad',
   }
@@ -620,8 +638,11 @@ const CANDLE_MS = DAY_MS / CANDLES_PER_DAY
 // Under two days of candles there is no "week" to compare with.
 export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 
-export function chartStats(cs: Candle[]): ChartStats | null {
+// `now` given: a chart whose newest candle started more than two candles ago is not this week's, so there is no "now"
+// or "last 24 hours" to read from it (adversary r15).
+export function chartStats(cs: Candle[], now?: number): ChartStats | null {
   if (cs.length < MIN_CANDLES) return null
+  if (now !== undefined && now - cs[cs.length - 1]!.t > 2 * CANDLE_MS) return null
   // Empty intervals come back as flat candles with no volume: a week of them is no trading to read (adversary r4).
   if (!cs.some((c) => c.volume > 0)) return null
   const high = Math.max(...cs.map((c) => c.high))
@@ -646,6 +667,16 @@ export function chartStats(cs: Candle[]): ChartStats | null {
     volumeRatio: perDay > 0 ? volume24h / perDay : null,
     volume24h,
   }
+}
+
+// How many different wallets the top-holders list names.
+export function listedWalletCount(holders: Holder[]): number {
+  return new Set(holders.map((h) => h.address)).size
+}
+
+// The holder count is fewer than the wallets listed on the same screen: the two answers disagree (adversary r15).
+export function holderClash(count: number | null, listedWallets: number | null): boolean {
+  return count !== null && listedWallets !== null && listedWallets > count
 }
 
 // What the first 10 listed holders hold together, or null when no share is listed.
