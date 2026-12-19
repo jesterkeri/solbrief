@@ -98,6 +98,23 @@ test('1: the same through Back and Check after the safety details went stale', a
   }
 })
 
+test('1, holders: a failed top-holders refresh drops the earlier list from the checks too (adversary r34)', async () => {
+  const f = FIX('jup-token')
+  // CoinGecko's documented top-holders example, for this token: 2 wallets with 39.8%, more than the 20% top-10 share.
+  const holders = FIX('docs-pippin-holders')
+  holders.data.id = `solana_${JUP}`
+  stub({ holders: [holders], search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
+  const screen = await show(JUP)
+  expect(await screen.findByText(/CoinGecko’s answers disagree: the largest wallets listed below hold/)).toBeTruthy()
+  stub({ holders: [{}, 502], search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
+  await act(async () => {
+    await qc.invalidateQueries({ queryKey: ['token-holders', JUP] })
+  })
+  expect(await screen.findByText('The top holders did not load')).toBeTruthy()
+  expect(screen.queryByText(/the largest wallets listed below hold/)).toBeNull()
+  expect(await screen.findByText('No warning signs found')).toBeTruthy()
+})
+
 test('2: a search answer that leaves out a pool’s quote token is incomplete, not a pass', () => {
   const f = FIX('bonk-search')
   const pool = f.data[0]
@@ -143,7 +160,7 @@ test('3: a top pool left out of the answer means the biggest pool, its move and 
   stub({ search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
   const screen = await show(JUP)
   await screen.findByText('JUP · Jupiter')
-  expect(await screen.findByText(/leaves out some of this token’s top pools/)).toBeTruthy()
+  expect(await screen.findByText(/some of this token’s top pools, so its biggest pool is not known/)).toBeTruthy()
   const calls = (global.fetch as jest.Mock).mock.calls.map(([u]) => String(u))
   expect(calls.some((u) => u.includes(`/chart?pool=${smaller.address}`))).toBe(false)
   expect(screen.queryByText('No rush to sell')).toBeNull()

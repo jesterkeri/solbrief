@@ -152,7 +152,9 @@ for (let s = 1; s <= 30; s++) {
         <TokenFeatureCheck start={JUP} />
       </QueryClientProvider>,
     )
-    expect(await screen.findByText('Biggest pools')).toBeTruthy()
+    // Loaded: the pools list is titled "Some of its pools" when a pool's reserve is unreadable, since the biggest is
+    // then not known (adversary r34).
+    expect(await screen.findByText(/^(Biggest pools|Some of its pools)/)).toBeTruthy()
     await new Promise((r) => setTimeout(r, 300))
     const all = texts(screen.toJSON())
     for (const t of all)

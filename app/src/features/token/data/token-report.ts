@@ -166,10 +166,10 @@ export function parseSearch(body: unknown, query?: string): TokenHit[] {
     const base = idAddress(obj(obj(rel?.base_token)?.data)?.id)
     const t = base ? tokens.get(base) : undefined
     if (!base || !t) throw shapeError('search results')
-    // The Worker asks for the quote tokens too, so one left out makes the answer incomplete: it may be the bigger
-    // token of the same name (Codex token r2, 2).
+    // The Worker asks for the quote tokens too, so one left out, or a pool with no quote side named, makes the answer
+    // incomplete: it may be the bigger token of the same name (Codex token r2, 2; adversary r34).
     const quote = idAddress(obj(obj(rel?.quote_token)?.data)?.id)
-    if (quote && quote !== base && !tokens.has(quote)) throw shapeError('search results')
+    if (!quote || (quote !== base && !tokens.has(quote))) throw shapeError('search results')
     const qt = quote && quote !== base ? tokens.get(quote) : undefined
     const reserve = money(obj(obj(p)?.attributes)?.reserve_in_usd)
     if (id && pools.has(id)) {
@@ -213,13 +213,14 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   // What the pools that name this token as a side hold and trade together; the totals cannot be less (adversary r12).
   let listed = 0
   let traded = 0
-  const present = new Set<string>()
+  // The top pools read in full: a top pool the answer leaves out, or describes without its address or its sides,
+  // leaves the biggest pool unknown (Codex token r2, 3; adversary r34).
+  const read = new Set<string>()
   for (const p of arr(obj(body)?.included)) {
     const po = obj(p)
     const pa = obj(po?.attributes)
     const poolAddress = str(pa?.address)
     const poolId = str(po?.id)
-    if (po?.type === 'pool' && poolId) present.add(poolId)
     if (po?.type !== 'pool' || !pa || !poolAddress || !poolId || !top.has(poolId)) continue
     if (idAddress(poolId) !== poolAddress || pools.some((x) => x.address === poolAddress)) continue
     const day = obj(obj(pa.transactions)?.h24)
@@ -255,6 +256,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     const sellers = clash ? null : isBase ? count(day?.sellers) : count(day?.buyers)
     listed += money(pa.reserve_in_usd) ?? 0
     traded += money(obj(pa.volume_usd)?.h24) ?? 0
+    read.add(poolId)
     pools.push({
       address: poolAddress,
       buyers24h: buyers,
@@ -269,7 +271,8 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     })
   }
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
-  const poolsMissing = [...top].some((id) => !present.has(id))
+  // A top pool without a reserve cannot be placed by size, so it may be the biggest (adversary r34).
+  const poolsMissing = [...top].some((id) => !read.has(id)) || pools.some((x) => x.reserveUsd === null)
   // A price is a dollar figure too: a quadrillion or more is broken, not printed (adversary r9).
   const price = money(a.price_usd)
   // All pools together cannot hold less than the pools listed under them: a total under their sum (1% allowed for the

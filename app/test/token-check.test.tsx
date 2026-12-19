@@ -16,6 +16,7 @@ jest.mock('expo-clipboard', () => ({
 
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
+const SOL = 'So11111111111111111111111111111111111111112'
 const FIX = {
   info: require('../src/features/token/data/fixtures/jup-info.json'),
   search: require('../src/features/token/data/fixtures/bonk-search.json'),
@@ -93,10 +94,19 @@ test('picking a search result opens that token', async () => {
   routes.search = {
     status: 200,
     body: {
-      data: FIX.token.included
-        .slice(0, 1)
-        .map((p: object) => ({ ...p, relationships: { base_token: { data: { id: `solana_${JUP}` } } } })),
-      included: [{ type: 'token', attributes: { address: JUP, name: 'Jupiter', symbol: 'JUP' } }],
+      data: FIX.token.included.slice(0, 1).map((p: object) => ({
+        ...p,
+        relationships: {
+          base_token: { data: { id: `solana_${JUP}` } },
+          quote_token: { data: { id: `solana_${SOL}` } },
+        },
+      })),
+      // The pool's quote token too, as the live search answer includes it (adversary r34). Its name and symbol are
+      // from GeckoTerminal's tokens/multi answer, 19 Dec 2026.
+      included: [
+        { type: 'token', attributes: { address: JUP, name: 'Jupiter', symbol: 'JUP' } },
+        { type: 'token', attributes: { address: SOL, name: 'Wrapped SOL', symbol: 'SOL' } },
+      ],
     },
   }
   await show()

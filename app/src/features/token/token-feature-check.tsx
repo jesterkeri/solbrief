@@ -291,8 +291,9 @@ function Report({ address }: { address: string }) {
 function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeof useTokenInfo> }) {
   const c = usePalette()
   const top = useTopHolders(address)
-  const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
-  const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
+  const held = heldOf(top)
+  const listed = held ? listedShare(held.holders) : null
+  const wallets = held ? listedWalletCount(held.holders) : null
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
   const checking = info.isPending || top.isPending
@@ -377,8 +378,9 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   const searchError = searches.find((s) => s.error)?.error ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
-  const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
-  const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
+  const held = heldOf(top)
+  const listed = held ? listedShare(held.holders) : null
+  const wallets = held ? listedWalletCount(held.holders) : null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
   // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
   const cs = checks(m, i, now, copy, listed, wallets).map((x) =>
@@ -472,8 +474,8 @@ function Week({ m }: { m: TokenMarket }) {
   if (m.poolsMissing)
     body = (
       <Body muted>
-        CoinGecko’s answer leaves out some of this token’s top pools, so its biggest pool is not known and there is no
-        price history.
+        CoinGecko’s answer leaves out or does not fully describe some of this token’s top pools, so its biggest pool is
+        not known and there is no price history.
       </Body>
     )
   else if (!pool) body = <Body muted>CoinGecko lists no pool for this token, so there is no price history.</Body>
@@ -564,6 +566,11 @@ function Week({ m }: { m: TokenMarket }) {
   return <Section title="Last 7 days">{body}</Section>
 }
 
+// The top holders the checks may use: none when the last refresh failed, since the section then says so and the
+// earlier list is not current (Codex token r2, 1; adversary r34).
+const heldOf = <T,>(q: { data: T | 'not-on-plan' | undefined; error: unknown }): T | null =>
+  q.error || q.data === undefined || q.data === 'not-on-plan' ? null : q.data
+
 const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
 
 // Figures the Worker served from its saved copy say when they were read, section by section (adversary r29).
@@ -595,8 +602,8 @@ function Holders({
   const c = usePalette()
   const top = useTopHolders(address)
   const history = useHolderChart(address)
-  const historyAt = Array.isArray(history.data) ? history.data.staleAt : undefined
-  const list = top.data && top.data !== 'not-on-plan' ? top.data.holders : null
+  const historyAt = !history.error && Array.isArray(history.data) ? history.data.staleAt : undefined
+  const list = heldOf(top)?.holders ?? null
   // The same count the Market table leaves out (adversary r15, r33) is not shown as the trend's headline either
   // (Codex token r2, 5).
   const countBad = countImpossible || (count !== null && list !== null && holderClash(count, listedWalletCount(list)))
@@ -606,7 +613,7 @@ function Holders({
       ? 'CoinGecko’s holder count for this token disagrees with its own holder shares, so no trend is shown.'
       : holderHistoryProblem(history.data, historyAt ?? serverTime(history.dataUpdatedAt), count)
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
-  const topAt = top.data && top.data !== 'not-on-plan' ? top.data.staleAt : undefined
+  const topAt = heldOf(top)?.staleAt
   return (
     <Section title="Holders">
       {/* Above every branch: a saved history can also be the one that disagrees with the holder count. */}
@@ -809,7 +816,7 @@ function Facts({
       {pools.length ? (
         <Box>
           <T f="button" size={15}>
-            {m.poolsMissing ? 'Some of its pools (CoinGecko left the rest out)' : 'Biggest pools'}
+            {m.poolsMissing ? 'Some of its pools (CoinGecko did not describe all of them)' : 'Biggest pools'}
           </T>
           {pools.map((p) => (
             <View key={p.address} style={{ gap: 2 }}>
