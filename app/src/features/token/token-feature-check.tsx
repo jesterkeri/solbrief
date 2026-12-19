@@ -39,6 +39,7 @@ import {
   chartPriceClash,
   chartStats,
   holderClash,
+  holderCountImpossible,
   listedWalletCount,
   checks,
   holderHistoryProblem,
@@ -729,10 +730,16 @@ function Facts({
   if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
   if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
   if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])
-  // A count below the wallets listed further down is not shown (adversary r15), nor a count under 1, which the checks
-  // also treat as not reported (adversary r22).
+  // A count below the wallets listed further down is not shown (adversary r15), nor a count under 1, nor one the
+  // answer's own shares make impossible, which the checks also treat as not reported (adversary r22, r33).
   const holders = info?.holders?.count
-  if (holders !== null && holders !== undefined && holders >= 1 && !holderClash(holders, wallets))
+  if (
+    holders !== null &&
+    holders !== undefined &&
+    holders >= 1 &&
+    !holderClash(holders, wallets) &&
+    !holderCountImpossible(info?.holders)
+  )
     rows.push(['Holders', holders.toLocaleString('en-US')])
   const pools = m.pools.slice(0, 3)
   return (

@@ -461,12 +461,7 @@ export function infoChecks(
     const holderCount = info.holders?.count ?? null
     out.push(
       // A share with no holder count, or with no holders at all, is not data to pass (adversary r2).
-      top10 === null ||
-        holderCount === null ||
-        holderCount < 1 ||
-        (holderCount > 10 && top10 < 1000 / holderCount - 0.05) ||
-        // Fewer holders than the shares need: 25 holders beside a share held past the 40th wallet (adversary r23).
-        holderCount < (info.holders?.walletsAtLeast ?? 0)
+      top10 === null || holderCount === null || holderCount < 1 || holderCountImpossible(info.holders)
         ? missing('Holder concentration')
         : listedTop10 !== null && listedTop10 > top10 + 1
           ? {
@@ -868,6 +863,18 @@ export function listedWalletCount(holders: Holder[]): number {
 }
 
 // The holder count is fewer than the wallets listed on the same screen: the two answers disagree (adversary r15).
+// The holder count cannot be true beside the shares in the same answer, so it is not data (the check says not
+// reported, and the Market table leaves the count out: adversary r33).
+export function holderCountImpossible(h: TokenInfo['holders'] | undefined): boolean {
+  const count = h?.count ?? null
+  if (count === null) return false
+  const top10 = h?.top10Pct ?? null
+  // More than 10 holders, yet the top 10 hold less than an even split would give them.
+  if (count > 10 && top10 !== null && top10 < 1000 / count - 0.05) return true
+  // Fewer holders than the shares need: 25 holders beside a share held past the 40th wallet (adversary r23).
+  return count < (h?.walletsAtLeast ?? 0)
+}
+
 export function holderClash(count: number | null, listedWallets: number | null): boolean {
   return count !== null && listedWallets !== null && listedWallets > count
 }
