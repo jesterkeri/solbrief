@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
@@ -203,9 +203,14 @@ const pause = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => (clearTimeout(t), done()), { once: true })
   })
 
+// A list read this long ago is due again.
+const FRESH_MS = 2.5 * 60_000
+
 // `active`: the screen is the one in front. A tab left open behind another does not keep polling (Codex discover r2 N10),
 // and a read still going when it goes behind is cancelled, so its STALE tries stop too (adversary discover r11). A
-// cancelled read puts the list back as it was, and coming back to the tab reads it again once it is due.
+// cancelled read puts the list back as it was. Coming back to the tab reads a list again at once when it has none yet,
+// its last read failed, or it is due (adversary discover r12): the 5-minute timer alone would leave a spinner or old
+// rows for up to 5 minutes.
 function useFeed<T>(
   key: string,
   path: string,
@@ -215,8 +220,22 @@ function useFeed<T>(
   active: boolean,
 ) {
   const qc = useQueryClient()
+  const wasActive = useRef(active)
   useEffect(() => {
-    if (!active) void qc.cancelQueries({ queryKey: ['discover', key] })
+    const queryKey = ['discover', key]
+    const back = active && !wasActive.current
+    wasActive.current = active
+    if (!active) void qc.cancelQueries({ queryKey })
+    else if (back) {
+      const q = qc.getQueryState(queryKey)
+      const due =
+        !q ||
+        q.data === undefined ||
+        q.status === 'error' ||
+        q.isInvalidated ||
+        Date.now() - q.dataUpdatedAt >= FRESH_MS
+      if (due && q?.fetchStatus !== 'fetching') void qc.refetchQueries({ exact: true, queryKey })
+    }
   }, [active, key, qc])
   return useQuery({
     queryFn: async ({ signal }) => {
@@ -233,7 +252,7 @@ function useFeed<T>(
     queryKey: ['discover', key],
     // The backend caches CoinGecko's two lists for five minutes, and its stored listings change when a collector runs.
     refetchInterval: active ? 5 * 60_000 : false,
-    staleTime: 2.5 * 60_000,
+    staleTime: FRESH_MS,
   })
 }
 
