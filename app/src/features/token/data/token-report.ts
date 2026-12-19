@@ -422,10 +422,25 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
   const own = m.liquidityUsd
   if (own === null)
     return { detail: 'CoinGecko did not report this token’s liquidity to compare.', title, tone: 'unknown' }
-  const bigger = hits
-    .filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
+  const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
+  const bigger = others
     .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= Math.max(own, 1) * COPY_RATIO)
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
+  // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
+  // (adversary r10). A token listed on CoinGecko is still not called a copy.
+  const unmeasured = others.find((h) => h.liquidityUsd === null)
+  if (!bigger && unmeasured && !m.coingeckoId)
+    return {
+      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report its liquidity to compare.`,
+      title,
+      tone: 'unknown',
+    }
+  if (!bigger && unmeasured)
+    return {
+      detail: `Another token uses the name ${m.symbol}, but this one is listed on CoinGecko.`,
+      title: 'Shares its name with another token',
+      tone: 'good',
+    }
   if (!bigger)
     return {
       detail: `No token with far more liquidity uses the name ${m.symbol}.`,
@@ -508,6 +523,8 @@ export function parseChart(body: unknown, address: string): Candle[] {
 }
 
 export type ChartStats = {
+  // Whole days the candles cover, at most 7. A pool opened 3 days ago has 3, and the screen says so (adversary r10).
+  days: number
   // Below zero: how far the last close is under the highest price of the 7 days, in percent.
   fromHighPct: number
   high: number
@@ -538,7 +555,11 @@ export function chartStats(cs: Candle[]): ChartStats | null {
   // The earlier candles start at before[0].t and run up to the first candle of the last day (cut + one candle).
   const beforeDays = before.length ? (cut + CANDLE_MS - before[0]!.t) / DAY_MS : 0
   const perDay = beforeDays >= 1 ? before.reduce((s, c) => s + c.volume, 0) / beforeDays : 0
+  // By time, like the last day: from the first candle's start to the last candle's end. The small allowance keeps a
+  // full week whose newest 4 hours are still open at 7.
+  const days = Math.min(7, Math.floor((lastT + CANDLE_MS - cs[0]!.t) / DAY_MS + 1 / CANDLES_PER_DAY))
   return {
+    days,
     fromHighPct: ((last - high) / high) * 100,
     high,
     last,
@@ -554,6 +575,13 @@ export function listedShare(holders: Holder[]): number | null {
     .map((h) => h.pct)
     .filter((p): p is number => p !== null)
   return pcts.length ? pcts.reduce((a, b) => a + b, 0) : null
+}
+
+// A holder's share of the supply, never rounded to nothing or to all of it (adversary r10).
+export function share(p: number): string {
+  if (p > 0 && p < 0.01) return 'under 0.01%'
+  if (p < 100 && p > 99.99) return 'over 99.99%'
+  return `${p.toFixed(2)}%`
 }
 
 export type Holder = { address: string; label: string | null; pct: number | null; valueUsd: number | null }

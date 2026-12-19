@@ -38,6 +38,7 @@ import {
   holderTrend,
   listedShare,
   lookalike,
+  share,
   type Check,
   type TokenHit,
   type TokenInfo,
@@ -360,18 +361,28 @@ function Week({ m }: { m: TokenMarket }) {
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else {
       const peak = candles.findIndex((x) => x.high === s.high)
+      // A pool younger than a week has fewer days, and every line names the days it really covers (adversary r10).
+      const week = s.days >= 7
+      const span = `${s.days}-day`
       const below =
         s.fromHighPct > -0.05
-          ? 'at its 7-day high'
-          : `${oneDecimal(-Math.abs(s.fromHighPct)).replace(/^-/, '')}% below its 7-day high of ${price(s.high)}`
+          ? `at its ${span} high`
+          : `${oneDecimal(-Math.abs(s.fromHighPct)).replace(/^-/, '')}% below its ${span} high of ${price(s.high)}`
+      const before = s.days - 1 === 1 ? 'the day before' : `the ${s.days - 1} days before`
+      const earlier = week ? 'earlier in the week' : before === 'the day before' ? before : `in ${before}`
+      const average = week
+        ? 'an average day this week'
+        : before === 'the day before'
+          ? before
+          : `an average day of ${before}`
       const vol =
         s.volumeRatio === null
-          ? `${usd(s.volume24h)} traded in the last 24 h, with no trading earlier in the week to compare.`
-          : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} an average day this week.`
+          ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
+          : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
       body = (
         <Box>
           <Spark
-            label={`Price over 7 days. Now ${price(s.last)}, ${below}.`}
+            label={`Price over ${s.days} days. Now ${price(s.last)}, ${below}.`}
             mark={{ index: peak, value: s.high }}
             values={candles.map((x) => x.close)}
           />
@@ -379,7 +390,9 @@ function Week({ m }: { m: TokenMarket }) {
           <T color={c.ink2} size={14}>
             {vol}
           </T>
-          <T color={c.ink3} size={13}>{`4-hour closes in the ${pool.name} pool. The ring marks the 7-day high.`}</T>
+          <T color={c.ink3} size={13}>
+            {`4-hour closes in the ${pool.name} pool.${week ? '' : ` CoinGecko has ${s.days} days of its history.`} The ring marks the ${span} high.`}
+          </T>
           <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
         </Box>
       )
@@ -449,7 +462,7 @@ function Holders({ address }: { address: string }) {
                 {h.label ? `${h.label} · ${ellipsify(h.address)}` : ellipsify(h.address)}
               </T>
               <T f="semi" size={15}>
-                {[h.pct !== null ? `${h.pct.toFixed(2)}%` : null, h.valueUsd !== null ? usd(h.valueUsd) : null]
+                {[h.pct !== null ? share(h.pct) : null, h.valueUsd !== null ? usd(h.valueUsd) : null]
                   .filter(Boolean)
                   .join(' · ') || 'not reported'}
               </T>
