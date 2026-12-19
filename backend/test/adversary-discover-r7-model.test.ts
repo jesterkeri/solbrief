@@ -33,17 +33,23 @@ describe("GET /discover against a model", () => {
           const readable = rnd() < 0.85;
           const id = `r${round}_${i}`;
           // A release row as the npm collector stores one whose time is its release time (Codex discover r1 F2).
-          const good = type === "sdk_major" ? { source: "npm", version: "4.0.0", major: 4, publishedAt: iso(observed) } : { source: src, ...(kind ? { listingType: kind } : {}) };
+          // Each row as its writer stores it (fixtures made realistic for Codex discover r2 N5): a release names its watched
+          // package, and a web find carries the verifier's link, title, quote and model.
+          const web = src === "web" ? { url: "https://example.org/x", title: "A listing", deadlineQuote: "Deadline: soon", foundBy: "model" } : {};
+          const good = type === "sdk_major" ? { source: "npm", version: "4.0.0", major: 4, publishedAt: iso(observed) } : { source: src, ...web, ...(kind ? { listingType: kind } : {}) };
           const evidence = readable ? JSON.stringify(good) : pick(["not json", "[]", '"x"', "{bad"]);
           raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
-            .run(id, type, iso(observed), "{}", evidence, deadline === null ? null : iso(deadline), iso(observed));
+            .run(id, type, iso(observed), type === "sdk_major" ? '{"pkg":"@solana/kit"}' : "{}", evidence, deadline === null ? null : iso(deadline), iso(observed));
           rows.push({ id, type, observed, deadline, kind, src, readable });
         }
         const inWindow = (r: Row) => r.type === "opportunity" && (r.deadline === null ? r.observed > NOW - 14 * DAY : r.deadline > NOW);
         const open = (r: Row) => inWindow(r) && r.readable;
         const byDeadline = (a: Row, b: Row) =>
           (a.deadline === null ? 1 : 0) - (b.deadline === null ? 1 : 0) || (a.deadline ?? 0) - (b.deadline ?? 0) || b.observed - a.observed || (a.id < b.id ? -1 : 1);
-        const ops = rows.filter((r) => open(r) && r.kind !== "project").sort(byDeadline).slice(0, 10).map((r) => r.id);
+        // A known kind only, and a web find only with the deadline its verifier read (Codex discover r2 N5, which overrules
+        // the earlier rule that any non-project row is an opportunity).
+        const ops = rows.filter((r) => open(r) && (r.kind === "bounty" || r.kind === "hackathon") && (r.src === "superteam" || r.deadline !== null))
+          .sort(byDeadline).slice(0, 10).map((r) => r.id);
         // Jobs are Superteam projects (spec); opportunities are Superteam's and the web-found ones.
         const jobs = rows.filter((r) => open(r) && r.kind === "project" && r.src === "superteam").sort(byDeadline).slice(0, 10).map((r) => r.id);
         const sdk = rows.filter((r) => r.type === "sdk_major" && r.readable && r.observed > NOW - 30 * DAY)
@@ -56,8 +62,9 @@ describe("GET /discover against a model", () => {
         const d = (await res.json()) as Record<string, { id: string }[] | null>;
         const ids = (l: { id: string }[] | null | undefined) => (l ? l.map((e) => e.id) : null);
         expect({ round, opportunities: ids(d.opportunities) }).toEqual({ round, opportunities: bad(unreadOps, ops) });
-        // An unreadable row here has no kind, so it is a bounty by default: it belongs to opportunities, not jobs.
-        expect({ round, jobs: ids(d.jobs) }).toEqual({ round, jobs });
+        // An unreadable row has no kind that can be read, so it may be a job or a bounty: it counts against both lists
+        // (Codex discover r2 N1, which overrules "an unreadable row is a bounty").
+        expect({ round, jobs: ids(d.jobs) }).toEqual({ round, jobs: bad(unreadOps, jobs) });
         expect({ round, sdk: ids(d.sdk) }).toEqual({ round, sdk: bad(sdkWindow, sdk) });
       }
     } finally { vi.useRealTimers(); }

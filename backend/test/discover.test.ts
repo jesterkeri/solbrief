@@ -68,7 +68,8 @@ describe("proxy routes for Discover", () => {
 describe("GET /discover", () => {
   const add = (raw: ReturnType<typeof makeD1>["raw"], id: string, type: string, observed: string, evidence: object, deadline: string | null = null) =>
     raw.prepare("INSERT INTO events (id, type, observed_at, subject, evidence, deadline, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(id, type, observed, "{}", JSON.stringify(evidence), deadline, observed);
+      // A release names its watched package, as the npm collector writes it (Codex discover r2 N5).
+      .run(id, type, observed, type === "sdk_major" ? '{"pkg":"@solana/kit"}' : "{}", JSON.stringify(evidence), deadline, observed);
   const get = (db: D1Database, path = "/discover") => worker.fetch(new Request(`http://x${path}`), { DB: db } as Env);
 
   it("splits open listings into opportunities and jobs, and keeps releases", async () => {
@@ -77,7 +78,7 @@ describe("GET /discover", () => {
     try {
       const { db, raw } = makeD1();
       add(raw, "op_bounty", "opportunity", iso(-1), { source: "superteam", listingType: "bounty" }, iso(5));
-      add(raw, "op_hack", "opportunity", iso(-1), { source: "web", listingType: "hackathon" }, iso(2));
+      add(raw, "op_hack", "opportunity", iso(-1), { source: "web", listingType: "hackathon", url: "https://example.org/h", title: "A hackathon", deadlineQuote: "Ends soon", foundBy: "model" }, iso(2));
       add(raw, "op_untyped", "opportunity", iso(-1), { source: "superteam" }, iso(9));
       add(raw, "op_job", "opportunity", iso(-1), { source: "superteam", listingType: "project" }, iso(3));
       add(raw, "op_expired", "opportunity", iso(-9), { source: "superteam", listingType: "bounty" }, iso(-1));
@@ -91,8 +92,9 @@ describe("GET /discover", () => {
       expect(r.status).toBe(200);
       const d = (await r.json()) as { now: string; opportunities: { id: string }[]; jobs: { id: string }[]; sdk: { id: string }[] };
       expect(d.now).toBe(new Date(NOW).toISOString());
-      // soonest deadline first; no deadline last
-      expect(d.opportunities.map((e) => e.id)).toEqual(["op_hack", "op_bounty", "op_untyped", "op_nodl_new"]);
+      // soonest deadline first; no deadline last. A Superteam listing of no known type is not listed (Codex discover r2
+      // N5 overrules the earlier expectation that op_untyped is).
+      expect(d.opportunities.map((e) => e.id)).toEqual(["op_hack", "op_bounty", "op_nodl_new"]);
       expect(d.jobs.map((e) => e.id)).toEqual(["op_job"]);
       expect(d.sdk.map((e) => e.id)).toEqual(["sdk_new"]);
     } finally { vi.useRealTimers(); }

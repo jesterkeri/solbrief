@@ -48,10 +48,11 @@ const num = (v: unknown): number | null => {
   const n = typeof v === 'string' && /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) ? Number(v) : v
   return typeof n === 'number' && Number.isFinite(n) ? n : null
 }
-// An amount of money cannot be below zero; one that is, is shown as missing (adversary r1).
+// An amount of money cannot be below zero; one that is, is shown as missing (adversary r1). That includes a tiny
+// negative that rounds to -0 ("-1e-400"), never shown as $0 (Codex discover r2 N9).
 const amount = (v: unknown): number | null => {
   const n = num(v)
-  return n !== null && n >= 0 ? n : null
+  return n !== null && n >= 0 && !Object.is(n, -0) ? n : null
 }
 
 export const TRENDING_SHOWN = 6
@@ -107,6 +108,16 @@ export function keepShown(next: DiscoverLists, before: DiscoverLists | undefined
   return out
 }
 
+// A trending row's pool address: its address attribute and its resource id less "solana_", trimmed; the one given
+// when only one is, '' when neither is or they disagree. An id without that prefix names no Solana pool.
+export function poolAddress(row: Record<string, unknown>): string {
+  const a = isObj(row.attributes) ? row.attributes : null
+  const own = typeof a?.address === 'string' ? a.address.trim() : ''
+  const id = typeof row.id === 'string' ? row.id.trim() : ''
+  const fromId = id.startsWith('solana_') ? id.slice('solana_'.length) : ''
+  return own && fromId && own !== fromId ? '' : own || fromId
+}
+
 // CoinGecko's trending pools of Solana (onchain/networks/solana/trending_pools), in its own order.
 export function parseTrending(body: unknown): TrendingPool[] {
   if (!isObj(body) || !Array.isArray(body.data))
@@ -117,13 +128,12 @@ export function parseTrending(body: unknown): TrendingPool[] {
     if (!isObj(row)) continue
     const a = isObj(row.attributes) ? row.attributes : null
     const name = typeof a?.name === 'string' ? a.name.trim() : ''
-    // One pool is one pool whether a row names it by its address or by its resource id ("solana_<address>"), so
-    // both count when looking for a pool already listed (Codex discover r1 F9).
-    const fromId = typeof row.id === 'string' ? row.id.replace(/^solana_/, '') : ''
-    const address = typeof a?.address === 'string' && a.address ? a.address : fromId
-    const names = [address, fromId].filter(Boolean)
-    if (!a || !name || !address || names.some((n) => seen.has(n))) continue
-    for (const n of names) seen.add(n)
+    // One pool is one address, whether a row gives it as its address or as its resource id ("solana_<address>"),
+    // compared trimmed (Codex discover r1 F9). A row whose two disagree names no one pool, so it is left out
+    // (Codex discover r2 N7). The proxy's readability test (backend/src/proxy.ts READABLE) follows the same rule.
+    const address = poolAddress(row)
+    if (!a || !name || !address || seen.has(address)) continue
+    seen.add(address)
     const move = num(isObj(a.price_change_percentage) ? a.price_change_percentage.h24 : null)
     const price = num(a.base_token_price_usd)
     out.push({
@@ -185,7 +195,15 @@ export function parseMovers(body: unknown): Movers {
 export const STALE_TRIES = 4
 export const STALE_WAIT_MS = 3000
 
-function useFeed<T>(key: string, path: string, what: string, parse: (body: unknown) => T, market = false) {
+// `active`: the screen is the one in front. A tab left open behind another does not keep polling (Codex discover r2 N10).
+function useFeed<T>(
+  key: string,
+  path: string,
+  what: string,
+  parse: (body: unknown) => T,
+  market: boolean,
+  active: boolean,
+) {
   return useQuery({
     queryFn: async () => {
       if (!API_URL) throw new Error('This build has no backend address (EXPO_PUBLIC_API_URL), so it has no data.')
@@ -199,16 +217,23 @@ function useFeed<T>(key: string, path: string, what: string, parse: (body: unkno
     },
     queryKey: ['discover', key],
     // The backend caches CoinGecko's two lists for five minutes, and its stored listings change when a collector runs.
-    refetchInterval: 5 * 60_000,
+    refetchInterval: active ? 5 * 60_000 : false,
     staleTime: 2.5 * 60_000,
   })
 }
 
-export function useDiscoverLists() {
+export function useDiscoverLists(active = true) {
   const qc = useQueryClient()
-  return useFeed('lists', '/discover', 'the listings', (body) =>
-    keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
+  return useFeed(
+    'lists',
+    '/discover',
+    'the listings',
+    (body) => keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
+    false,
+    active,
   )
 }
-export const useTrending = () => useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending, true)
-export const useMovers = () => useFeed('movers', '/coingecko/movers', 'the movers', parseMovers, true)
+export const useTrending = (active = true) =>
+  useFeed('trending', '/coingecko/trending', 'the trending list', parseTrending, true, active)
+export const useMovers = (active = true) =>
+  useFeed('movers', '/coingecko/movers', 'the movers', parseMovers, true, active)

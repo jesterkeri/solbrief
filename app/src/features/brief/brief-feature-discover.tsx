@@ -1,5 +1,5 @@
-import { router } from 'expo-router'
-import { useState, type ReactNode } from 'react'
+import { router, useFocusEffect } from 'expo-router'
+import { useCallback, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, View } from 'react-native'
 
 import type { BriefEvent } from '@/features/brief/data/brief-types'
@@ -73,7 +73,8 @@ function Feeding({
 }) {
   const c = usePalette()
   if (feed.isPending) return <ActivityIndicator accessibilityLabel={`Loading ${what}`} size="small" />
-  if (feed.error && !feed.data) {
+  // A failed read with no rows to keep is that read's error, never an empty "nothing right now" (Codex discover r2 N8).
+  if (feed.error && (!feed.data || isEmpty)) {
     return (
       <View style={{ gap: 10 }}>
         <Notice body={feed.error.message} title={`We could not load ${what}`} tone="bad" />
@@ -246,17 +247,18 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
       {list.length ? (
         <Box style={{ gap: 0, paddingVertical: 6 }}>
           {list.map((m, n) => {
-            // A coin we know by its CoinGecko id wears our logo and our name for it, never a name from the row that
-            // could belong to another token (Codex discover r1 F8).
-            const known = STARTER_TOKENS.find((t) => t.coingeckoId === m.id && t.symbol === m.symbol)
+            // The price and the move are the CoinGecko id's, so a coin we know by its id wears our name, symbol and
+            // logo for it, whatever name or symbol the row gives (Codex discover r1 F8, r2 N6).
+            const known = STARTER_TOKENS.find((t) => t.coingeckoId === m.id)
+            const symbol = known?.symbol ?? m.symbol
             return (
               <TokenRow
                 first={n === 0}
                 key={m.id}
-                logo={m.symbol}
+                logo={symbol}
                 verified={!!known}
                 move={m.change24h}
-                sub={`${m.symbol}, ${usd(m.volume24hUsd)} traded`}
+                sub={`${symbol}, ${usd(m.volume24hUsd)} traded`}
                 title={known?.name ?? m.name}
                 value={m.priceUsd !== null ? price(m.priceUsd) : null}
               />
@@ -318,9 +320,17 @@ export function BriefFeatureDiscover() {
   const c = usePalette()
   const [filter, setFilter] = useState<Filter>('all')
   const [pulling, setPulling] = useState(false)
-  const lists = useDiscoverLists()
-  const trending = useTrending()
-  const movers = useMovers()
+  // Polling stops while another tab is in front, and starts again when Discover is (Codex discover r2 N10).
+  const [active, setActive] = useState(true)
+  useFocusEffect(
+    useCallback(() => {
+      setActive(true)
+      return () => setActive(false)
+    }, []),
+  )
+  const lists = useDiscoverLists(active)
+  const trending = useTrending(active)
+  const movers = useMovers(active)
   const show = (k: Exclude<Filter, 'all'>) => filter === 'all' || filter === k
   const L = lists.data
 

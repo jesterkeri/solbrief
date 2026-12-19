@@ -174,12 +174,15 @@ const figure = (v: unknown) => {
 };
 const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
-  // Same address rule as the app's parseTrending: the attribute when it is a non-empty string, else the resource id
-  // with its "solana_" prefix cut, so an id that is only the prefix names no pool (Discover adversary r9).
+  // Same address rule as the app's poolAddress (app/src/features/brief/data/discover-api.ts): the address attribute
+  // and the resource id less "solana_", trimmed; either alone, or both when they agree. An id that is only the prefix,
+  // or two that disagree, name no pool (Discover adversary r9, Codex discover r2 N2 and N7).
   trending: (j) => obj(j) && Array.isArray(j.data) && j.data.some((r) => {
     if (!obj(r) || !obj(r.attributes) || !text(r.attributes.name)) return false;
-    const a = r.attributes.address;
-    return (typeof a === "string" && a !== "" ? a : typeof r.id === "string" ? r.id.replace(/^solana_/, "") : "") !== "";
+    const own = typeof r.attributes.address === "string" ? r.attributes.address.trim() : "";
+    const id = typeof r.id === "string" ? r.id.trim() : "";
+    const fromId = id.startsWith("solana_") ? id.slice("solana_".length) : "";
+    return (own && fromId && own !== fromId ? "" : own || fromId) !== "";
   }),
   movers: (j) => Array.isArray(j) && j.some((c) => {
     if (!obj(c) || typeof c.id !== "string" || !text(c.symbol) || !text(c.name)) return false;

@@ -77,7 +77,7 @@ describe("Codex discover r1", () => {
     for (let i = 0; i < 10; i++) add(raw, Buffer.from(`blob${i}`), "opportunity", iso(-1), bounty, iso(1 + i / 100));
     add(raw, "good", "opportunity", iso(-1), bounty, iso(2));
     add(raw, "no_source", "opportunity", iso(-1), JSON.stringify({ listingType: "bounty" }), iso(1));
-    add(raw, "web_bounty", "opportunity", iso(-1), JSON.stringify({ source: "web", listingType: "bounty" }), iso(4));
+    add(raw, "web_bounty", "opportunity", iso(-1), JSON.stringify({ source: "web", listingType: "bounty", url: "https://example.org/b", title: "A bounty", deadlineQuote: "Deadline: soon", foundBy: "model" }), iso(4));
     add(raw, "web_project", "opportunity", iso(-1), JSON.stringify({ source: "web", listingType: "project" }), iso(4));
     const d = await get(db);
     expect(ids(d.opportunities)).toEqual(["good", "web_bounty"]);
