@@ -280,8 +280,9 @@ export const RULES = {
 export type Check = { detail: string; title: string; tone: 'bad' | 'good' | 'unknown' }
 
 // The unit is picked after rounding, so $999,999 is $1.00M, not $1000.0K; under $1,000 it shows cents, so $0.40 is
-// not $0 (adversary r4).
+// not $0 (adversary r4), and dust under half a cent is "<$0.01" (it can start a sentence), never "$0.00" (adversary r19).
 export const usd = (n: number): string => {
+  if (n > 0 && n < 0.005) return '<$0.01'
   if (n >= 999_995_000_000) return `$${(n / 1e12).toFixed(2)}T`
   if (n >= 999_995_000) return `$${(n / 1e9).toFixed(2)}B`
   if (n >= 999_950) return `$${(n / 1e6).toFixed(2)}M`
