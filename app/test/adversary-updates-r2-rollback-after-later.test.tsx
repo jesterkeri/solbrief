@@ -74,6 +74,17 @@ test('a roll back downloaded after Later on an update shows the card again', asy
     rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
     sequenceNumber: 2,
   })
+  // Download: the state machine sets isDownloading before DownloadCompleteWithRollback (this step was missing from the
+  // original fixture; adversary r4 showed a roll back only found is not downloaded).
+  await emit({
+    ...base,
+    downloadedManifestString: u1,
+    isDownloading: true,
+    isUpdateAvailable: true,
+    isUpdatePending: true,
+    rollback: { commitTime: '2026-12-18T12:00:00.000Z' },
+    sequenceNumber: 2.5,
+  })
   await emit({
     ...base,
     downloadedManifestString: u1,

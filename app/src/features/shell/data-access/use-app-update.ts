@@ -12,13 +12,29 @@ export const CHECK_EVERY_MS = 30 * 60_000
 export type AppUpdate = { ready: boolean; restarting: boolean; restart: () => void; later: () => void }
 
 export function useAppUpdate(): AppUpdate {
-  const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates()
+  const { availableUpdate, downloadError, downloadedUpdate, isDownloading, isUpdatePending } = Updates.useUpdates()
   // "Later" hides the version it was pressed for; a newer one downloaded afterwards shows the card again. A roll back
   // keeps the earlier update in downloadedUpdate, so it is told apart by its own commit time (adversary r2).
-  const seen =
+  const rollbackKey =
     availableUpdate && String(availableUpdate.type) === 'rollback'
       ? `rollback:${availableUpdate.createdAt?.getTime?.() ?? 'pending'}`
-      : (downloadedUpdate?.updateId ?? null)
+      : null
+  // A roll back only found by a check is not downloaded yet, so the version waiting is still the earlier one (adversary
+  // r4). It is downloaded when it is the only thing in downloadedUpdate, or once a download finishes without an error
+  // while it is the one available (Download, then DownloadCompleteWithRollback).
+  const [wasDownloading, setWasDownloading] = useState(false)
+  const [rollbackDone, setRollbackDone] = useState<string | null>(null)
+  if (isDownloading !== wasDownloading) {
+    setWasDownloading(isDownloading)
+    if (wasDownloading && !isDownloading && !downloadError && rollbackKey) setRollbackDone(rollbackKey)
+  }
+  const rollbackReady =
+    rollbackKey !== null && (String(downloadedUpdate?.type) === 'rollback' || rollbackDone === rollbackKey)
+  const seen = rollbackReady
+    ? rollbackKey
+    : downloadedUpdate && String(downloadedUpdate.type) !== 'rollback'
+      ? (downloadedUpdate.updateId ?? null)
+      : null
   // A later check that finds nothing clears what the context says is waiting, but not the waiting itself: the last
   // version seen is still the one pending (adversary r3).
   const [lastSeen, setLastSeen] = useState<string | null>(null)
