@@ -220,6 +220,13 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
   const c = usePalette()
   const [side, setSide] = useState<'up' | 'down'>('up')
   const list = side === 'up' ? gainers : losers
+  // The name and symbol each row is shown under. Two coins shown under the same ones are told apart by their
+  // CoinGecko id, so one is never taken for the other (Codex discover r4, 8).
+  const shownAs = (m: Mover) => {
+    const known = STARTER_TOKENS.find((t) => t.coingeckoId === m.id)
+    return `${(known?.name ?? m.name).toLowerCase()}|${(known?.symbol ?? m.symbol).toLowerCase()}`
+  }
+  const twice = new Set([...gainers, ...losers].map(shownAs).filter((k, i, all) => all.indexOf(k) !== i))
   return (
     <View style={{ gap: 10 }}>
       <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
@@ -258,7 +265,7 @@ function Movers({ gainers, losers }: { gainers: Mover[]; losers: Mover[] }) {
                 logo={symbol}
                 verified={!!known}
                 move={m.change24h}
-                sub={`${symbol}, ${usd(m.volume24hUsd)} traded`}
+                sub={`${symbol}${twice.has(shownAs(m)) ? ` (CoinGecko id ${m.id})` : ''}, ${usd(m.volume24hUsd)} traded`}
                 title={known?.name ?? m.name}
                 value={m.priceUsd !== null ? price(m.priceUsd) : null}
               />
@@ -387,7 +394,11 @@ export function BriefFeatureDiscover() {
           </Section>
           <Section title="Top movers, 24h">
             <Feeding
-              empty="No Solana coin traded enough to rank."
+              empty={
+                movers.data?.ranked
+                  ? 'No Solana coin that traded enough moved in the last 24 hours.'
+                  : 'No Solana coin traded enough to rank.'
+              }
               feed={movers}
               isEmpty={!movers.data || (!movers.data.gainers.length && !movers.data.losers.length)}
               what="the top movers"

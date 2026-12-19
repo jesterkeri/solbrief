@@ -188,7 +188,8 @@ const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
     if (!obj(c) || !text(c.id) || !text(c.symbol) || !text(c.name)) return false;
     const change = figure(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h);
     const volume = figure(c.total_volume);
-    return change !== null && change >= -100 && volume !== null && volume >= 0;
+    // -0 is a negative amount too small for a number (Codex discover r4, 7).
+    return change !== null && change >= -100 && volume !== null && volume >= 0 && !Object.is(volume, -0);
   }),
 };
 

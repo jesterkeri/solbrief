@@ -177,6 +177,8 @@ describe('parsers', () => {
       jobs: [],
       now: NOW,
       opportunities: null,
+      // Codex discover r4, 2: every answer says which lists left out a row they could not read.
+      partial: [],
       sdk: [],
       unreadable: ['opportunities'],
     })

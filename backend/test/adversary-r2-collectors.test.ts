@@ -33,7 +33,7 @@ describe("adversary r2: superteam event identity comes from the list slug", () =
     await collectSuperteam(a.env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(a.inserted).toEqual([]);
     vi.stubGlobal("fetch", async (u: string) => u.includes("/details/")
-      ? new Response(JSON.stringify({ slug: u.split("/").pop(), isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
+      ? new Response(JSON.stringify({ slug: u.split("/").pop(), title: "A listing", isPrivate: false, type: "bounty" })) : new Response(JSON.stringify(list)));
     const b = stEnv();
     await collectSuperteam(b.env).catch((e) => { if (!/detail fetches failed/.test(String(e))) throw e; }); // all details failing is now a failed run (r5)
     expect(b.inserted.map((x) => x[0])).toEqual([await eventId("op", "alpha-one"), await eventId("op", "beta-two")]);

@@ -22,7 +22,7 @@ Sol Brief tells you the one thing happening on Solana right now that matters mos
 | **Wallet** | Connect with Mobile Wallet Adapter; sign and send a devnet SPL Memo `solbrief:v1:<eventId>:<status>` ([execute-wallet-sign-and-send-transaction.tsx:43](app/src/features/wallet/util/execute-wallet-sign-and-send-transaction.tsx#L43)). |
 | **Seeker** | Shows your `.skr` domain ([use-get-primary-skr-domain.ts:9](app/src/features/wallet/data-access/use-get-primary-skr-domain.ts#L9)) and a "Seeker verified" chip when the wallet holds the Seeker Genesis Token ([use-has-seeker-genesis-token.ts:9](app/src/features/wallet/data-access/use-has-seeker-genesis-token.ts#L9)). |
 | **Keys** | The CoinGecko key is a Worker secret ([coingecko.ts:19](backend/src/coingecko.ts#L19)). The app never holds it: for the brief and all CoinGecko data it calls only our own backend, `GET /brief` ([brief-api.ts:41](app/src/features/brief/data/brief-api.ts#L41)), `GET /coingecko/price` ([prices-api.ts:13](app/src/features/brief/data/prices-api.ts#L13)), `GET /coingecko/trending`, `GET /coingecko/movers` and `GET /discover` for the Discover tab ([discover-api.ts](app/src/features/brief/data/discover-api.ts)), and `GET /events?id=` for an event your brief does not hold. Alerts also use our `/devices`, whenever they are turned on or off and to keep your answers current while they are on, and Expo's push service for this phone's push token ([alerts.ts](app/src/features/brief/push/alerts.ts)). |
-| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 1140 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
+| **Proof** | Live collectors since 14 Dec 2026 ([/health](https://solbrief-backend.jesterkeri.workers.dev/health)); 1155 backend and app tests pass in [CI](.github/workflows/ci.yml) (2 skipped), with no network and no secrets. |
 | **Size** | About 10,000 lines of TypeScript, plus about 18,500 lines of tests. First commit 10 Dec 2026. |
 | **Try it** | Install the APK, go through the short setup (a wallet is optional there), open **Settings → Demo replay**, pick a person, then sign a note on the withdrawal card. |
 
@@ -206,6 +206,7 @@ A daily discovery step also asks a model with web search for Solana opportunitie
 | `GET /brief` | The ranked brief for the profile in the query (`token`, `hold=SYM:usd`, `skill`, `region`, `pkg=name:major`, `replay=1`): `{now, sample, push, runnerUp, items[{event, reasons, push}]}`, at most 30 items. Unknown parameters are refused. | [brief.ts](backend/src/brief.ts) |
 | `POST /devices`, `DELETE /devices` | Turns alerts on for a phone (its push token and the answers the ranker uses, checked field by field), or off. The app numbers its requests (`x-change`), and one that arrives after a newer one is refused (409), so a late request does not undo a newer choice. The last number is kept for every phone with alerts on and for the last 500 without; one that arrives after its number was dropped would be applied. A removal is confirmed (200) only once no alert to that phone is being sent, so only an alert already handed to Expo can still arrive; 202 means one was still being sent after 8 seconds. At most 100 phones in this version. | [devices.ts](backend/src/devices.ts) |
 | `GET /events` | Stored events, with a cursor (`after`) that never skips or repeats a row; `?id=` gives one event, also when no brief shows it any more | [index.ts](backend/src/index.ts) |
+| `GET /discover` | The Discover tab's stored lists, no parameters (any is refused): `{now, opportunities, jobs, sdk, partial}`, each list at most 10 rows and `null` when it could not be read; `partial` names a list that left out a row it could not read | [discover.ts](backend/src/discover.ts) |
 | `GET /health` | `ok`, whether the CoinGecko key is set, the next collector run | [index.ts](backend/src/index.ts) |
 | `GET /coingecko/{price,ohlcv,pool,trending,movers}` | An allowlisted, D1-cached proxy for the tracked tokens and pools, and the two parameter-free Discover lists | [proxy.ts](backend/src/proxy.ts) |
 
@@ -351,7 +352,7 @@ Every item the listing asks for, in its own words, with where to check it. ✅ d
 
 - **Live backend.** [`/health`](https://solbrief-backend.jesterkeri.workers.dev/health) shows the key is configured and when collectors run next. Collectors have run live since 14 Dec 2026; a live [work brief](https://solbrief-backend.jesterkeri.workers.dev/brief?skill=Video&skill=Writing&region=Nigeria) returns Superteam opportunities from the live collector.
 - **Real CoinGecko data, stored.** The live event store shows what the collectors read from CoinGecko: [price readings](https://solbrief-backend.jesterkeri.workers.dev/events?type=price_move&limit=10) (read every 15 minutes, stored once per token, 6-hour window and move bucket), and [liquidity withdrawals](https://solbrief-backend.jesterkeri.workers.dev/events?type=liquidity_withdrawal&limit=10) from the tracked pools, each with its transaction signature. Small moves and withdrawals are stored but stay below the line, so they do not appear in a brief.
-- **Tests.** Backend: 154 Vitest files, 604 passed and 1 skipped. App: 208 Node tests, and 328 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
+- **Tests.** Backend: 155 Vitest files, 611 passed and 1 skipped. App: 208 Node tests, and 336 Jest tests through the real screens and router passed, 1 skipped. All run offline in [CI](.github/workflows/ci.yml) on every push.
 
 ## Code map
 
@@ -424,7 +425,7 @@ The design for Sol Brief has more screens than this version. These are planned n
 
 | Planned screen | What it will do | In the app today |
 |---|---|---|
-| Discover | Trending tokens, top movers, open opportunities, Solana jobs, new SDK releases, search | Opportunities and SDK releases that match you, inside your brief |
+| Discover search | Search across what Discover lists | The Discover tab: trending pools, top movers, open opportunities, Solana jobs and recent SDK versions, without search |
 | Holdings | What your wallet holds, with values | The Wallet tab: SOL balance and activity |
 | Token page | One token with its price chart | Price and 24 h move in *Your tokens now* |
 | Following | Deadlines you follow, with a countdown and reminders | Nothing yet |

@@ -15,9 +15,12 @@ import { parseBrief, type BriefEvent } from './brief-types'
 export type DiscoverListKey = 'jobs' | 'opportunities' | 'sdk'
 // `asOf` is the server time each list was read at: a list kept from before keeps its own time, so its rows are
 // described as they were then, not against a newer clock (Codex discover r1 F10).
+// `partial` names the lists that left out a row of theirs that could not be read, here or by the Worker: coming back to
+// the tab reads them again, so the row shows once it is mended (Codex discover r4, 2).
 export type DiscoverLists = {
   asOf: Record<DiscoverListKey, string>
   jobs: BriefEvent[] | null
+  partial: DiscoverListKey[]
   unreadable: DiscoverListKey[]
   now: string
   opportunities: BriefEvent[] | null
@@ -40,7 +43,8 @@ export type Mover = {
   symbol: string
   volume24hUsd: number
 }
-export type Movers = { gainers: Mover[]; losers: Mover[] }
+// `ranked`: how many coins traded enough to rank, so an empty list can say why it is empty (Codex discover r4, 9).
+export type Movers = { gainers: Mover[]; losers: Mover[]; ranked: number }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 // CoinGecko sends onchain numbers as decimal strings and market numbers as numbers; only a finite decimal counts
@@ -80,17 +84,31 @@ function listable(e: BriefEvent, now: string): boolean {
   if (e.deadline !== undefined && !Number.isFinite(time(e.deadline))) return false
   if (e.type === 'sdk_major') {
     const published = time(e.evidence.publishedAt)
-    return Number.isFinite(published) && published <= time(now)
+    const { major, version } = e.evidence
+    // Three whole numbers, the first the major, a whole number (Codex discover r4, 5).
+    const exact =
+      Number.isInteger(major) &&
+      version !== undefined &&
+      /^\d+\.\d+\.\d+$/.test(version) &&
+      version.startsWith(`${major}.`)
+    return exact && Number.isFinite(published) && published <= time(now)
   }
   if (!filled(e.evidence.title)) return false
-  if (e.evidence.source === 'web') return e.evidence.url !== undefined && filled(e.evidence.deadlineQuote)
+  // A link with a host, which the event page can open (Codex discover r4, 3).
+  if (e.evidence.source === 'web')
+    return /^https:\/\/[^/?#]/i.test(e.evidence.url ?? '') && filled(e.evidence.deadlineQuote)
   return true
 }
 
 // One list of stored events, read through the brief parser so a malformed item is dropped, not drawn half-filled.
-function events(body: Record<string, unknown>, key: DiscoverListKey, now: string): BriefEvent[] | null {
+// `dropped`: some item came back that could not be read.
+function events(
+  body: Record<string, unknown>,
+  key: DiscoverListKey,
+  now: string,
+): { dropped: boolean; read: BriefEvent[] | null } {
   const list = body[key]
-  if (!Array.isArray(list)) return null
+  if (!Array.isArray(list)) return { dropped: false, read: null }
   const sourced = list.map((event) =>
     isObj(event) && isObj(event.evidence) && SOURCES[key].includes(event.evidence.source as string) ? event : null,
   )
@@ -99,22 +117,24 @@ function events(body: Record<string, unknown>, key: DiscoverListKey, now: string
     .filter((e) => listable(e, now))
   // Items came back but none could be read: unreadable like a list that is not a list, never "nothing open"
   // (adversary r6).
-  return list.length && !read.length ? null : read
+  return list.length && !read.length ? { dropped: false, read: null } : { dropped: read.length < list.length, read }
 }
 
 export function parseDiscover(body: unknown): DiscoverLists {
   if (!isObj(body) || typeof body.now !== 'string')
     throw new Error('The list from the server was not in the expected shape.')
-  const out = {
+  const keys: DiscoverListKey[] = ['jobs', 'opportunities', 'sdk']
+  const got = {
     jobs: events(body, 'jobs', body.now),
-    now: body.now,
     opportunities: events(body, 'opportunities', body.now),
     sdk: events(body, 'sdk', body.now),
   }
-  const keys: DiscoverListKey[] = ['jobs', 'opportunities', 'sdk']
+  const out = { jobs: got.jobs.read, now: body.now, opportunities: got.opportunities.read, sdk: got.sdk.read }
+  const said = Array.isArray(body.partial) ? body.partial : []
   return {
     ...out,
     asOf: { jobs: body.now, opportunities: body.now, sdk: body.now },
+    partial: keys.filter((k) => out[k] !== null && (got[k].dropped || said.includes(k))),
     unreadable: keys.filter((k) => out[k] === null),
   }
 }
@@ -194,11 +214,13 @@ export function parseMovers(body: unknown): Movers {
     const volume = num(c.total_volume)
     const symbol = typeof c.symbol === 'string' ? c.symbol.trim().toUpperCase() : ''
     const name = typeof c.name === 'string' ? c.name.trim() : ''
-    if (change !== null && change >= -100 && volume !== null && volume >= 0 && symbol && name) readable++
-    if (change === null || change < -100 || volume === null || volume < MIN_MOVER_VOLUME_USD) continue
+    // -0 is a negative amount too small for a number, not a volume (Codex discover r4, 7).
+    const traded = volume !== null && volume >= 0 && !Object.is(volume, -0)
+    if (change !== null && change >= -100 && traded && symbol && name) readable++
+    if (change === null || change < -100 || !traded || volume! < MIN_MOVER_VOLUME_USD) continue
     if (!symbol || !name) continue
     seen.add(id)
-    all.push({ change24h: change, id, name, priceUsd, symbol, volume24hUsd: volume })
+    all.push({ change24h: change, id, name, priceUsd, symbol, volume24hUsd: volume! })
   }
   if (body.length && !readable) throw new Error('The movers from the server could not be read.')
   const gainers = all
@@ -209,7 +231,7 @@ export function parseMovers(body: unknown): Movers {
     .filter((m) => m.change24h < 0)
     .sort((a, b) => a.change24h - b.change24h)
     .slice(0, MOVERS_SHOWN)
-  return { gainers, losers }
+  return { gainers, losers, ranked: all.length }
 }
 
 // The proxy answers STALE when another request is fetching CoinGecko's newer figures and its last answer ran out a
@@ -300,7 +322,7 @@ export function useDiscoverLists(active = true) {
     (body) => keepShown(parseDiscover(body), qc.getQueryData<DiscoverLists>(['discover', 'lists'])),
     false,
     active,
-    (d) => d.unreadable.length > 0,
+    (d) => d.unreadable.length > 0 || d.partial.length > 0,
   )
 }
 export const useTrending = (active = true) =>

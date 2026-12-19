@@ -17,7 +17,10 @@ import type { Env, Event } from "./types";
 export const DISCOVER_LIMIT = 10;
 const DAY = 86_400_000;
 
-export type Discover = { now: string; opportunities: Event[] | null; jobs: Event[] | null; sdk: Event[] | null };
+export type ListKey = "opportunities" | "jobs" | "sdk";
+// `partial` names the lists that left out a row belonging to them because it could not be read: the app reads such a
+// list again sooner, so the row shows once it is mended (Codex discover r4, 2).
+export type Discover = { now: string; opportunities: Event[] | null; jobs: Event[] | null; sdk: Event[] | null; partial: ListKey[] };
 
 // A JSON field of evidence, or NULL when evidence is not JSON (json_extract raises an error on malformed JSON).
 const ev = (path: string) => `(CASE WHEN json_valid(evidence) THEN json_extract(evidence, '${path}') END)`;
@@ -38,8 +41,11 @@ const filledText = (path: string) => `(${isText(path)} AND ${filled(ev(path))})`
 // is not readable (Codex r2 N3).
 const oneEach = (col: string) =>
   `NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${col}) THEN ${col} ELSE '{}' END) GROUP BY key HAVING COUNT(*) > 1)`;
-// v is "<major>.<minor>.<patch>", three whole numbers, and its first is major, a whole number.
-const version = (v: string, major: string) => `(typeof(${v}) = 'text' AND typeof(${major}) = 'integer'
+// v is "<major>.<minor>.<patch>", three whole numbers, and its first is major, a whole number. Every byte of v is
+// counted (length and GLOB stop at a NUL inside), and major must be a JSON integer: json_extract gives true as 1
+// (Codex discover r4, 5).
+const version = (v: string, major: string, majorType: string) => `(typeof(${v}) = 'text' AND ${majorType} IS 'integer'
+  AND typeof(${major}) = 'integer' AND length(CAST(${v} AS BLOB)) = length(${v})
   AND ${v} NOT GLOB '*[^0-9.]*' AND ${v} NOT GLOB '*..*' AND ${v} NOT GLOB '.*' AND ${v} NOT GLOB '*.'
   AND length(${v}) - length(replace(${v}, '.', '')) = 2 AND substr(${v}, 1, length(${major}) + 1) = ${major} || '.')`;
 const isObject = (col: string) => `(CASE WHEN json_valid(${col}) THEN json_type(${col}) END) IS 'object'`;
@@ -70,8 +76,9 @@ const VALID = [
 type Part = { where: string; member: string; readable: string; order: string; args: unknown[]; valid?: string };
 
 // Rows for one list, and how many rows that list should have had (the listed ones, plus every unreadable row that
-// belongs to it). Rows came back for none of them: the list is unreadable (null).
-async function part(env: Env, name: string, p: Part): Promise<Event[] | null> {
+// belongs to it). Rows came back for none of them: the list is unreadable (null). Some of them unreadable: partial.
+type Read = { rows: Event[] | null; partial: boolean };
+async function part(env: Env, name: string, p: Part): Promise<Read> {
   try {
     const n = p.args.length;
     const valid = p.valid ?? VALID;
@@ -80,18 +87,23 @@ async function part(env: Env, name: string, p: Part): Promise<Event[] | null> {
         `SELECT * FROM events WHERE ${p.where} AND ${valid} AND ${p.member} AND ${p.readable} ORDER BY ${p.order} LIMIT ?${n + 1}`,
       ).bind(...p.args, DISCOVER_LIMIT),
       // IS 1: a member test that is NULL (a field missing) does not count the row, as before.
-      env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${p.where} AND (NOT (${valid}) OR (${p.member}) IS 1)`)
+      // bad: the rows that belong but cannot be listed.
+      env.DB.prepare(`SELECT COUNT(*) AS n,
+          SUM(CASE WHEN (${valid}) AND (${p.member}) IS 1 AND (${p.readable}) IS 1 THEN 0 ELSE 1 END) AS bad
+        FROM events WHERE ${p.where} AND (NOT (${valid}) OR (${p.member}) IS 1)`)
         .bind(...p.args),
     ]);
     // A backstop: a row that still fails to read is left out.
     const read = rows!.results.flatMap((x) => {
       try { return [rowToEvent(x as Record<string, unknown>)]; } catch { return []; }
     });
-    const wanted = Number((count!.results[0] as { n?: unknown } | undefined)?.n ?? 0);
-    return wanted > 0 && read.length === 0 ? null : read;
+    const c = count!.results[0] as { n?: unknown; bad?: unknown } | undefined;
+    const wanted = Number(c?.n ?? 0);
+    if (wanted > 0 && read.length === 0) return { rows: null, partial: false };
+    return { rows: read, partial: Number(c?.bad ?? 0) > 0 || read.length < rows!.results.length };
   } catch (e) {
     console.error(`[discover] ${name} failed: ${(e as Error)?.name}`);
-    return null;
+    return { rows: null, partial: false };
   }
 }
 
@@ -118,11 +130,11 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
   const [opportunities, jobs, sdk] = await Promise.all([
     // Each source as its writer stores it (Codex r2 N5): a Superteam listing has a known type and a title (the app
     // draws no listing without one: adversary discover r16); a web find
-    // has the verifier's https link, title, the page's own words for the deadline, who found it, each with text in it,
+    // has the verifier's https link with a host (Codex discover r4, 3), title, the page's own words for the deadline, who found it, each with text in it,
     // and that deadline (Codex discover r3, 8).
     part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon')`, `(
       (${ev("$.source")} = 'superteam' AND ${filledText("$.title")})
-      OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${ev("$.url")} GLOB 'https://?*'
+      OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${ev("$.url")} GLOB 'https://[^/?#]*'
         AND ${filledText("$.title")} AND ${filledText("$.deadlineQuote")} AND ${filledText("$.foundBy")}
         AND deadline IS NOT NULL))`)),
     // A project from another known source (a web find) is not a job at all; one whose source is lost may be.
@@ -136,14 +148,22 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     part(env, "sdk", {
       where: `type = 'sdk_major' AND observed_at > ?1`,
       // Only a watched package (Codex r2 N5). A release without npm's date stays in the brief only, so it does not
-      // belong to this list and is not counted against it: every test is a member test here.
-      readable: "1",
+      // belong to this list and is not counted against it. One with a date in the window belongs: a version that
+      // cannot be read makes it unreadable, so a list of only such releases is an error, never empty (Codex
+      // discover r4, 4).
+      readable: version(ev("$.version"), ev("$.major"), `(CASE WHEN json_valid(evidence) THEN json_type(evidence, '$.major') END)`),
       member: `${ev("$.source")} = 'npm' AND ${sub("$.pkg")} IN (${WATCHED_PACKAGES.map((p) => `'${p}'`).join(", ")})
-        AND ${isIso(ev("$.publishedAt"))} AND ${ev("$.publishedAt")} > ?1 AND ${ev("$.publishedAt")} <= ?2
-        AND ${version(ev("$.version"), ev("$.major"))}`,
+        AND ${isIso(ev("$.publishedAt"))} AND ${ev("$.publishedAt")} > ?1 AND ${ev("$.publishedAt")} <= ?2`,
       order: `${ev("$.publishedAt")} DESC, id`,
       args: [iso(t - 30 * DAY), iso(t)],
     }),
   ]);
-  return { now: now.toISOString(), opportunities, jobs, sdk };
+  const lists = { opportunities, jobs, sdk };
+  return {
+    now: now.toISOString(),
+    opportunities: opportunities.rows,
+    jobs: jobs.rows,
+    sdk: sdk.rows,
+    partial: (Object.keys(lists) as ListKey[]).filter((k) => lists[k].partial),
+  };
 }

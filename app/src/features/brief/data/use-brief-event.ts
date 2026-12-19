@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { fetchEvent, useBrief } from './brief-api'
-import type { Brief, BriefItem } from './brief-types'
+import type { Brief, BriefEvent, BriefItem } from './brief-types'
+import type { DiscoverLists } from './discover-api'
 import { briefQuery } from './profile'
 import { useProfile, useReplay } from './profile-store'
 
@@ -39,6 +40,18 @@ export function useBriefEvent(id: string | undefined): {
       found = { brief: b, item }
       break
     }
+  }
+
+  // Discover reads stored events on its own, so it can hold a newer read of this event than the brief, such as a
+  // release whose npm date came in since (Codex discover r4, 1). The newer read of the event wins; the reasons stay
+  // the brief's.
+  if (found && found.brief === live.data && id) {
+    const lists = qc.getQueryState<DiscoverLists>(['discover', 'lists'])
+    const L = lists?.data
+    const newer: BriefEvent | undefined = L
+      ? [...(L.opportunities ?? []), ...(L.jobs ?? []), ...(L.sdk ?? [])].find((e) => e.id === id)
+      : undefined
+    if (newer && lists!.dataUpdatedAt > live.dataUpdatedAt) found = { ...found, item: { ...found.item, event: newer } }
   }
 
   // Fetched, and the event is not in it: ask once per id for a newer one.
