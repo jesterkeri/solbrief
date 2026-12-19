@@ -87,7 +87,7 @@ test('in a pool where the token is the quote, its buyers are the pool’s seller
   const pool = body.included.find((p: any) => p.type === 'pool')
   const rel = pool.relationships
   ;[rel.base_token, rel.quote_token] = [rel.quote_token, rel.base_token]
-  pool.attributes.transactions.h24 = { ...pool.attributes.transactions.h24, buyers: 7, sellers: 40 }
+  pool.attributes.transactions.h24 = { ...pool.attributes.transactions.h24, buyers: 7, sellers: 40, unique_traders: 45 }
   const p = parseMarket(body, JUP).pools.find((x) => x.address === pool.attributes.address)!
   assert.deepEqual([p.buyers24h, p.sellers24h, p.change24h], [40, 7, null])
   rel.quote_token = { data: { id: 'solana_other', type: 'token' } }

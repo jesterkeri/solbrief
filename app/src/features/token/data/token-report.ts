@@ -186,7 +186,17 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     // two counts is contradictory too (adversary r23).
     const traders = count(day?.unique_traders)
     const most = Math.max(count(day?.buyers) ?? 0, count(day?.sellers) ?? 0)
-    const clash = over(day?.buyers, day?.buys) || over(day?.sellers, day?.sells) || (traders !== null && traders < most)
+    // The mirror cases: trades with nobody making them, or more traders than buyers and sellers together, since a
+    // wallet is counted once (adversary r25).
+    const nobody = (people: unknown, trades: unknown) => count(people) === 0 && (count(trades) ?? 0) > 0
+    const b = count(day?.buyers)
+    const s = count(day?.sellers)
+    const clash =
+      over(day?.buyers, day?.buys) ||
+      over(day?.sellers, day?.sells) ||
+      nobody(day?.buyers, day?.buys) ||
+      nobody(day?.sellers, day?.sells) ||
+      (traders !== null && (traders < most || (b !== null && s !== null && traders > b + s)))
     const buyers = clash ? null : isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
     const sellers = clash ? null : isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
     if (isBase || isQuote) {
@@ -314,7 +324,9 @@ export const usd = (n: number): string => {
 const DAY = 86_400_000
 
 // A dollar figure for "at least": rounded down, so $12,360 is "$12.3K", never "$12.4K" (adversary r15).
-const down = (x: number, d: number) => (Math.floor(x * 10 ** d) / 10 ** d).toFixed(d)
+// 12 significant digits first, so a binary error never takes it a step lower: 1.13 * 100 is 112.99999999999999,
+// and $1,130,000 is "$1.13M", not "$1.12M" (adversary r25).
+const down = (x: number, d: number) => (Math.floor(Number((x * 10 ** d).toPrecision(12))) / 10 ** d).toFixed(d)
 export const usdAtLeast = (n: number): string => {
   if (n >= 1e12) return `$${down(n / 1e12, 2)}T`
   if (n >= 1e9) return `$${down(n / 1e9, 2)}B`
