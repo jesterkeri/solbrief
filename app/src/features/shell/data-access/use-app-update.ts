@@ -25,7 +25,14 @@ const manifestId = (m: unknown) =>
   m && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string' ? (m as { id: string }).id : null
 
 export function useAppUpdate(): AppUpdate {
-  const { availableUpdate, downloadedUpdate, isUpdatePending } = Updates.useUpdates()
+  const {
+    availableUpdate,
+    downloadError,
+    downloadedUpdate,
+    isDownloading,
+    isStartupProcedureRunning,
+    isUpdatePending,
+  } = Updates.useUpdates()
   // Which version is downloaded and waiting for the next start, followed event by event, never from one render's
   // context: a check that finds nothing clears the context's roll back but not the waiting roll back (adversary r5),
   // a roll back only found is not downloaded (adversary r4), and Download and DownloadCompleteWithRollback can reach
@@ -39,6 +46,23 @@ export function useAppUpdate(): AppUpdate {
     if (launchRollback) return launchRollback
     return rb && isUpdatePending ? rollbackId(rb.createdAt?.getTime?.()) : 'pending'
   })
+  // The launch can end after the first render and before the listener below subscribes (adversary r7), so the rendered
+  // context is read too. Only until this hook starts a check of its own: after that a roll back in it may be one only
+  // found, not stored.
+  const [checkedHere, setCheckedHere] = useState(false)
+  const renderedLaunchRb =
+    !checkedHere &&
+    availableUpdate &&
+    String(availableUpdate.type) === 'rollback' &&
+    isStartupProcedureRunning === false &&
+    !isDownloading &&
+    !downloadError
+      ? rollbackId(availableUpdate.createdAt?.getTime?.())
+      : null
+  if (renderedLaunchRb && renderedLaunchRb !== launchRollback) {
+    setLaunchRollback(renderedLaunchRb)
+    if (pendingId === 'pending') setPendingId(renderedLaunchRb)
+  }
   // A new update in downloadedUpdate is also read from the render, where it is the same update the events name.
   const renderedId =
     downloadedUpdate && String(downloadedUpdate.type) !== 'rollback' ? (downloadedUpdate.updateId ?? null) : null
@@ -48,12 +72,6 @@ export function useAppUpdate(): AppUpdate {
     if (renderedId) setPendingId(renderedId)
   }
   useEffect(() => {
-    // The launch can end after the render and before this subscribes, so the context is read again here (adversary r7).
-    const atSubscribe = launchRollbackIn(Updates.latestContext)
-    if (atSubscribe) {
-      setLaunchRollback((l) => l ?? atSubscribe)
-      setPendingId((p) => (p === 'pending' ? atSubscribe : p))
-    }
     let downloading = Updates.latestContext?.isDownloading === true
     let downloadedId = manifestId(Updates.latestContext?.downloadedManifest)
     let starting = Updates.latestContext?.isStartupProcedureRunning === true
@@ -99,6 +117,7 @@ export function useAppUpdate(): AppUpdate {
       if (state !== 'active' || checking.current || (since > -CHECK_EVERY_MS && since < CHECK_EVERY_MS)) return
       checking.current = true
       lastCheck.current = Date.now()
+      setCheckedHere(true)
       void (async () => {
         try {
           const found = await Updates.checkForUpdateAsync()
