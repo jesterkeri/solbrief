@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { fetchEvent, useBrief } from './brief-api'
 import type { Brief, BriefEvent, BriefItem } from './brief-types'
+import { recountReasons } from './describe-event'
 import type { DiscoverLists } from './discover-api'
 import { briefQuery } from './profile'
 import { useProfile, useReplay } from './profile-store'
@@ -74,9 +75,14 @@ export function useBriefEvent(id: string | undefined): {
   const newest = (reads: (Read | undefined)[]) =>
     reads.reduce<Read | undefined>((best, r) => (r && (!best || newer(r, best)) ? r : best), undefined)
   // The newer event in place of the old one, in the brief too, so the page finds it there (what waited after it).
-  const withEvent = (b: Brief, item: BriefItem, event: BriefEvent): { brief: Brief; item: BriefItem } => {
-    if (event === item.event) return { brief: b, item }
-    const next = { ...item, event }
+  // Its deadline reason is counted again from the newer read, so it says what the countdown says (Codex discover r6, 1).
+  const withEvent = (b: Brief, item: BriefItem, pick: Read): { brief: Brief; item: BriefItem } => {
+    if (pick.event === item.event && pick.at === b.now) return { brief: b, item }
+    const next = {
+      ...item,
+      event: pick.event,
+      reasons: recountReasons(item.reasons, pick.event.deadline, new Date(pick.at)),
+    }
     return { brief: { ...b, items: b.items.map((i) => (i === item ? next : i)) }, item: next }
   }
 
@@ -107,7 +113,7 @@ export function useBriefEvent(id: string | undefined): {
     // A replay's brief is its own world: nothing else is newer than it.
     if (found.brief !== live.data) return { ...found, at: found.brief.now, briefState: 'has it', loading: false }
     const pick = newest([{ at: found.brief.now, event: found.item.event, got: live.dataUpdatedAt }, ownRead, discRead])!
-    return { ...withEvent(found.brief, found.item, pick.event), at: pick.at, briefState: 'has it', loading: false }
+    return { ...withEvent(found.brief, found.item, pick), at: pick.at, briefState: 'has it', loading: false }
   }
   const retry = () => {
     void refetch()
@@ -122,7 +128,7 @@ export function useBriefEvent(id: string | undefined): {
         : 'loading'
   if (stored.data && own) {
     const pick = newest([ownRead, discRead])!
-    return { ...withEvent(stored.data, own, pick.event), at: pick.at, briefState, loading: false, retry }
+    return { ...withEvent(stored.data, own, pick), at: pick.at, briefState, loading: false, retry }
   }
   // The event's own read is not in (or failed), but Discover has just shown it: its read is the page.
   if (discRead) {

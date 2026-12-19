@@ -98,18 +98,34 @@ export function observedLabel(iso: string): string {
 
 // Rounded exactly as the backend's hours() rounds (backend/src/ranker.ts), so this chip and the reason
 // "It closes in N hours." on the same card always agree (adversary sc4).
+function span(h: number): string {
+  if (h < 1) return 'under an hour'
+  if (h < 48) {
+    const n = Math.round(h)
+    return `${n} ${n === 1 ? 'hour' : 'hours'}`
+  }
+  const days = Math.round(h / 24)
+  return `${days} ${days === 1 ? 'day' : 'days'}`
+}
 export function timeLeft(deadline: string, now: Date): string | undefined {
   const ms = new Date(deadline).getTime() - now.getTime()
   if (Number.isNaN(ms)) return undefined
   if (ms <= 0) return 'Closed'
-  const h = ms / 3_600_000
-  if (h < 1) return 'Under an hour left'
-  if (h < 48) {
-    const n = Math.round(h)
-    return `${n} ${n === 1 ? 'hour' : 'hours'} left`
-  }
-  const days = Math.round(h / 24)
-  return `${days} ${days === 1 ? 'day' : 'days'} left`
+  const s = span(ms / 3_600_000)
+  return `${s[0]!.toUpperCase()}${s.slice(1)} left`
+}
+
+// The ranker's deadline reason (backend/src/ranker.ts, opportunity branch). A brief's reasons were written at the
+// brief's read. When the page shows the event from a newer read (Discover's or the event's own), that reason is
+// counted again from the newer read, so it agrees with the countdown above it; it goes when that read has no
+// deadline or the deadline has passed. The other reasons are kept as they are (Codex discover r6, 1).
+const CLOSES = /^It closes in (under an hour|\d+ (hour|hours|day|days))\.$/
+export function recountReasons(reasons: string[], deadline: string | undefined, now: Date): string[] {
+  return reasons.flatMap((r) => {
+    if (!CLOSES.test(r)) return [r]
+    const ms = deadline ? new Date(deadline).getTime() - now.getTime() : Number.NaN
+    return Number.isFinite(ms) && ms > 0 ? [`It closes in ${span(ms / 3_600_000)}.`] : []
+  })
 }
 
 // The backend's runner-up line (backend/src/ranker.ts, rank()) names the push "an alert". GET /brief
