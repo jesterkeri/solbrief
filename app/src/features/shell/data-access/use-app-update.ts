@@ -84,7 +84,14 @@ export function useAppUpdate(): AppUpdate {
       : null
   const nativeAt = nativeId ? time(downloadedUpdate?.createdAt) : null
   const [candidate, setCandidate] = useState<Candidate | null>(nativeId ? { at: nativeAt, id: nativeId } : null)
-  const offer = (next: Candidate) => setCandidate((now) => (startsBefore(next, now) ? next : now))
+  // Every version native stored this session, in order. Which one Android starts also depends on filters the server
+  // can change between downloads, which the app cannot read (Codex updates r3, 3), so Later hides the card only until
+  // native stores a version it had not stored before: then there is something new to start, whichever it picks.
+  const [stored, setStored] = useState<string[]>(nativeId ? [nativeId] : [])
+  const offer = (next: Candidate) => {
+    setCandidate((now) => (startsBefore(next, now) ? next : now))
+    setStored((ids) => (ids.includes(next.id) ? ids : [...ids, next.id]))
+  }
   // Followed on change only: a later render with the same downloaded update (say beside a stored roll back) does not
   // take the roll back's place (adversary r5).
   const [lastNativeId, setLastNativeId] = useState(nativeId)
@@ -94,14 +101,17 @@ export function useAppUpdate(): AppUpdate {
   }
   const waiting = candidate?.id ?? null
 
-  const [dismissed, setDismissed] = useState<string[]>([])
+  // How many versions native had stored when Later was pressed.
+  const [laterAt, setLaterAt] = useState(0)
   const [restarting, setRestarting] = useState(false)
-  // The version whose restart failed: the latch is the session's, the words are that version's (adversary updates r15).
-  const [failedFor, setFailedFor] = useState<string | null>(null)
+  // How many versions were stored when a restart failed: the latch is the session's, the words are for what was waiting
+  // then (adversary updates r15).
+  const [failedFor, setFailedFor] = useState<number | null>(null)
   const check = useRef<() => void>(() => {})
-  // The launch's roll back still to be confirmed: a confirmation that fails (offline) is asked again at the next return
-  // to the front, whenever that is (Codex updates r2, 4).
-  const confirm = useRef(false)
+  // Confirmations of the launch's roll back still allowed: the first, and one more at a return to the front if that
+  // one fails (offline), whenever that is (Codex updates r2, 4). One is used up only when a check really starts, so a
+  // return while the first is still out keeps the retry for later (Codex updates r3, 4).
+  const confirm = useRef(0)
   // The app's own checks: after one has gone out, a roll back in the state is that check's, not the launch's
   // (adversary updates r18).
   const checked = useRef(false)
@@ -124,6 +134,7 @@ export function useAppUpdate(): AppUpdate {
     const run = () => {
       if (busy || off || starting.current) return
       busy = true
+      if (confirm.current > 0) confirm.current -= 1
       checked.current = true
       wall = Date.now()
       mono = steady()
@@ -133,12 +144,12 @@ export function useAppUpdate(): AppUpdate {
           // A roll back to the build's own version (how a bad update is pulled) reports isAvailable false: it is
           // fetched too (adversary r1).
           if (!found.isAvailable && !found.isRollBackToEmbedded) {
-            confirm.current = false
+            confirm.current = 0
             return
           }
           const seen = Updates.latestContext?.rollback?.commitTime
           const got = await Updates.fetchUpdateAsync()
-          confirm.current = false
+          confirm.current = 0
           if (!mounted) return
           if (got.isRollBackToEmbedded) offer(rollback(Updates.latestContext?.rollback?.commitTime ?? seen))
           else if (got.isNew) {
@@ -158,11 +169,9 @@ export function useAppUpdate(): AppUpdate {
     check.current = run
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return
-      // The launch's roll back is asked about once more, at this return; after that the 30 minutes apply (adversary
+      // The launch's roll back is asked about once more, at a return; after that the 30 minutes apply (adversary
       // updates r17).
-      const retry = confirm.current
-      confirm.current = false
-      if (retry || Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
+      if (confirm.current > 0 || Math.max(Date.now() - wall, steady() - mono) >= CHECK_EVERY_MS) run()
     })
     return () => {
       mounted = false
@@ -187,21 +196,19 @@ export function useAppUpdate(): AppUpdate {
   useEffect(() => {
     if (!launchSawRollback || askedAfterLaunch.current || checked.current) return
     askedAfterLaunch.current = true
-    confirm.current = true
+    confirm.current = 2
     check.current()
   }, [launchSawRollback])
 
   // A roll back to the build this phone already runs changes nothing, so it is not offered as a new version.
   const noChange = !!waiting?.startsWith('rollback:') && Updates.isEmbeddedLaunch
   return {
-    failed: failedFor !== null && failedFor === waiting,
-    later: () => {
-      if (waiting) setDismissed((d) => (d.includes(waiting) ? d : [...d, waiting]))
-    },
-    ready: live && waiting !== null && !noChange && !dismissed.includes(waiting),
+    failed: failedFor !== null && failedFor === stored.length,
+    later: () => setLaterAt(stored.length),
+    ready: live && waiting !== null && !noChange && stored.length > laterAt,
     restart: () => {
       if (restarting || failedFor !== null) return
-      const tried = waiting ?? ''
+      const tried = stored.length
       setRestarting(true)
       // A reload that fails, or never comes, leaves the update for the next cold start, which still applies it. Native
       // may not take another reload after a failed one (Codex updates r1, 4), so the card then says to start the app

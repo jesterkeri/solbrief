@@ -5,6 +5,13 @@
 // empty here, so the check is made here, on the value the bundle gets, and stops the bundle when it is not usable.
 function releaseApiUrlProblem(env) {
   if (env.NODE_ENV !== 'production') return null
+  // With EXPO_NO_CLIENT_ENV_VARS on, Expo leaves process.env.EXPO_PUBLIC_API_URL unread in the bundle instead of writing
+  // the address into it (@expo/metro-config withExpoSerializers), so the address checked below would never reach the
+  // phone (Codex updates r3, 1). Any value but off is refused.
+  const noInline = env.EXPO_NO_CLIENT_ENV_VARS
+  if (typeof noInline === 'string' && !['', '0', 'false'].includes(noInline.trim().toLowerCase())) {
+    return 'EXPO_NO_CLIENT_ENV_VARS is set, so the backend address would not be written into the bundle. Unset it.'
+  }
   const raw = env.EXPO_PUBLIC_API_URL
   if (typeof raw !== 'string' || raw.trim() === '') {
     return 'EXPO_PUBLIC_API_URL is empty where the bundle is made. In EAS, give it Plain text or Sensitive visibility in the environment you publish with, not Secret.'
@@ -23,6 +30,11 @@ function releaseApiUrlProblem(env) {
     return 'EXPO_PUBLIC_API_URL must be an https:// address with no user name or password.'
   }
   if (url.search !== '' || url.hash !== '') return 'EXPO_PUBLIC_API_URL must not have a query or a fragment.'
+  // The Worker answers at the root of its address (backend/src/index.ts): with a path, such as its own /brief link,
+  // every request would go to /brief/brief and get a 404 (Codex updates r3, 2).
+  if (url.pathname !== '/brief') {
+    return `EXPO_PUBLIC_API_URL must be the backend's address alone, with no path: ${JSON.stringify(url.origin)}`
+  }
   if (url.href !== `${api}/brief`) {
     return `EXPO_PUBLIC_API_URL must be written as a plain web address, with no spaces: ${JSON.stringify(url.href.slice(0, -'/brief'.length))}`
   }

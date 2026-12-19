@@ -98,18 +98,22 @@ const store = (u: Record<string, unknown>, before: Record<string, unknown> = {})
     },
   )
 
-test('1: an earlier version stored after Later on a later one brings no card, since Android still starts the later', async () => {
+// Codex updates r3, 3 overruled "no card" here: with the same filters Android still starts u6, but the server can change
+// its filters between the two downloads so that Android starts u5, and the app cannot read them. So Later hides the
+// card until native stores a version it had not stored before, and the card is back.
+test('1: a version stored after Later brings the card back, whichever of the two Android starts', async () => {
   await render(<ShellUiUpdateBanner />)
   await emit({ isStartupProcedureRunning: false })
   await store(u6)
   expect(card()).toBeTruthy()
   await fireEvent.press(screen.getByText('Later'))
   expect(card()).toBeNull()
-  // The channel now serves u5 (published before u6). Native stores it, as it is newer than the running version, and
-  // the next start still runs u6, which was put off.
+  // The channel now serves u5 (published before u6). Native stores it, as it is newer than the running version.
   await store(u5, { downloadedManifest: u6, isUpdatePending: true })
+  expect(card()).toBeTruthy()
+  await fireEvent.press(screen.getByText('Later'))
   expect(card()).toBeNull()
-  // A version published after u6 is what the next start runs: its card shows.
+  // A version published after u6: its card shows.
   await store(u7, { downloadedManifest: u5, isUpdatePending: true })
   expect(card()).toBeTruthy()
 })
