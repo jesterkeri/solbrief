@@ -35,12 +35,14 @@ test('a search answer in the wrong shape is an error, not an empty list', () => 
   assert.deepEqual(parseSearch({ data: [] }), [])
 })
 
-test('search skips pools whose base token was not included', () => {
+// Codex token r1, 4 overruled skipping such a pool: an answer that does not describe its pools' tokens is incomplete,
+// an error, never an empty "no tokens found".
+test("a search answer missing a pool's base token is an error, not an empty list", () => {
   const body = {
     data: [{ attributes: { reserve_in_usd: '5' }, relationships: { base_token: { data: { id: 'solana_X' } } } }],
     included: [],
   }
-  assert.deepEqual(parseSearch(body), [])
+  assert.throws(() => parseSearch(body), /expected shape/)
 })
 
 test('a real token answer: price, liquidity, pools sorted by reserve, the move only from pools where it is the base', () => {
@@ -63,14 +65,21 @@ test('a token answer for another address, or in the wrong shape, is an error', (
     assert.throws(() => parseMarket(bad, JUP), /expected shape/)
 })
 
+// The hand-made answers below name their pool among the token's top pools, as real answers do (Codex token r1, 1).
+const TOP_P = { top_pools: { data: [{ id: 'solana_P', type: 'pool' }] } }
+
 test('a quote-side pool never lends its price move to this token', () => {
   const body = {
-    data: { attributes: { address: 'A', symbol: 'A', price_usd: '1' } },
+    data: { attributes: { address: 'A', symbol: 'A', price_usd: '1' }, relationships: TOP_P },
     included: [
       {
+        id: 'solana_P',
         type: 'pool',
         attributes: { address: 'P', reserve_in_usd: '9', price_change_percentage: { h24: '50' } },
-        relationships: { base_token: { data: { id: 'solana_OTHER' } } },
+        relationships: {
+          base_token: { data: { id: 'solana_OTHER' } },
+          quote_token: { data: { id: 'solana_A' } },
+        },
       },
     ],
   }
@@ -81,9 +90,13 @@ test('a quote-side pool never lends its price move to this token', () => {
 
 test('impossible numbers are not reported', () => {
   const body = {
-    data: { attributes: { address: 'A', symbol: 'A', price_usd: '0', total_reserve_in_usd: 'abc' } },
+    data: {
+      attributes: { address: 'A', symbol: 'A', price_usd: '0', total_reserve_in_usd: 'abc' },
+      relationships: TOP_P,
+    },
     included: [
       {
+        id: 'solana_P',
         type: 'pool',
         attributes: {
           address: 'P',
@@ -155,6 +168,7 @@ const market = (over: Partial<TokenMarket> = {}): TokenMarket => ({
       name: 'A / SOL',
       reserveUsd: 1,
       sellers24h: 90,
+      traders24h: null,
       volume24h: 1,
     },
   ],
@@ -198,7 +212,11 @@ test('a handful of traders is too few to read, not pressure and not calm', () =>
   const few = market({ pools: [{ ...market().pools[0]!, buyers24h: 1, sellers24h: 10 }] })
   assert.deepEqual(bad(checks(few, info(), NOW)), [])
   assert.equal(checks(few, info(), NOW).find((c) => /sellers/.test(c.title))?.tone, 'unknown')
-  const many = market({ pools: [{ ...market().pools[0]!, buyers24h: 1, sellers24h: RULES.minTraders - 1 }] })
+  // Different wallets count, not buyers plus sellers (Codex token r1, 10): 1 buyer and 19 sellers may be only 19
+  // wallets, too few; CoinGecko's count of 20 different wallets is enough.
+  const pool = { ...market().pools[0]!, buyers24h: 1, sellers24h: RULES.minTraders - 1 }
+  assert.deepEqual(bad(checks(market({ pools: [pool] }), info(), NOW)), [])
+  const many = market({ pools: [{ ...pool, traders24h: RULES.minTraders }] })
   assert.deepEqual(bad(checks(many, info(), NOW)), ['More sellers than buyers'])
 })
 

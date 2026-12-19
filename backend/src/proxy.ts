@@ -15,7 +15,7 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/token-data-contract-address.md
 //   /coingecko/tokeninfo -> GET /onchain/networks/solana/tokens/{address}/info               (all paid plans; holders in beta)
 //        https://docs.coingecko.com/reference/token-info-contract-address.md
-//   /coingecko/search    -> GET /onchain/search/pools?query=..&network=solana&include=base_token (all paid plans)
+//   /coingecko/search    -> GET /onchain/search/pools?query=..&network=solana&include=base_token,quote_token (all paid)
 //        https://docs.coingecko.com/reference/search-pools.md
 //   /coingecko/chart     -> GET /onchain/networks/solana/pools/{pool}/ohlcv/hour, 4 h candles for 7 days, priced in
 //                           the checked token (token=<address>)                                         (all paid plans)
@@ -48,7 +48,9 @@ const FAILURE_MARKER = "__upstream_failed__";
 // Open routes only: CoinGecko does not know the token (remembered NOT_FOUND_TTL), or the budget is spent (BUSY_TTL).
 const NOT_FOUND_MARKER = "__not_found__";
 const BUSY_MARKER = "__busy__";
-// A route the key's plan does not include (CoinGecko answers 401 or 403): remembered, so it is not asked every time.
+// A route the key's plan does not include (CoinGecko's error code 10005, "Plan Restricted"): remembered, so it is not
+// asked every time. A bad key or a blocked request (401 or 403 without that code) is an ordinary failure, retried soon,
+// never an hour of "not on plan" (Codex token r1, 7).
 const PLAN_MARKER = "__not_on_plan__";
 const NOT_FOUND_TTL = 300;
 const BUSY_TTL = 10;
@@ -62,9 +64,10 @@ const isMarker = (b: string) =>
   b === PLAN_MARKER;
 // The open routes take any token or query, so anyone could make every request a new cache key. Their upstream calls
 // share a budget per minute and per day (one counter row each in D1, across isolates); past it the answer is 429.
-// 3,000 a day is at most 90,000 calls a month, well inside a paid plan's monthly credits beside the collectors.
-// A first look at a token costs up to six calls (token, info, chart, holders, holder chart, look-alike search), so the
-// minute allows about five new tokens; the day is the cap that protects the plan.
+// 3,000 a day is at most 93,000 calls in a 31-day month, well inside a paid plan's monthly credits beside the
+// collectors. A first look at a token costs up to seven calls (token, info, chart, holders, holder chart, and the
+// look-alike searches for its symbol and its name), so the minute allows about four new tokens; the day is the cap that
+// protects the plan.
 export const OPEN_BUDGET = { perMinute: 30, perDay: 3000 } as const;
 // Rows that ran out this long ago are deleted a few at a time after an open-route call, so the table cannot grow forever.
 const PRUNE_AFTER = 3600;
@@ -277,7 +280,8 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       if (!query) throw new BadRequest("bad query");
       return {
         path: "/onchain/search/pools",
-        params: { query, network: NETWORK, include: "base_token", page: "1" },
+        // Both sides of each pool, so a token found only as the quote side is a result too (Codex token r1, 4).
+        params: { query, network: NETWORK, include: "base_token,quote_token", page: "1" },
         ttl: TTL.search,
         open: true,
       };
@@ -331,20 +335,25 @@ export async function handleProxy(
   // Identical concurrent requests in this isolate share one refresh.
   const pending = inFlight.get(key);
   if (pending) {
-    const { body, state } = await pending;
-    return answer(body, state === "STALE" ? state : "SHARED", ttl);
+    const { body, state, readAt } = await pending;
+    return answer(body, state === "STALE" ? state : "SHARED", ttl, readAt);
   }
   const call = refresh(env, route, built, key, now, fetchImpl);
   inFlight.set(key, call);
   try {
-    const { body, state } = await call;
-    return answer(body, state, ttl);
+    const { body, state, readAt } = await call;
+    return answer(body, state, ttl, readAt);
   } finally {
     inFlight.delete(key);
   }
 }
 
-function answer(body: string | null, state: State, ttl: number): Response {
+function answer(
+  body: string | null,
+  state: State,
+  ttl: number,
+  readAt?: number,
+): Response {
   if (body === NOT_FOUND_MARKER)
     return json(JSON.stringify({ error: "token not found" }), 404, {
       "cache-control": "no-store",
@@ -362,13 +371,17 @@ function answer(body: string | null, state: State, ttl: number): Response {
     return err(502, "upstream unavailable");
   return json(body, 200, {
     "x-cache": state,
+    // An answer that ran out says when it was read (unix seconds), so it is never shown as fresh (Codex token r1, 8).
+    ...(state === "STALE" && readAt !== undefined
+      ? { "x-read-at": String(readAt) }
+      : {}),
     "cache-control":
       state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}`,
   });
 }
 
 type State = "HIT" | "MISS" | "SHARED" | "STALE";
-type Refreshed = { body: string | null; state: State };
+type Refreshed = { body: string | null; state: State; readAt?: number };
 const inFlight = new Map<string, Promise<Refreshed>>();
 
 const cached = async (env: Env, key: string, after: number) =>
@@ -458,9 +471,18 @@ async function refresh(
         state: "MISS",
       };
   }
-  const stale = await cached(env, key, now - STALE_OK);
-  if (stale !== null && !isMarker(stale))
-    return { body: stale, state: "STALE" };
+  const stale = await env.DB.prepare(
+    "SELECT body, expires_at FROM cache WHERE key = ?1 AND expires_at > ?2",
+  )
+    .bind(key, now - STALE_OK)
+    .first<{ body: string; expires_at: number }>();
+  if (stale && !isMarker(stale.body))
+    return {
+      body: stale.body,
+      // Stored with expires_at = read time + ttl (fetchAndCache).
+      readAt: stale.expires_at - built.ttl,
+      state: "STALE",
+    };
   for (let i = 0; i < WAITS; i++) {
     await new Promise((r) => setTimeout(r, WAIT_MS));
     const body = await cached(env, key, now);
@@ -550,7 +572,8 @@ async function fetchAndCache(
       built.plan &&
       e instanceof UpstreamError &&
       e.kind === "status" &&
-      (e.status === 401 || e.status === 403)
+      (e.status === 401 || e.status === 403) &&
+      planRestricted(e.body)
     ) {
       try {
         await store(env, key, PLAN_MARKER, now + PLAN_TTL, lease);
@@ -583,6 +606,20 @@ async function fetchAndCache(
     console.error(`[proxy:${route}] cache write failed: ${(e as Error)?.name}`);
   }
   return body;
+}
+
+// CoinGecko's own code for an endpoint the plan does not include (docs.coingecko.com/docs/errors-and-rate-limits,
+// read 2026-12-20): 10005, "Plan Restricted". Read from the error answer's status block, or its top level.
+export function planRestricted(body: string | undefined): boolean {
+  try {
+    const j = JSON.parse(body ?? "") as {
+      error_code?: unknown;
+      status?: { error_code?: unknown };
+    };
+    return Number(j?.status?.error_code ?? j?.error_code) === 10005;
+  } catch {
+    return false;
+  }
 }
 
 async function prune(env: Env, now: number): Promise<void> {

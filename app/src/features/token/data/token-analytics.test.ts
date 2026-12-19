@@ -91,8 +91,11 @@ test('in a pool where the token is the quote, its buyers are the pool’s seller
   const p = parseMarket(body, JUP).pools.find((x) => x.address === pool.attributes.address)!
   assert.deepEqual([p.buyers24h, p.sellers24h, p.change24h], [40, 7, null])
   rel.quote_token = { data: { id: 'solana_other', type: 'token' } }
-  const q = parseMarket(body, JUP).pools.find((x) => x.address === pool.attributes.address)!
-  assert.deepEqual([q.buyers24h, q.sellers24h], [null, null])
+  // A pool that names neither side as this token is not its pool at all (Codex token r1, 1), so it is left out.
+  assert.equal(
+    parseMarket(body, JUP).pools.find((x) => x.address === pool.attributes.address),
+    undefined,
+  )
 })
 
 test('the real JUP chart: 42 candles of 4 hours, oldest first, priced in JUP', () => {

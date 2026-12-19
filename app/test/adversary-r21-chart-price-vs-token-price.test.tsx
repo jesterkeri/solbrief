@@ -50,7 +50,10 @@ const show = async () => {
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Biggest pools')).toBeTruthy()
-  expect(await screen.findByText(/^(Now \$|Not enough trading|The pool's price history)/)).toBeTruthy()
+  // "Last 4-hour close": the week shown with its last close dated, never as the price now (Codex token r1, 12).
+  expect(
+    await screen.findByText(/^(Now \$|Last 4-hour close \$|Not enough trading|The pool's price history)/),
+  ).toBeTruthy()
 }
 // The dollar figure after "Now " in the 7-day line, or null when the screen does not print one.
 const weekNow = (): number | null => {

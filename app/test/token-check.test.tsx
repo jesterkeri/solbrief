@@ -129,11 +129,16 @@ test('if only the safety details fail, the market still shows and the missing ch
   expect(screen.queryByText('No one can mint more')).toBeNull()
 })
 
-test('the market answer failing is an error, never an empty report', async () => {
+// Codex token r1, 9 overruled hiding everything: the safety details do not need the market answer, so what they found
+// is shown and counts (the real JUP holder split is a warning), and every check that needs the market is not reported.
+test('the market answer failing is an error, never an empty report, and the safety checks still show', async () => {
   routes.token = { status: 502, body: { error: 'upstream unavailable' } }
   await show(JUP)
   expect(await screen.findByText('We could not check this token')).toBeTruthy()
-  expect(screen.queryByText(/warning sign/)).toBeNull()
+  expect(await screen.findByText('Liquidity')).toBeTruthy()
+  for (const row of ['Liquidity', 'Pool age', 'Buyers and sellers', 'Name copies'])
+    expect(screen.getByLabelText(`Not reported: ${row}. CoinGecko did not report this.`)).toBeTruthy()
+  expect(screen.queryByText('No warning signs found')).toBeNull()
 })
 
 test('input too short to search is refused on the phone, without a request', async () => {

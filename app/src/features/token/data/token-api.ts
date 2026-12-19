@@ -58,7 +58,7 @@ export function useTokenSearch(query: string | null) {
     queryFn: async (): Promise<TokenHit[]> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       const { body } = await getJson(`/coingecko/search?query=${encodeURIComponent(query!)}`, 'the search')
-      return parseSearch(body)
+      return parseSearch(body, query!)
     },
     queryKey: ['token-search', query],
     retry: false,
@@ -82,15 +82,26 @@ const read = async (path: string, what: string) => {
   return r
 }
 
+// A market answer the Worker could not refresh and served from its saved copy (X-Cache: STALE) carries the time that
+// copy was read (X-Read-At, in seconds), so it is never shown as a fresh read (Codex token r1, 8).
+export type MarketRead = TokenMarket & { staleAt?: number }
+const STALE_NO_TIME =
+  'CoinGecko could not be reached just now, and the saved figures for this token have no time, so they are not shown.'
+
 // The market answer is required; without it there is nothing to check. Null when CoinGecko has no such token.
 export function useTokenMarket(address: string | null) {
   return useQuery({
     enabled: !!address,
-    queryFn: async (): Promise<TokenMarket | null> => {
+    queryFn: async (): Promise<MarketRead | null> => {
       if (!API_URL) throw new Error(NO_BACKEND)
       try {
-        const { body } = await read(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
-        return parseMarket(body, address!)
+        const { body, res } = await read(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
+        const m = parseMarket(body, address!)
+        if (res.headers?.get?.('x-cache') !== 'STALE') return m
+        const at = Number(res.headers.get('x-read-at'))
+        if (!Number.isInteger(at) || at <= 0) throw new Error(STALE_NO_TIME)
+        // Never later than now on the Worker's clock.
+        return { ...m, staleAt: Math.min(at * 1000, serverTime(Date.now())) }
       } catch (e) {
         if (e instanceof NotFound) return null
         throw e

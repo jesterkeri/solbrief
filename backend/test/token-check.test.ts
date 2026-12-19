@@ -128,7 +128,7 @@ describe("routes built from validated values only", () => {
       params: {
         query: "bonk",
         network: "solana",
-        include: "base_token",
+        include: "base_token,quote_token",
         page: "1",
       },
       ttl: 300,

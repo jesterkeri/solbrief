@@ -56,5 +56,8 @@ test('one dropped candle in the last day does not stretch "the last 24 hours" ov
   const last = cs[cs.length - 1]!.t
   const inLastDay = cs.filter((c) => c.t > last - 24 * 3_600_000).reduce((s, c) => s + c.volume, 0)
   const s = chartStats(cs)!
-  assert.equal(s.volume24h, inLastDay, 'the "24 h" volume includes a candle from before the last 24 hours')
+  assert.ok(inLastDay > 0)
+  // Codex token r1, 6 overruled the old answer (the sum of the 5 candles left): a day with a candle missing is not
+  // "the last 24 h", so its volume is not reported, and never stretched over 28 hours either.
+  assert.equal(s.volume24h, null, 'the "24 h" volume is read from a day with a candle missing')
 })

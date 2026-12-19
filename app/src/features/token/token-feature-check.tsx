@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native'
 
 import { Busy } from '@/features/brief/data/brief-api'
+import { observedLabel } from '@/features/brief/data/describe-event'
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import {
   Backdrop,
@@ -40,11 +41,15 @@ import {
   listedWalletCount,
   checks,
   holderHistoryProblem,
+  infoChecks,
+  liquidityText,
+  marketMissing,
   holderTrend,
   listedShare,
   lookalike,
   share,
   sincePoolOpened,
+  untilNow,
   type Check,
   type TokenHit,
   type TokenInfo,
@@ -165,7 +170,7 @@ export function TokenFeatureCheck({ start }: { start?: string }) {
         <MainButton disabled={!text.trim()} label="Check" onPress={() => submit(text)} />
         {bad ? (
           <Notice
-            body="Type at least 2 letters or numbers, or paste a Solana token address."
+            body="Type at least 2 letters or numbers, or paste a Solana token address. For a 1-character symbol, search its name or paste its address."
             title="Nothing to search for"
           />
         ) : null}
@@ -234,24 +239,35 @@ function Report({ address }: { address: string }) {
   const c = usePalette()
   const market = useTokenMarket(address)
   const info = useTokenInfo(address)
-  // Ages are counted from when the market answer was read, so they match the numbers beside them.
-  // On the Worker's clock, not the phone's (adversary r20).
-  const now = serverTime(market.dataUpdatedAt)
+  // Ages are counted from when the market answer was read, so they match the numbers beside them: on the Worker's
+  // clock, not the phone's (adversary r20), and from the saved copy's read when the Worker served that (Codex token
+  // r1, 8).
+  const now = market.data?.staleAt ?? serverTime(market.dataUpdatedAt)
+  const from = new Date(now).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />
-  // A report already on screen stays when reading it again fails; it says so, with Try again (adversary r6).
-  if (market.data && market.error)
+  // A report already on screen stays when reading it again fails; it says so, with Try again (adversary r6). So does
+  // a saved copy the Worker served because CoinGecko could not be reached.
+  if (market.data && (market.error || market.data.staleAt !== undefined))
     return (
       <View style={{ gap: 12 }}>
-        <Body
-          muted
-        >{`Could not update just now, so these figures are from ${new Date(now).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.`}</Body>
+        <Body muted>
+          {market.error
+            ? `Could not update just now, so these figures are from ${from}.`
+            : `CoinGecko could not be reached just now, so these figures are from ${from}.`}
+        </Body>
         <MainButton kind="quiet" label="Try again" onPress={() => void market.refetch()} />
         <Loaded info={info} m={market.data} now={now} />
       </View>
     )
+  // The market answer failed, but the safety details and holders do not need it (Codex token r1, 9).
   if (market.error)
-    return <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
+    return (
+      <View style={{ gap: 20 }}>
+        <Failed error={market.error} retry={() => void market.refetch()} title="We could not check this token" />
+        <SafetyOnly address={address} info={info} />
+      </View>
+    )
   if (!market.data) {
     return (
       <Notice
@@ -261,6 +277,50 @@ function Report({ address }: { address: string }) {
     )
   }
   return <Loaded info={info} m={market.data} now={now} />
+}
+
+// What the safety details and the holders show when the market answer could not be read: a warning among them still
+// counts, and every check that needs the market is listed as not reported (Codex token r1, 9).
+function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeof useTokenInfo> }) {
+  const c = usePalette()
+  const top = useTopHolders(address)
+  const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
+  const wallets = top.data && top.data !== 'not-on-plan' ? listedWalletCount(top.data.holders) : null
+  const i: TokenInfo | null = info.data ?? null
+  const checking = info.isPending || top.isPending
+  const cs = [...infoChecks(i, listed, wallets), ...marketMissing()]
+  const v: Verdict = checking
+    ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
+    : verdict(cs)
+  return (
+    <View style={{ gap: 20 }}>
+      <Box>
+        <T color={TONE[v.tone]} f="button" lh={27} size={22}>
+          {v.title}
+        </T>
+        <Body>{v.detail}</Body>
+      </Box>
+      {checking ? <ActivityIndicator color={c.primary} /> : null}
+      {info.error ? (
+        <Failed
+          error={info.error}
+          retry={() => void info.refetch()}
+          title="Safety details did not load: mint, freeze, honeypot and holders are not checked"
+        />
+      ) : null}
+      {checking ? null : (
+        <Section title="What the data shows">
+          <Box>
+            {cs.map((x, n) => (
+              <CheckRow check={x} key={x.title} last={n === cs.length - 1} />
+            ))}
+          </Box>
+          <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
+        </Section>
+      )}
+      <Holders address={address} count={i?.holders?.count ?? null} countPending={info.isPending} />
+    </View>
+  )
 }
 
 // The report once the market answer is in. The verdict waits for the safety details and the look-alike search, so it
@@ -389,19 +449,17 @@ function Week({ m }: { m: TokenMarket }) {
   else if (chart.error)
     body = <Failed error={chart.error} retry={() => void chart.refetch()} title="The price history did not load" />
   else {
-    const candles = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
-    // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15).
-    const s = candles ? chartStats(candles, serverTime(chart.dataUpdatedAt), pool.createdAt) : null
+    // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15), and a candle
+    // after it has not happened (Codex token r1, 6).
+    const at = serverTime(chart.dataUpdatedAt)
+    const candles =
+      chart.data && chart.data !== 'not-on-plan' ? untilNow(sincePoolOpened(chart.data, pool.createdAt), at) : null
+    const s = candles ? chartStats(candles, at, pool.createdAt) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
-    else if (chartPriceClash(s.last, m.priceUsd))
-      body = (
-        <Body muted>
-          {
-            "The pool's price history ends far from the token's current price, so its last 7 days are not shown here. Either the price moved sharply in the last few hours or CoinGecko's figures disagree."
-          }
-        </Body>
-      )
     else {
+      // The last close and the token's price far apart: the price moved sharply since or one answer is wrong. The week
+      // is still shown, with its last close dated, never called the price now (Codex token r1, 12).
+      const moved = chartPriceClash(s.last, m.priceUsd)
       const peak = candles.findIndex((x) => x.high === s.high)
       // A pool younger than a week has fewer days, and every line names the days it really covers (adversary r10).
       const week = s.days >= 7
@@ -419,20 +477,33 @@ function Week({ m }: { m: TokenMarket }) {
           : `an average day of ${before}`
       // The chart is this pool's, so its last 24 h cannot have traded much more than the pool's own 24 h figure: when
       // it did, one of the two is wrong, and the chart's is not shown (adversary r20).
-      const clash = pool.volume24h !== null && s.volume24h > pool.volume24h * 1.5 + 1
-      const vol = clash
-        ? `CoinGecko's trading figures for this pool disagree, so its last 24 h are not shown here.`
-        : s.volumeRatio === null
-          ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
-          : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
+      const clash = pool.volume24h !== null && s.volume24h !== null && s.volume24h > pool.volume24h * 1.5 + 1
+      const vol =
+        s.volume24h === null
+          ? `CoinGecko's history for this pool misses part of the last 24 h, so its trading then is not shown here.`
+          : clash
+            ? `CoinGecko's trading figures for this pool disagree, so its last 24 h are not shown here.`
+            : s.volumeRatio === null
+              ? `${usd(s.volume24h)} traded in the last 24 h, with no trading ${earlier} to compare.`
+              : `${usd(s.volume24h)} traded in the last 24 h, ${ratio(s.volumeRatio)} ${average}.`
+      const head = moved
+        ? `Last 4-hour close ${price(s.last)}, in the 4 hours from ${observedLabel(new Date(s.lastAt).toISOString())}, ${below}.`
+        : `Now ${price(s.last)}, ${below}.`
       body = (
         <Box>
           <Spark
-            label={`Price over ${s.days} days. Now ${price(s.last)}, ${below}.`}
+            label={`Price over ${s.days} days. ${head}`}
             mark={{ index: peak, value: s.high }}
             values={candles.map((x) => x.close)}
           />
-          <T f="semi" size={16}>{`Now ${price(s.last)}, ${below}.`}</T>
+          <T f="semi" size={16}>
+            {head}
+          </T>
+          {moved ? (
+            <T color={c.ink2} size={14}>
+              {"The token's price now is far from this close: it moved sharply since, or CoinGecko's figures disagree."}
+            </T>
+          ) : null}
           <T color={c.ink2} size={14}>
             {vol}
           </T>
@@ -623,7 +694,7 @@ function Facts({
 }) {
   const c = usePalette()
   const rows: [string, string][] = []
-  if (m.liquidityUsd !== null) rows.push(['Liquidity, all pools', usd(m.liquidityUsd)])
+  if (m.liquidityUsd !== null) rows.push(['Liquidity, all pools', liquidityText(m.liquidityUsd)])
   if (m.volume24h !== null) rows.push(['Traded in 24 h', usd(m.volume24h)])
   if (m.marketCapUsd !== null) rows.push(['Market cap', usd(m.marketCapUsd)])
   if (m.fdvUsd !== null) rows.push(['Fully diluted value', usd(m.fdvUsd)])

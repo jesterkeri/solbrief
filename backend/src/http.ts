@@ -2,7 +2,8 @@
 // and no headers, so a keyed request can never leak into a log or response.
 
 export class UpstreamError extends Error {
-  constructor(public readonly kind: "timeout" | "status" | "too_large" | "network" | "parse", public readonly status?: number) {
+  // `body`: the start of an error answer's text, so a caller can read the provider's own error code (token r1, 7).
+  constructor(public readonly kind: "timeout" | "status" | "too_large" | "network" | "parse", public readonly status?: number, public readonly body?: string) {
     super(`upstream ${kind}${status ? " " + status : ""}`);
   }
 }
@@ -59,7 +60,7 @@ export async function boundedFetch(
   let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
   const text = new TextDecoder().decode(buf);
-  if (res.status < 200 || res.status >= 300) throw new UpstreamError("status", res.status);
+  if (res.status < 200 || res.status >= 300) throw new UpstreamError("status", res.status, text.slice(0, 2000));
   return { status: res.status, text };
 }
 

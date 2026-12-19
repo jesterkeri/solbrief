@@ -117,7 +117,8 @@ export default {
         return J(buildBrief(q.profile, await loadBriefEvents(env, now, [...q.profile.followedTokens, ...Object.keys(q.profile.holdings)]), now, false), 200, { "cache-control": "private, max-age=30" });
       }
       const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
-      if (m) return handleProxy(env, m[1]!, url);
+      // Awaited, so a D1 failure inside it gets the JSON 500 below too (Codex token r1, 16).
+      if (m) return await handleProxy(env, m[1]!, url);
       return J({ error: "not found" }, 404);
     } catch (e) {
       console.error("[fetch] failed:", (e as Error)?.name);
