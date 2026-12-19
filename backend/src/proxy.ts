@@ -105,7 +105,8 @@ export function isSolanaAddress(s: string): boolean {
 }
 // A name or symbol to search for: trimmed, one space between words, lower case, a leading $ dropped. An address is kept as typed.
 // A name or symbol to search: any name a token can have, with an apostrophe, an ampersand or an emoji (adversary r11).
-// Invisible characters (controls, zero-width marks, lone surrogates) are dropped, spaces collapsed, a leading $ dropped,
+// Invisible characters (controls, zero-width and bidi marks, lone surrogates) are dropped, letters given one spelling
+// (NFC, the phone's rule too: adversary r18), spaces collapsed, leading $ signs dropped,
 // letters lower-cased, and a name longer than MAX_QUERY_CHARS is searched by its start. Refused only when under 2
 // characters are left, or nothing but ASCII punctuation. It travels as one encoded query value, never as URL syntax.
 export const MAX_QUERY_CHARS = 64;
@@ -117,13 +118,28 @@ const visible = (ch: string) => {
     c === 0xad ||
     (c >= 0x200b && c <= 0x200f) ||
     (c >= 0x202a && c <= 0x202e) ||
-    (c >= 0x2060 && c <= 0x2064) ||
+    (c >= 0x2060 && c <= 0x206f) ||
     c === 0xfeff ||
-    (c >= 0xd800 && c <= 0xdfff)
+    (c >= 0xd800 && c <= 0xdfff) ||
+    // The rest of Unicode's default-ignorable characters, drawn as nothing, and the Hangul fillers, drawn as blanks
+    // (adversary r18): U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F, U+3164, variation selectors, U+FFA0,
+    // U+FFF0-FFF8, U+1BCA0-1BCA3, U+1D173-1D17A and the tag characters.
+    c === 0x034f ||
+    c === 0x061c ||
+    (c >= 0x115f && c <= 0x1160) ||
+    (c >= 0x17b4 && c <= 0x17b5) ||
+    (c >= 0x180b && c <= 0x180f) ||
+    c === 0x3164 ||
+    (c >= 0xfe00 && c <= 0xfe0f) ||
+    c === 0xffa0 ||
+    (c >= 0xfff0 && c <= 0xfff8) ||
+    (c >= 0x1bca0 && c <= 0x1bca3) ||
+    (c >= 0x1d173 && c <= 0x1d17a) ||
+    (c >= 0xe0000 && c <= 0xe0fff)
   );
 };
 export function searchQuery(raw: string): string | null {
-  const t = [...raw].filter(visible).join("").trim().replace(/\s+/g, " ");
+  const t = [...raw].filter(visible).join("").normalize("NFC").trim().replace(/\s+/g, " ");
   if (isSolanaAddress(t)) return t;
   // Every leading "$" goes, with any space after it, so what this returns gives the same answer again: the phone
   // sends its own normal form, which is normalised here once more (adversary r17).

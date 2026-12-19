@@ -15,7 +15,7 @@ import {
   type TokenHit,
   type TokenInfo,
   type TokenMarket,
-  visibleChar,
+  seenText,
 } from './token-report'
 
 const NO_BACKEND = 'This build has no backend address (EXPO_PUBLIC_API_URL), so it cannot check tokens.'
@@ -38,12 +38,13 @@ export function looksLikeAddress(raw: string): boolean {
   return bytes === 32
 }
 // A name or symbol to search: any name a token can have, with an apostrophe, an ampersand or an emoji (adversary r11).
-// Invisible characters (controls, zero-width marks, lone surrogates) are dropped, spaces collapsed, a leading $ dropped,
+// Invisible characters (controls, zero-width and bidi marks, lone surrogates) are dropped, letters given one spelling
+// (NFC), spaces collapsed, leading $ signs dropped,
 // letters lower-cased, and a name longer than MAX_QUERY_CHARS is searched by its start. Refused only when under 2
 // characters are left, or nothing but ASCII punctuation. It travels as one encoded query value, never as URL syntax.
 export const MAX_QUERY_CHARS = 64
 export function searchText(raw: string): string | null {
-  const t = [...raw].filter(visibleChar).join('').trim().replace(/\s+/g, ' ')
+  const t = seenText(raw)
   if (looksLikeAddress(t)) return t
   // Every leading "$" goes, with any space after it, the same rule as the Worker's searchQuery, so the Worker gets back
   // the same text from what is sent (adversary r17).

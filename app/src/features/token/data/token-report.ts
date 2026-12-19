@@ -497,15 +497,36 @@ export const visibleChar = (ch: string) => {
     c === 0xad ||
     (c >= 0x200b && c <= 0x200f) ||
     (c >= 0x202a && c <= 0x202e) ||
-    (c >= 0x2060 && c <= 0x2064) ||
+    (c >= 0x2060 && c <= 0x206f) ||
     c === 0xfeff ||
-    (c >= 0xd800 && c <= 0xdfff)
+    (c >= 0xd800 && c <= 0xdfff) ||
+    // The rest of Unicode's default-ignorable characters, drawn as nothing, and the Hangul fillers, drawn as blanks
+    // (adversary r18): U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F, U+3164, variation selectors, U+FFA0,
+    // U+FFF0-FFF8, U+1BCA0-1BCA3, U+1D173-1D17A and the tag characters.
+    c === 0x034f ||
+    c === 0x061c ||
+    (c >= 0x115f && c <= 0x1160) ||
+    (c >= 0x17b4 && c <= 0x17b5) ||
+    (c >= 0x180b && c <= 0x180f) ||
+    c === 0x3164 ||
+    (c >= 0xfe00 && c <= 0xfe0f) ||
+    c === 0xffa0 ||
+    (c >= 0xfff0 && c <= 0xfff8) ||
+    (c >= 0x1bca0 && c <= 0x1bca3) ||
+    (c >= 0x1d173 && c <= 0x1d17a) ||
+    (c >= 0xe0000 && c <= 0xe0fff)
   )
 }
+// Text as a person sees it: invisible characters dropped, one spelling for each letter (NFC: "é" typed as e plus an
+// accent is "é"), spaces trimmed and collapsed (adversary r18).
+export const seenText = (s: string) => [...s].filter(visibleChar).join('').normalize('NFC').trim().replace(/\s+/g, ' ')
 // A name or symbol as a person reads it: the same rule the search uses, so a copy that differs only by an invisible
-// character, a doubled space or a leading $ is the same name (adversary r12).
+// character, another spelling of the same letters, a doubled space or leading $ signs is the same name (adversary
+// r12, r18).
 export const nameKey = (s: string) =>
-  [...s].filter(visibleChar).join('').trim().replace(/\s+/g, ' ').replace(/^\$/, '').toLowerCase()
+  seenText(s)
+    .replace(/^[$\s]+/, '')
+    .toLowerCase()
 
 // How much more a token of the same name must trade before this one looks like its copy.
 export const COPY_RATIO = 10
