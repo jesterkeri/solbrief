@@ -61,10 +61,16 @@ function price(n: number): string {
   if (zeros < 0) return price(1)
   return `$0.${'0'.repeat(zeros)}${mantissa!.replace('.', '')}`
 }
-// One decimal, but a price still above zero is never shown as 100.0% down (adversary r5).
-const oneDecimal = (n: number) =>
-  Math.abs(n) < 100 && Math.abs(n) >= 99.95 ? (n < 0 ? '-99.9' : '99.9') : n.toFixed(1)
-const pct = (n: number) => `${n > 0 ? '+' : ''}${oneDecimal(n)}%`
+// One decimal, but a price still above zero is never shown as 100.0% down (adversary r5), and a move too small to
+// show is 0.0%, never -0.0% (adversary r7).
+const oneDecimal = (n: number) => {
+  if (Math.abs(n) < 100 && Math.abs(n) >= 99.95) return n < 0 ? '-99.9' : '99.9'
+  const s = n.toFixed(1)
+  return s === '-0.0' ? '0.0' : s
+}
+// The sign and the colour follow the figure as shown: a move that rounds to 0.0% is neither up nor down.
+const shown = (n: number) => Number(oneDecimal(n))
+const pct = (n: number) => `${shown(n) > 0 ? '+' : ''}${oneDecimal(n)}%`
 
 // The token checker: search by name, symbol or address, then one token's market and its warning signs.
 // `start` is an address to open straight away (a link from elsewhere in the app).
@@ -334,7 +340,8 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   )
 }
 
-const ratio = (r: number) => (r >= 10 ? `${Math.round(r)}×` : `${r.toFixed(1)}×`)
+// A ratio under 0.05 would round to "0.0×", as if nothing traded (adversary r7).
+const ratio = (r: number) => (r >= 10 ? `${Math.round(r)}×` : r < 0.05 ? 'under 0.1×' : `${r.toFixed(1)}×`)
 
 // Price over 7 days in the biggest pool: how far below its high it is, and whether today's trading is unusual.
 function Week({ m }: { m: TokenMarket }) {
@@ -408,7 +415,9 @@ function Holders({ address }: { address: string }) {
             {`${trend.to.toLocaleString('en-US')} holders, ${
               trend.pct === null
                 ? `from ${trend.from.toLocaleString('en-US')}`
-                : `${trend.pct >= 0 ? 'up' : 'down'} ${Math.abs(trend.pct).toFixed(1)}%`
+                : shown(trend.pct) === 0
+                  ? 'about the same'
+                  : `${trend.pct > 0 ? 'up' : 'down'} ${oneDecimal(Math.abs(trend.pct))}%`
             } in ${trend.days === 1 ? '1 day' : `${trend.days} days`}.`}
           </T>
         </Box>
@@ -472,7 +481,11 @@ function Summary({ m }: { m: TokenMarket }) {
           {m.priceUsd !== null ? price(m.priceUsd) : 'No price'}
         </T>
         {m.change24h !== null ? (
-          <T color={m.change24h < 0 ? TONE.bad : TONE.good} f="semi" size={16}>{`${pct(m.change24h)} in 24 h`}</T>
+          <T
+            color={shown(m.change24h) < 0 ? TONE.bad : shown(m.change24h) > 0 ? TONE.good : TONE.unknown}
+            f="semi"
+            size={16}
+          >{`${pct(m.change24h)} in 24 h`}</T>
         ) : null}
       </View>
     </View>

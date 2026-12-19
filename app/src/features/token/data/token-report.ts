@@ -157,18 +157,26 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   // two being read at different moments) is contradictory, so it is not reported (adversary r5).
   const total = money(a.total_reserve_in_usd)
   const biggest = pools[0]?.reserveUsd ?? null
+  // The same for trading: all pools together cannot trade less than one of them (adversary r7).
+  const volume = money(obj(a.volume_usd)?.h24)
+  const busiest = Math.max(0, ...pools.map((p) => p.volume24h ?? 0))
+  // A market cap above the fully diluted value cannot both be right (fully diluted counts every token that can
+  // exist), and which one is wrong is not known, so neither is shown (adversary r7).
+  const cap = money(a.market_cap_usd)
+  const fdv = money(a.fdv_usd)
+  const clash = cap !== null && fdv !== null && cap > fdv * 1.01
   return {
     address,
     change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
     coingeckoId: str(a.coingecko_coin_id),
-    fdvUsd: money(a.fdv_usd),
+    fdvUsd: clash ? null : fdv,
     liquidityUsd: total !== null && biggest !== null && total < biggest * 0.99 ? null : total,
-    marketCapUsd: money(a.market_cap_usd),
+    marketCapUsd: clash ? null : cap,
     name: str(a.name) ?? symbol,
     pools,
     priceUsd: price !== null && price > 0 ? price : null,
     symbol,
-    volume24h: money(obj(a.volume_usd)?.h24),
+    volume24h: volume !== null && volume < busiest * 0.99 ? null : volume,
   }
 }
 
@@ -547,7 +555,13 @@ export function parseHolders(body: unknown, address: string): { holders: Holder[
       valueUsd: value !== null && value >= 0 ? value : null,
     })
   }
-  return { holders, updatedAt: date(a.last_updated_at) }
+  // Wallets cannot hold more than the whole supply between them: shares adding up to over 100% contradict each other,
+  // so none of them is shown (adversary r7). Half a point is allowed for rounding.
+  const sum = holders.reduce((s, h) => s + (h.pct ?? 0), 0)
+  return {
+    holders: sum > 100.5 ? holders.map((h) => ({ ...h, pct: null })) : holders,
+    updatedAt: date(a.last_updated_at),
+  }
 }
 
 export type HolderPoint = { count: number; t: number }
