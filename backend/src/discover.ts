@@ -30,6 +30,10 @@ const isIso = (x: string) =>
 // what is blank (adversary discover r14).
 const BLANK = "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)";
 const filled = (x: string) => `(typeof(${x}) = 'text' AND trim(${x}, ${BLANK}) != '')`;
+// A member of evidence that is a JSON string, not an array or object (json_extract returns those as text too, and the
+// app reads only strings; adversary discover r15).
+const isText = (path: string) => `(CASE WHEN json_valid(evidence) THEN json_type(evidence, '${path}') END) IS 'text'`;
+const filledText = (path: string) => `(${isText(path)} AND ${filled(ev(path))})`;
 // SQLite reads the first of two same-named members, JavaScript the last: such an object has no single meaning, so it
 // is not readable (Codex r2 N3).
 const oneEach = (col: string) =>
@@ -117,8 +121,8 @@ export async function loadDiscover(env: Env, now: Date): Promise<Discover> {
     // and that deadline (Codex discover r3, 8).
     part(env, "opportunities", listing(`${kind} != 'project'`, `${kind} IN ('bounty', 'hackathon')`, `(
       ${ev("$.source")} = 'superteam'
-      OR (${ev("$.source")} = 'web' AND typeof(${ev("$.url")}) = 'text' AND ${ev("$.url")} GLOB 'https://?*'
-        AND ${filled(ev("$.title"))} AND ${filled(ev("$.deadlineQuote"))} AND ${filled(ev("$.foundBy"))}
+      OR (${ev("$.source")} = 'web' AND ${isText("$.url")} AND ${ev("$.url")} GLOB 'https://?*'
+        AND ${filledText("$.title")} AND ${filledText("$.deadlineQuote")} AND ${filledText("$.foundBy")}
         AND deadline IS NOT NULL))`)),
     // A project from another known source (a web find) is not a job at all; one whose source is lost may be.
     part(env, "jobs", listing(`${kind} = 'project'`, `${kind} = 'project' AND ${ev("$.source")} IS NOT 'web'`, `${ev("$.source")} = 'superteam'`)),
