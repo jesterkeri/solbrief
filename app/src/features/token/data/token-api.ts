@@ -15,6 +15,7 @@ import {
   type TokenHit,
   type TokenInfo,
   type TokenMarket,
+  visibleChar,
 } from './token-report'
 
 const NO_BACKEND = 'This build has no backend address (EXPO_PUBLIC_API_URL), so it cannot check tokens.'
@@ -41,21 +42,8 @@ export function looksLikeAddress(raw: string): boolean {
 // letters lower-cased, and a name longer than MAX_QUERY_CHARS is searched by its start. Refused only when under 2
 // characters are left, or nothing but ASCII punctuation. It travels as one encoded query value, never as URL syntax.
 export const MAX_QUERY_CHARS = 64
-const visible = (ch: string) => {
-  const c = ch.codePointAt(0) ?? 0
-  return !(
-    c < 0x20 ||
-    (c >= 0x7f && c <= 0x9f) ||
-    c === 0xad ||
-    (c >= 0x200b && c <= 0x200f) ||
-    (c >= 0x202a && c <= 0x202e) ||
-    (c >= 0x2060 && c <= 0x2064) ||
-    c === 0xfeff ||
-    (c >= 0xd800 && c <= 0xdfff)
-  )
-}
 export function searchText(raw: string): string | null {
-  const t = [...raw].filter(visible).join('').trim().replace(/\s+/g, ' ')
+  const t = [...raw].filter(visibleChar).join('').trim().replace(/\s+/g, ' ')
   if (looksLikeAddress(t)) return t
   const q = [...t.replace(/^\$/, '').toLowerCase()].slice(0, MAX_QUERY_CHARS).join('').trim()
   return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null

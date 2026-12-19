@@ -137,6 +137,9 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   if (!a || str(a.address) !== address) throw shapeError('token details')
   const symbol = str(a.symbol) ?? '?'
   const pools: Pool[] = []
+  // What the pools that name this token as a side hold and trade together; the totals cannot be less (adversary r12).
+  let listed = 0
+  let traded = 0
   for (const p of arr(obj(body)?.included)) {
     const po = obj(p)
     const pa = obj(po?.attributes)
@@ -150,6 +153,10 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     // Buyers and sellers are of the base token. For the quote token they swap; for neither they say nothing.
     const buyers = isBase ? count(day?.buyers) : isQuote ? count(day?.sellers) : null
     const sellers = isBase ? count(day?.sellers) : isQuote ? count(day?.buyers) : null
+    if (isBase || isQuote) {
+      listed += money(pa.reserve_in_usd) ?? 0
+      traded += money(obj(pa.volume_usd)?.h24) ?? 0
+    }
     pools.push({
       address: poolAddress,
       buyers24h: buyers,
@@ -165,13 +172,11 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
   pools.sort((x, y) => (y.reserveUsd ?? -1) - (x.reserveUsd ?? -1))
   // A price is a dollar figure too: a quadrillion or more is broken, not printed (adversary r9).
   const price = money(a.price_usd)
-  // All pools together cannot hold less than one of them: a total under its biggest listed pool (1% allowed for the
-  // two being read at different moments) is contradictory, so it is not reported (adversary r5).
+  // All pools together cannot hold less than the pools listed under them: a total under their sum (1% allowed for the
+  // two being read at different moments) is contradictory, so it is not reported (adversary r5, r12).
   const total = money(a.total_reserve_in_usd)
-  const biggest = pools[0]?.reserveUsd ?? null
-  // The same for trading: all pools together cannot trade less than one of them (adversary r7).
+  // The same for trading (adversary r7, r12).
   const volume = money(obj(a.volume_usd)?.h24)
-  const busiest = Math.max(0, ...pools.map((p) => p.volume24h ?? 0))
   // A market cap above the fully diluted value cannot both be right (fully diluted counts every token that can
   // exist), and which one is wrong is not known, so neither is shown (adversary r7).
   const cap = money(a.market_cap_usd)
@@ -182,13 +187,13 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     change24h: pools.find((p) => p.change24h !== null)?.change24h ?? null,
     coingeckoId: str(a.coingecko_coin_id),
     fdvUsd: clash ? null : fdv,
-    liquidityUsd: total !== null && biggest !== null && total < biggest * 0.99 ? null : total,
+    liquidityUsd: total !== null && total < listed * 0.99 ? null : total,
     marketCapUsd: clash ? null : cap,
     name: str(a.name) ?? symbol,
     pools,
     priceUsd: price !== null && price > 0 ? price : null,
     symbol,
-    volume24h: volume !== null && volume < busiest * 0.99 ? null : volume,
+    volume24h: volume !== null && volume < traded * 0.99 ? null : volume,
   }
 }
 
@@ -408,6 +413,25 @@ export function checks(
   return out
 }
 
+// A character a person can see. Controls, zero-width marks, bidi marks and lone surrogates are not (adversary r11).
+export const visibleChar = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0
+  return !(
+    c < 0x20 ||
+    (c >= 0x7f && c <= 0x9f) ||
+    c === 0xad ||
+    (c >= 0x200b && c <= 0x200f) ||
+    (c >= 0x202a && c <= 0x202e) ||
+    (c >= 0x2060 && c <= 0x2064) ||
+    c === 0xfeff ||
+    (c >= 0xd800 && c <= 0xdfff)
+  )
+}
+// A name or symbol as a person reads it: the same rule the search uses, so a copy that differs only by an invisible
+// character, a doubled space or a leading $ is the same name (adversary r12).
+export const nameKey = (s: string) =>
+  [...s].filter(visibleChar).join('').trim().replace(/\s+/g, ' ').replace(/^\$/, '').toLowerCase()
+
 // How much more a token of the same name must trade before this one looks like its copy.
 export const COPY_RATIO = 10
 
@@ -416,12 +440,21 @@ export const COPY_RATIO = 10
 export function lookalike(m: TokenMarket, hits: TokenHit[] | null): Check {
   const title = 'Name copies'
   if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const same = (a: string, b: string) => nameKey(a) !== '' && nameKey(a) === nameKey(b)
   // This token's liquidity is CoinGecko's total for all its pools, the figure the report prints. Not one pool alone
   // (adversary r4), not the sum of the few pools the answer lists (adversary r5), and unknown is never zero.
   const own = m.liquidityUsd
   if (own === null)
     return { detail: 'CoinGecko did not report this token’s liquidity to compare.', title, tone: 'unknown' }
+  // The search lists this token too. If it calls it a CoinGecko coin and the token answer does not, the two disagree,
+  // so whether it is listed is not known (adversary r12).
+  const self = hits.find((h) => h.address === m.address)
+  if (!m.coingeckoId && self?.coingeckoId)
+    return {
+      detail: 'CoinGecko’s answers disagree on whether this token is listed, so it is not compared.',
+      title,
+      tone: 'unknown',
+    }
   const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
   const bigger = others
     .filter((h) => h.liquidityUsd !== null && h.liquidityUsd >= Math.max(own, 1) * COPY_RATIO)
