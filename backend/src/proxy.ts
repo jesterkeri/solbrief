@@ -26,8 +26,22 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/token-holders-chart-token-address.md
 //   The last two answer 403 "not on plan" while CoinGecko refuses them for the key's plan (remembered PLAN_TTL).
 
-const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
-const TTL = { price: 60, ohlcv: 300, pool: 60, token: 60, tokeninfo: 900, search: 300, chart: 900, holders: 900, holderchart: 3600 } as const;
+const AGGREGATES: Record<string, string[]> = {
+  day: ["1"],
+  hour: ["1", "4", "12"],
+  minute: ["1", "5", "15"],
+};
+const TTL = {
+  price: 60,
+  ohlcv: 300,
+  pool: 60,
+  token: 60,
+  tokeninfo: 900,
+  search: 300,
+  chart: 900,
+  holders: 900,
+  holderchart: 3600,
+} as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
@@ -41,7 +55,11 @@ const BUSY_TTL = 10;
 const PLAN_TTL = 3600;
 // The refusal is the key's plan, not one token's: one row for every plan-only route and token (adversary r2).
 const PLAN_KEY = "plan:refused";
-const isMarker = (b: string) => b === FAILURE_MARKER || b === NOT_FOUND_MARKER || b === BUSY_MARKER || b === PLAN_MARKER;
+const isMarker = (b: string) =>
+  b === FAILURE_MARKER ||
+  b === NOT_FOUND_MARKER ||
+  b === BUSY_MARKER ||
+  b === PLAN_MARKER;
 // The open routes take any token or query, so anyone could make every request a new cache key. Their upstream calls
 // share a budget per minute and per day (one counter row each in D1, across isolates); past it the answer is 429.
 // 3,000 a day is at most 90,000 calls a month, well inside a paid plan's monthly credits beside the collectors.
@@ -63,7 +81,13 @@ const STALE_OK = 300;
 const WAIT_MS = 400;
 const WAITS = 22;
 
-type Built = { path: string; params: Record<string, string>; ttl: number; open?: boolean; plan?: boolean };
+type Built = {
+  path: string;
+  params: Record<string, string>;
+  ttl: number;
+  open?: boolean;
+  plan?: boolean;
+};
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 // A Solana address: base58 that decodes to exactly 32 bytes.
@@ -73,35 +97,78 @@ export function isSolanaAddress(s: string): boolean {
   for (const ch of s) n = n * 58n + BigInt(B58.indexOf(ch));
   let bytes = 0;
   for (; n > 0n; n >>= 8n) bytes++;
-  for (const ch of s) { if (ch !== "1") break; bytes++; }
+  for (const ch of s) {
+    if (ch !== "1") break;
+    bytes++;
+  }
   return bytes === 32;
 }
 // A name or symbol to search for: trimmed, one space between words, lower case, a leading $ dropped. An address is kept as typed.
+// A name or symbol to search: any name a token can have, with an apostrophe, an ampersand or an emoji (adversary r11).
+// Invisible characters (controls, zero-width marks, lone surrogates) are dropped, spaces collapsed, a leading $ dropped,
+// letters lower-cased, and a name longer than MAX_QUERY_CHARS is searched by its start. Refused only when under 2
+// characters are left, or nothing but ASCII punctuation. It travels as one encoded query value, never as URL syntax.
+export const MAX_QUERY_CHARS = 64;
+const visible = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0;
+  return !(
+    c < 0x20 ||
+    (c >= 0x7f && c <= 0x9f) ||
+    c === 0xad ||
+    (c >= 0x200b && c <= 0x200f) ||
+    (c >= 0x202a && c <= 0x202e) ||
+    (c >= 0x2060 && c <= 0x2064) ||
+    c === 0xfeff ||
+    (c >= 0xd800 && c <= 0xdfff)
+  );
+};
 export function searchQuery(raw: string): string | null {
-  const t = raw.trim().replace(/\s+/g, " ");
+  const t = [...raw].filter(visible).join("").trim().replace(/\s+/g, " ");
   if (isSolanaAddress(t)) return t;
-  const q = t.replace(/^\$/, "").toLowerCase();
-  return /^[a-z0-9][a-z0-9 ._-]{1,31}$/.test(q) ? q : null;
+  const q = [...t.replace(/^\$/, "").toLowerCase()]
+    .slice(0, MAX_QUERY_CHARS)
+    .join("")
+    .trim();
+  return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null;
 }
 export class BadRequest extends Error {}
 
 export function buildUpstream(route: string, q: URLSearchParams): Built {
   const allowedKeys = (keys: string[]) => {
-    for (const k of q.keys()) if (!keys.includes(k)) throw new BadRequest("unknown parameter");
-    for (const k of keys) if (q.getAll(k).length > 1) throw new BadRequest("repeated parameter");
+    for (const k of q.keys())
+      if (!keys.includes(k)) throw new BadRequest("unknown parameter");
+    for (const k of keys)
+      if (q.getAll(k).length > 1) throw new BadRequest("repeated parameter");
   };
   const pool = () => {
     const p = q.get("pool") ?? "";
-    if (!STARTER_TOKENS.some((t) => t.pool === p)) throw new BadRequest("pool not tracked");
+    if (!STARTER_TOKENS.some((t) => t.pool === p))
+      throw new BadRequest("pool not tracked");
     return p;
   };
   switch (route) {
     case "price": {
       allowedKeys(["ids"]);
       const allowed = new Set(PRICE_TOKENS.map((t) => t.coingeckoId));
-      const ids = [...new Set((q.get("ids") ?? "").split(",").filter(Boolean))].sort();
-      if (ids.length === 0 || ids.length > allowed.size || !ids.every((i) => allowed.has(i))) throw new BadRequest("bad ids");
-      return { path: "/simple/price", params: { ids: ids.join(","), vs_currencies: "usd", include_24hr_change: "true", include_last_updated_at: "true" }, ttl: TTL.price };
+      const ids = [
+        ...new Set((q.get("ids") ?? "").split(",").filter(Boolean)),
+      ].sort();
+      if (
+        ids.length === 0 ||
+        ids.length > allowed.size ||
+        !ids.every((i) => allowed.has(i))
+      )
+        throw new BadRequest("bad ids");
+      return {
+        path: "/simple/price",
+        params: {
+          ids: ids.join(","),
+          vs_currencies: "usd",
+          include_24hr_change: "true",
+          include_last_updated_at: "true",
+        },
+        ttl: TTL.price,
+      };
     }
     case "ohlcv": {
       // No client-chosen limit: every distinct parameter set is its own cache entry and upstream call,
@@ -113,11 +180,19 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       if (!agg) throw new BadRequest("bad timeframe");
       const aggregate = q.get("aggregate") ?? "1";
       if (!agg.includes(aggregate)) throw new BadRequest("bad aggregate");
-      return { path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/${tf}`, params: { aggregate, limit: "100" }, ttl: TTL.ohlcv };
+      return {
+        path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/${tf}`,
+        params: { aggregate, limit: "100" },
+        ttl: TTL.ohlcv,
+      };
     }
     case "pool": {
       allowedKeys(["pool"]);
-      return { path: `/onchain/networks/${NETWORK}/pools/${pool()}`, params: {}, ttl: TTL.pool };
+      return {
+        path: `/onchain/networks/${NETWORK}/pools/${pool()}`,
+        params: {},
+        ttl: TTL.pool,
+      };
     }
     case "token":
     case "tokeninfo":
@@ -127,49 +202,113 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       const a = q.get("address") ?? "";
       if (!isSolanaAddress(a)) throw new BadRequest("bad address");
       const t = `/onchain/networks/${NETWORK}/tokens/${a}`;
-      if (route === "token") return { path: t, params: { include: "top_pools" }, ttl: TTL.token, open: true };
-      if (route === "tokeninfo") return { path: `${t}/info`, params: {}, ttl: TTL.tokeninfo, open: true };
-      if (route === "holders") return { path: `${t}/top_holders`, params: { holders: "10" }, ttl: TTL.holders, open: true, plan: true };
-      return { path: `${t}/holders_chart`, params: { days: "30" }, ttl: TTL.holderchart, open: true, plan: true };
+      if (route === "token")
+        return {
+          path: t,
+          params: { include: "top_pools" },
+          ttl: TTL.token,
+          open: true,
+        };
+      if (route === "tokeninfo")
+        return {
+          path: `${t}/info`,
+          params: {},
+          ttl: TTL.tokeninfo,
+          open: true,
+        };
+      if (route === "holders")
+        return {
+          path: `${t}/top_holders`,
+          params: { holders: "10" },
+          ttl: TTL.holders,
+          open: true,
+          plan: true,
+        };
+      return {
+        path: `${t}/holders_chart`,
+        params: { days: "30" },
+        ttl: TTL.holderchart,
+        open: true,
+        plan: true,
+      };
     }
     case "chart": {
       allowedKeys(["pool", "token"]);
       const p = q.get("pool") ?? "";
       const t = q.get("token") ?? "";
-      if (!isSolanaAddress(p) || !isSolanaAddress(t)) throw new BadRequest("bad address");
+      if (!isSolanaAddress(p) || !isSolanaAddress(t))
+        throw new BadRequest("bad address");
       // 42 candles of 4 hours = 7 days; empty intervals filled, so the candles are evenly spaced.
-      const params = { aggregate: "4", limit: "42", currency: "usd", token: t, include_empty_intervals: "true" };
-      return { path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/hour`, params, ttl: TTL.chart, open: true };
+      const params = {
+        aggregate: "4",
+        limit: "42",
+        currency: "usd",
+        token: t,
+        include_empty_intervals: "true",
+      };
+      return {
+        path: `/onchain/networks/${NETWORK}/pools/${p}/ohlcv/hour`,
+        params,
+        ttl: TTL.chart,
+        open: true,
+      };
     }
     case "search": {
       allowedKeys(["query"]);
       const query = searchQuery(q.get("query") ?? "");
       if (!query) throw new BadRequest("bad query");
-      return { path: "/onchain/search/pools", params: { query, network: NETWORK, include: "base_token", page: "1" }, ttl: TTL.search, open: true };
+      return {
+        path: "/onchain/search/pools",
+        params: { query, network: NETWORK, include: "base_token", page: "1" },
+        ttl: TTL.search,
+        open: true,
+      };
     }
     default:
       throw new BadRequest("not found");
   }
 }
 
-const json = (body: string, status: number, extra: Record<string, string> = {}) =>
-  new Response(body, { status, headers: { "content-type": "application/json", ...extra } });
-const err = (status: number, msg: string) => json(JSON.stringify({ error: msg }), status);
+const json = (
+  body: string,
+  status: number,
+  extra: Record<string, string> = {},
+) =>
+  new Response(body, {
+    status,
+    headers: { "content-type": "application/json", ...extra },
+  });
+const err = (status: number, msg: string) =>
+  json(JSON.stringify({ error: msg }), status);
 
-export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?: typeof fetch): Promise<Response> {
+export async function handleProxy(
+  env: Env,
+  route: string,
+  url: URL,
+  fetchImpl?: typeof fetch,
+): Promise<Response> {
   let built: Built;
-  try { built = buildUpstream(route, url.searchParams); }
-  catch (e) { return e instanceof BadRequest && e.message === "not found" ? err(404, "not found") : err(400, "bad request"); }
+  try {
+    built = buildUpstream(route, url.searchParams);
+  } catch (e) {
+    return e instanceof BadRequest && e.message === "not found"
+      ? err(404, "not found")
+      : err(400, "bad request");
+  }
 
   // Any allowed ids are answered from the one full list, so all phones together cost one call a minute.
-  if (route === "price") built.params.ids = PRICE_TOKENS.map((t) => t.coingeckoId).sort().join(",");
+  if (route === "price")
+    built.params.ids = PRICE_TOKENS.map((t) => t.coingeckoId)
+      .sort()
+      .join(",");
   const key = built.path + "?" + new URLSearchParams(built.params).toString();
   const now = Math.floor(Date.now() / 1000);
   // A phone must not keep prices: an answer read again from its HTTP cache would look newer than it is (Codex prices r3 F1).
   const ttl = route === "price" ? 0 : built.ttl;
   const hit = await cached(env, key, now);
   if (hit !== null) return answer(hit, "HIT", ttl);
-  if (built.plan && (await cached(env, PLAN_KEY, now)) !== null) return answer(PLAN_MARKER, "HIT", ttl);
+  if (built.plan && (await cached(env, PLAN_KEY, now)) !== null)
+    return answer(PLAN_MARKER, "HIT", ttl);
 
   // Identical concurrent requests in this isolate share one refresh.
   const pending = inFlight.get(key);
@@ -182,15 +321,32 @@ export async function handleProxy(env: Env, route: string, url: URL, fetchImpl?:
   try {
     const { body, state } = await call;
     return answer(body, state, ttl);
-  } finally { inFlight.delete(key); }
+  } finally {
+    inFlight.delete(key);
+  }
 }
 
 function answer(body: string | null, state: State, ttl: number): Response {
-  if (body === NOT_FOUND_MARKER) return json(JSON.stringify({ error: "token not found" }), 404, { "cache-control": "no-store" });
-  if (body === PLAN_MARKER) return json(JSON.stringify({ error: "not on plan" }), 403, { "cache-control": "no-store" });
-  if (body === BUSY_MARKER) return json(JSON.stringify({ error: "busy" }), 429, { "cache-control": "no-store", "retry-after": String(BUSY_TTL * 3) });
-  if (body === null || body === FAILURE_MARKER) return err(502, "upstream unavailable");
-  return json(body, 200, { "x-cache": state, "cache-control": state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}` });
+  if (body === NOT_FOUND_MARKER)
+    return json(JSON.stringify({ error: "token not found" }), 404, {
+      "cache-control": "no-store",
+    });
+  if (body === PLAN_MARKER)
+    return json(JSON.stringify({ error: "not on plan" }), 403, {
+      "cache-control": "no-store",
+    });
+  if (body === BUSY_MARKER)
+    return json(JSON.stringify({ error: "busy" }), 429, {
+      "cache-control": "no-store",
+      "retry-after": String(BUSY_TTL * 3),
+    });
+  if (body === null || body === FAILURE_MARKER)
+    return err(502, "upstream unavailable");
+  return json(body, 200, {
+    "x-cache": state,
+    "cache-control":
+      state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}`,
+  });
 }
 
 type State = "HIT" | "MISS" | "SHARED" | "STALE";
@@ -198,19 +354,33 @@ type Refreshed = { body: string | null; state: State };
 const inFlight = new Map<string, Promise<Refreshed>>();
 
 const cached = async (env: Env, key: string, after: number) =>
-  (await env.DB.prepare("SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2").bind(key, after).first<{ body: string }>())?.body ?? null;
+  (
+    await env.DB.prepare(
+      "SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2",
+    )
+      .bind(key, after)
+      .first<{ body: string }>()
+  )?.body ?? null;
 
 // This isolate's lease when it alone may call upstream for this key now, or null. Any doubt is a no: the quota comes
 // first. None is given while a fresh answer is stored, or when D1 took so long to say yes that the call could outlast
 // the lease and run beside the next one (Codex prices r2 F1).
-async function takeLease(env: Env, key: string, now: number): Promise<string | null> {
+async function takeLease(
+  env: Env,
+  key: string,
+  now: number,
+): Promise<string | null> {
   const lease = crypto.randomUUID();
   try {
     const r = await env.DB.prepare(
       `INSERT INTO cache (key, body, expires_at) SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM cache WHERE key = ?5 AND expires_at > ?4)
        ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3 WHERE cache.expires_at <= ?4`,
-    ).bind(`lease:${key}`, lease, now + LEASE, now, key).run();
-    return r.meta?.changes === 1 && Date.now() / 1000 < now + LEASE - CALL_MAX ? lease : null;
+    )
+      .bind(`lease:${key}`, lease, now + LEASE, now, key)
+      .run();
+    return r.meta?.changes === 1 && Date.now() / 1000 < now + LEASE - CALL_MAX
+      ? lease
+      : null;
   } catch (e) {
     console.error(`[proxy] lease failed: ${(e as Error)?.name}`);
     return null;
@@ -218,13 +388,28 @@ async function takeLease(env: Env, key: string, now: number): Promise<string | n
 }
 
 // Stores an answer, unless another isolate has taken the key over since: its answer is newer.
-const store = (env: Env, key: string, body: string, expires: number, lease: string) =>
+const store = (
+  env: Env,
+  key: string,
+  body: string,
+  expires: number,
+  lease: string,
+) =>
   env.DB.prepare(
     `INSERT INTO cache (key, body, expires_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM cache WHERE key = ?4 AND body = ?5)
      ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3`,
-  ).bind(key, body, expires, `lease:${key}`, lease).run();
+  )
+    .bind(key, body, expires, `lease:${key}`, lease)
+    .run();
 
-async function refresh(env: Env, route: string, built: Built, key: string, now: number, fetchImpl?: typeof fetch): Promise<Refreshed> {
+async function refresh(
+  env: Env,
+  route: string,
+  built: Built,
+  key: string,
+  now: number,
+  fetchImpl?: typeof fetch,
+): Promise<Refreshed> {
   const lease = await takeLease(env, key, now);
   if (lease) {
     // Pruning runs on every open-route refresh, called or refused, so lookups over budget cannot outgrow it.
@@ -232,16 +417,28 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
     if (built.open && !(await takeBudget(env))) {
       // Others asking meanwhile get the 429 too. No call was made, so the lease is given back: a retry once the
       // marker has run out asks the budget again instead of waiting on a lease that guards nothing (adversary r1).
-      try { await store(env, key, BUSY_MARKER, now + BUSY_TTL, lease); } catch { /* the 429 still goes out */ }
       try {
-        await env.DB.prepare("DELETE FROM cache WHERE key = ?1 AND body = ?2").bind(`lease:${key}`, lease).run();
-      } catch { /* the lease runs out by itself */ }
+        await store(env, key, BUSY_MARKER, now + BUSY_TTL, lease);
+      } catch {
+        /* the 429 still goes out */
+      }
+      try {
+        await env.DB.prepare("DELETE FROM cache WHERE key = ?1 AND body = ?2")
+          .bind(`lease:${key}`, lease)
+          .run();
+      } catch {
+        /* the lease runs out by itself */
+      }
       return { body: BUSY_MARKER, state: "MISS" };
     }
-    return { body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl), state: "MISS" };
+    return {
+      body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl),
+      state: "MISS",
+    };
   }
   const stale = await cached(env, key, now - STALE_OK);
-  if (stale !== null && !isMarker(stale)) return { body: stale, state: "STALE" };
+  if (stale !== null && !isMarker(stale))
+    return { body: stale, state: "STALE" };
   for (let i = 0; i < WAITS; i++) {
     await new Promise((r) => setTimeout(r, WAIT_MS));
     const body = await cached(env, key, now);
@@ -259,13 +456,25 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
 async function takeBudget(env: Env): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   try {
-    for (const [span, limit, sliding] of [[60, OPEN_BUDGET.perMinute, true], [86400, OPEN_BUDGET.perDay, false]] as const) {
+    for (const [span, limit, sliding] of [
+      [60, OPEN_BUDGET.perMinute, true],
+      [86400, OPEN_BUDGET.perDay, false],
+    ] as const) {
       const slot = Math.floor(now / span);
-      const prev = sliding ? `COALESCE((SELECT CAST(body AS INTEGER) FROM cache WHERE key = ?4), 0)` : "0";
+      const prev = sliding
+        ? `COALESCE((SELECT CAST(body AS INTEGER) FROM cache WHERE key = ?4), 0)`
+        : "0";
       const r = await env.DB.prepare(
         `INSERT INTO cache (key, body, expires_at) SELECT ?1, '1', ?2 WHERE ${prev} < ?3
          ON CONFLICT(key) DO UPDATE SET body = CAST(CAST(body AS INTEGER) + 1 AS TEXT) WHERE CAST(cache.body AS INTEGER) + ${prev} < ?3`,
-      ).bind(`budget:${span}:${slot}`, (slot + 1) * span + span, limit, ...(sliding ? [`budget:${span}:${slot - 1}`] : [])).run();
+      )
+        .bind(
+          `budget:${span}:${slot}`,
+          (slot + 1) * span + span,
+          limit,
+          ...(sliding ? [`budget:${span}:${slot - 1}`] : []),
+        )
+        .run();
       if (r.meta?.changes !== 1) return false;
     }
     return true;
@@ -276,32 +485,71 @@ async function takeBudget(env: Env): Promise<boolean> {
 }
 
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
-async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, lease: string, fetchImpl?: typeof fetch): Promise<string | null> {
+async function fetchAndCache(
+  env: Env,
+  route: string,
+  built: Built,
+  key: string,
+  now: number,
+  lease: string,
+  fetchImpl?: typeof fetch,
+): Promise<string | null> {
   let body: string;
   try {
     const json = await cgGet(env, built.path, built.params, fetchImpl);
     // An error can come with status 200; it is not an answer to keep (Codex prices r2 F7).
-    if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
+    if (
+      typeof json !== "object" ||
+      json === null ||
+      "error" in json ||
+      "errors" in json ||
+      "status" in json
+    )
+      throw new UpstreamError("parse");
     body = JSON.stringify(json);
   } catch (e) {
     // An open route asking about a token CoinGecko does not have gets a 404: that is an answer, not a failure.
-    if (built.open && e instanceof UpstreamError && e.kind === "status" && e.status === 404) {
-      try { await store(env, key, NOT_FOUND_MARKER, now + NOT_FOUND_TTL, lease); } catch { /* still answered */ }
+    if (
+      built.open &&
+      e instanceof UpstreamError &&
+      e.kind === "status" &&
+      e.status === 404
+    ) {
+      try {
+        await store(env, key, NOT_FOUND_MARKER, now + NOT_FOUND_TTL, lease);
+      } catch {
+        /* still answered */
+      }
       return NOT_FOUND_MARKER;
     }
-    if (built.plan && e instanceof UpstreamError && e.kind === "status" && (e.status === 401 || e.status === 403)) {
-      try { await store(env, key, PLAN_MARKER, now + PLAN_TTL, lease); } catch { /* still answered */ }
+    if (
+      built.plan &&
+      e instanceof UpstreamError &&
+      e.kind === "status" &&
+      (e.status === 401 || e.status === 403)
+    ) {
+      try {
+        await store(env, key, PLAN_MARKER, now + PLAN_TTL, lease);
+      } catch {
+        /* still answered */
+      }
       try {
         await env.DB.prepare(
           "INSERT INTO cache (key, body, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET body=?2, expires_at=?3",
-        ).bind(PLAN_KEY, PLAN_MARKER, now + PLAN_TTL).run();
-      } catch { /* the token's own marker still holds */ }
+        )
+          .bind(PLAN_KEY, PLAN_MARKER, now + PLAN_TTL)
+          .run();
+      } catch {
+        /* the token's own marker still holds */
+      }
       return PLAN_MARKER;
     }
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {
       await store(env, key, FAILURE_MARKER, now + FAILURE_TTL, lease);
-    } catch { /* the failure is already being reported */ }
+    } catch {
+      /* the failure is already being reported */
+    }
     return null;
   }
   try {
@@ -315,6 +563,12 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
 
 async function prune(env: Env, now: number): Promise<void> {
   try {
-    await env.DB.prepare("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE expires_at < ?1 LIMIT ?2)").bind(now - PRUNE_AFTER, PRUNE_ROWS).run();
-  } catch { /* pruning is housekeeping */ }
+    await env.DB.prepare(
+      "DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE expires_at < ?1 LIMIT ?2)",
+    )
+      .bind(now - PRUNE_AFTER, PRUNE_ROWS)
+      .run();
+  } catch {
+    /* pruning is housekeeping */
+  }
 }

@@ -36,11 +36,29 @@ export function looksLikeAddress(raw: string): boolean {
   }
   return bytes === 32
 }
+// A name or symbol to search: any name a token can have, with an apostrophe, an ampersand or an emoji (adversary r11).
+// Invisible characters (controls, zero-width marks, lone surrogates) are dropped, spaces collapsed, a leading $ dropped,
+// letters lower-cased, and a name longer than MAX_QUERY_CHARS is searched by its start. Refused only when under 2
+// characters are left, or nothing but ASCII punctuation. It travels as one encoded query value, never as URL syntax.
+export const MAX_QUERY_CHARS = 64
+const visible = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0
+  return !(
+    c < 0x20 ||
+    (c >= 0x7f && c <= 0x9f) ||
+    c === 0xad ||
+    (c >= 0x200b && c <= 0x200f) ||
+    (c >= 0x202a && c <= 0x202e) ||
+    (c >= 0x2060 && c <= 0x2064) ||
+    c === 0xfeff ||
+    (c >= 0xd800 && c <= 0xdfff)
+  )
+}
 export function searchText(raw: string): string | null {
-  const t = raw.trim().replace(/\s+/g, ' ')
+  const t = [...raw].filter(visible).join('').trim().replace(/\s+/g, ' ')
   if (looksLikeAddress(t)) return t
-  const q = t.replace(/^\$/, '').toLowerCase()
-  return /^[a-z0-9][a-z0-9 ._-]{1,31}$/.test(q) ? q : null
+  const q = [...t.replace(/^\$/, '').toLowerCase()].slice(0, MAX_QUERY_CHARS).join('').trim()
+  return [...q].length >= 2 && !/^[\s!-/:-@[-`{-~]*$/.test(q) ? q : null
 }
 
 export function useTokenSearch(query: string | null) {

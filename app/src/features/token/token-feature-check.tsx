@@ -260,8 +260,9 @@ function Report({ address }: { address: string }) {
 // never says anything before every check it counts has come back.
 function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: TokenMarket; now: number }) {
   const c = usePalette()
-  // A copy can share the symbol or only the name, so both are searched (adversary r3). One that cannot be searched,
-  // or a search that failed, leaves the look-alike check not reported rather than passed.
+  // A copy can share the symbol or only the name, so both are searched (adversary r3). A bigger token found by either
+  // is flagged even when the other could not be searched or failed (adversary r11); but a pass needs both, so a missing
+  // or failed one otherwise leaves the check not reported.
   const asQuery = (s: string) => {
     const t = searchText(s)
     return t && !looksLikeAddress(t) ? t : null
@@ -270,22 +271,32 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   const nameQuery = asQuery(m.name)
   const bySymbol = useTokenSearch(symbolQuery)
   const byName = useTokenSearch(nameQuery === symbolQuery ? null : nameQuery)
-  const searches = nameQuery === symbolQuery ? [bySymbol] : [bySymbol, byName]
-  const copy =
-    !symbolQuery || !nameQuery || searches.some((s) => s.error)
-      ? lookalike(m, null)
-      : searches.every((s) => s.data)
-        ? lookalike(
-            m,
-            searches.flatMap((s) => s.data ?? []),
-          )
-        : undefined
+  const searches = [symbolQuery ? bySymbol : null, nameQuery && nameQuery !== symbolQuery ? byName : null].filter(
+    (s) => s !== null,
+  )
+  const partial = !symbolQuery || !nameQuery || searches.some((s) => s.error)
+  const found = searches.some((s) => s.data)
+    ? lookalike(
+        m,
+        searches.flatMap((s) => s.data ?? []),
+      )
+    : null
+  const copy = searches.some((s) => s.isPending && !s.error)
+    ? undefined
+    : found && (!partial || found.tone === 'bad')
+      ? found
+      : lookalike(m, null)
   const searchError = searches.find((s) => s.error)?.error ?? null
   const i: TokenInfo | null = info.data ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
   const listed = top.data && top.data !== 'not-on-plan' ? listedShare(top.data.holders) : null
-  const cs = checks(m, i, now, copy, listed)
+  // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
+  const cs = checks(m, i, now, copy, listed).map((x) =>
+    info.isPending && INFO_ROWS.includes(x.title)
+      ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
+      : x,
+  )
   const checking = info.isPending || !copy || top.isPending
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
@@ -506,13 +517,16 @@ function Summary({ m }: { m: TokenMarket }) {
   )
 }
 
-function CheckRow({ check, last }: { check: Check; last: boolean }) {
+// The checks built from the safety details (token-report.ts checks), shown as loading while those are on their way.
+const INFO_ROWS = ['Mint authority', 'Freeze authority', 'Honeypot check', 'Holder concentration']
+
+function CheckRow({ check, last }: { check: Check & { loading?: boolean }; last: boolean }) {
   const c = usePalette()
   const mark = check.tone === 'bad' ? '!' : check.tone === 'good' ? '✓' : '?'
   return (
     <View
       accessible
-      accessibilityLabel={`${check.tone === 'bad' ? 'Warning' : check.tone === 'good' ? 'Passed' : 'Not reported'}: ${check.title}. ${check.detail}`}
+      accessibilityLabel={`${check.loading ? 'Loading' : check.tone === 'bad' ? 'Warning' : check.tone === 'good' ? 'Passed' : 'Not reported'}: ${check.title}. ${check.detail}`}
       style={{
         borderBottomColor: c.line,
         borderBottomWidth: last ? 0 : 1,
