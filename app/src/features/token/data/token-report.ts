@@ -906,16 +906,22 @@ export function closedWeek(cs: Candle[], readAt: number): Candle[] {
   const last = closed[closed.length - 1]
   return last ? closed.filter((c) => c.t > last.t - 7 * DAY_MS) : closed
 }
-// The closed candles stop more than one candle before the read, yet the answer has a later candle (the open one): the
-// candles between are missing from CoinGecko's answer, not hours without trading (adversary r38).
-export function cutShort(all: Candle[], closed: Candle[], readAt: number): boolean {
+// A week that cannot be shown because CoinGecko's answer misses candles, not because the pool traded too little: a hole
+// between the closed candles, however few there are (adversary r39), or closed candles that stop before the newest one
+// that had closed by the read while the answer has a later one, the open one (adversary r38).
+export function historyGap(all: Candle[], closed: Candle[], readAt: number): boolean {
   const last = closed[closed.length - 1]
-  return !!last && readAt - last.t > 2 * CANDLE_MS && all.some((c) => c.t > last.t + CANDLE_MS && c.t <= readAt)
+  if (!last) return false
+  if (closed.length < Math.round((last.t - closed[0]!.t) / CANDLE_MS) + 1) return true
+  return newestMissing(last.t, readAt) && all.some((c) => c.t > last.t + CANDLE_MS && c.t <= readAt)
 }
+// The newest closed candle starts at least two candles before the read: the one after it had closed too, at the read
+// itself included (adversary r39).
+const newestMissing = (t: number, readAt: number) => readAt - t >= 2 * CANDLE_MS
 export function chartStats(all: Candle[], now?: number, createdAt?: string | null): ChartStats | null {
   const cs = now === undefined ? all : untilNow(all, now)
   if (cs.length < MIN_CANDLES) return null
-  if (now !== undefined && now - cs[cs.length - 1]!.t > 2 * CANDLE_MS) return null
+  if (now !== undefined && newestMissing(cs[cs.length - 1]!.t, now)) return null
   // Empty intervals come back as flat candles with no volume: a week of them is no trading to read (adversary r4).
   if (!cs.some((c) => c.volume > 0)) return null
   const high = Math.max(...cs.map((c) => c.high))
