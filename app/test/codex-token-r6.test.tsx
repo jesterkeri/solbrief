@@ -111,7 +111,7 @@ test('1: one wallet with its share missing does not bring back a 64.7% warning t
   expect(await screen.findByText(/CoinGecko’s answers disagree: the 10 largest wallets listed below hold/)).toBeTruthy()
   stub(routes(one(null)) as never)
   await retryHolders()
-  expect(await screen.findByText(/the last complete one disagreed with its summary/)).toBeTruthy()
+  expect(await screen.findByText(/its holder lists disagreed with its summary/)).toBeTruthy()
   expect(screen.queryByText('A few wallets hold most of it')).toBeNull()
   expect(screen.queryByText(/^\d+ warning signs?$/)).toBeNull()
 })
@@ -122,7 +122,7 @@ test('1: one wallet with its share given is fewer wallets than before, so the di
   expect(await screen.findByText(/CoinGecko’s answers disagree: the 10 largest wallets listed below hold/)).toBeTruthy()
   stub(routes(one('4')) as never)
   await retryHolders()
-  expect(await screen.findByText(/the last complete one disagreed with its summary/)).toBeTruthy()
+  expect(await screen.findByText(/its holder lists disagreed with its summary/)).toBeTruthy()
   expect(screen.queryByText('A few wallets hold most of it')).toBeNull()
 })
 
@@ -137,7 +137,7 @@ test('1: one wallet with its share missing does not bring back a count of 8 the 
   ).toBeTruthy()
   stub(routes(one(null), i) as never)
   await retryHolders()
-  expect(await screen.findByText(/the last complete one disagreed with its summary/)).toBeTruthy()
+  expect(await screen.findByText(/its holder lists disagreed with its summary/)).toBeTruthy()
   expect(screen.queryByText(/Only 8 wallets hold it/)).toBeNull()
   // The Market table's holder count row (label "Holders", value "8").
   expect(screen.queryByText('8')).toBeNull()

@@ -435,8 +435,13 @@ export function checks(
   copy?: Check,
   listedTop10: number | null = null,
   listedWallets: number | null = null,
+  namedWallets: number | null = listedWallets,
 ): Check[] {
-  return [...infoChecks(info, listedTop10, listedWallets), ...marketChecks(m, now), ...(copy ? [copy] : [])]
+  return [
+    ...infoChecks(info, listedTop10, listedWallets, namedWallets),
+    ...marketChecks(m, now),
+    ...(copy ? [copy] : []),
+  ]
 }
 
 const missing = (title: string): Check => ({ detail: 'CoinGecko did not report this.', title, tone: 'unknown' })
@@ -450,7 +455,10 @@ export const marketMissing = (): Check[] => MARKET_ROWS.map(missing)
 export function infoChecks(
   info: TokenInfo | null,
   listedTop10: number | null = null,
+  // How many wallets the list read with `listedTop10` names; and the most wallets any top-holders answer named, which
+  // the holder count can never be below (Codex token r7, 1).
   listedWallets: number | null = null,
+  namedWallets: number | null = listedWallets,
 ): Check[] {
   const out: Check[] = []
   if (!info)
@@ -515,9 +523,9 @@ export function infoChecks(
                 title: 'Holder concentration',
                 tone: 'unknown',
               }
-            : holderClash(holderCount, listedWallets)
+            : holderClash(holderCount, namedWallets)
               ? {
-                  detail: `CoinGecko’s answers disagree: ${listedWallets} wallets are listed below, more than the ${holderCount} holders it counts.`,
+                  detail: `CoinGecko’s answers disagree: ${namedWallets} wallets are listed below, more than the ${holderCount} holders it counts.`,
                   title: 'Holder concentration',
                   tone: 'unknown',
                 }
@@ -1095,14 +1103,18 @@ export function listedShare(holders: Holder[]): number | null {
 // and r6, 3). After a complete answer, a later one that is incomplete, or lists fewer wallets, keeps the earlier
 // observation whole, still marked incomplete: a disagreement that one showed is not undone, and it passes nothing
 // (Codex token r6, 1).
-export type HolderEvidence = { incomplete: boolean; share: number | null; wallets: number | null }
+// `named` is separate: every different wallet an answer names is a holder, with or without its share, so the most any
+// answer named is the fewest holders there are, and it is checked against the holder count even when the answer is
+// incomplete (Codex token r7, 1). `wallets` stays the count read together with `share`.
+export type HolderEvidence = { incomplete: boolean; named: number | null; share: number | null; wallets: number | null }
 export type HolderList = { evidence?: HolderEvidence; holders: Holder[]; updatedAt: string | null }
 
 function ownEvidence(holders: Holder[]): HolderEvidence {
   const share = holders.length ? listedShare(holders) : null
+  const named = holders.length ? listedWalletCount(holders) : null
   return share === null
-    ? { incomplete: true, share: null, wallets: null }
-    : { incomplete: false, share, wallets: listedWalletCount(holders) }
+    ? { incomplete: true, named, share: null, wallets: null }
+    : { incomplete: false, named, share, wallets: named }
 }
 
 export function holderEvidence(list: HolderList): HolderEvidence {
@@ -1110,7 +1122,7 @@ export function holderEvidence(list: HolderList): HolderEvidence {
 }
 
 // The next top-holders answer, with the evidence it compares by: its own when it is complete and lists no fewer
-// wallets than the earlier observation, else that observation, whole.
+// wallets than any earlier answer named, else the earlier share observation, whole, with the most wallets either named.
 export function carryHolderEvidence<T>(earlier: unknown, next: T): T {
   const asList = (v: unknown): HolderList | null =>
     v !== null && typeof v === 'object' && Array.isArray((v as HolderList).holders) ? (v as HolderList) : null
@@ -1119,9 +1131,10 @@ export function carryHolderEvidence<T>(earlier: unknown, next: T): T {
   if (!was || !now) return next
   const own = ownEvidence(now.holders)
   const before = holderEvidence(was)
-  if (before.wallets === null) return next
-  if (own.incomplete || own.wallets! < before.wallets)
-    now.evidence = { incomplete: true, share: before.share, wallets: before.wallets }
+  const named = Math.max(own.named ?? 0, before.named ?? 0) || null
+  // Fewer wallets than an earlier answer named: this list is not the whole top of the holders either.
+  if (own.incomplete || (before.named !== null && own.wallets! < before.named))
+    now.evidence = { incomplete: true, named, share: before.share, wallets: before.wallets }
   return next
 }
 

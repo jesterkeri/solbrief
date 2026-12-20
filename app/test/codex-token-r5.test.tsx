@@ -115,7 +115,7 @@ test('2: an empty holders list does not bring back a count of 8 that the last li
   ).toBeTruthy()
   stub({ ...routes, holders: [empty()] } as never)
   await retryHolders()
-  expect(await screen.findByText(/the last complete one disagreed with its summary/)).toBeTruthy()
+  expect(await screen.findByText(/its holder lists disagreed with its summary/)).toBeTruthy()
   expect(screen.queryByText(/Only 8 wallets hold it/)).toBeNull()
   // The Market table's holder count row (label "Holders", value "8").
   expect(screen.queryByText('8')).toBeNull()
@@ -134,7 +134,7 @@ test('2: a holders list without shares does not bring back a 64.7% warning that 
   expect(await screen.findByText(/CoinGecko’s answers disagree: the 10 largest wallets listed below hold/)).toBeTruthy()
   stub({ ...routes, holders: [noShares()] } as never)
   await retryHolders()
-  expect(await screen.findByText(/the last complete one disagreed with its summary/)).toBeTruthy()
+  expect(await screen.findByText(/its holder lists disagreed with its summary/)).toBeTruthy()
   expect(screen.queryByText('A few wallets hold most of it')).toBeNull()
   expect(screen.queryByText(/^\d+ warning signs?$/)).toBeNull()
 })

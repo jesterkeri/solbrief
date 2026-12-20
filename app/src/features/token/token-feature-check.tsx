@@ -295,13 +295,14 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   const ev = held ? holderEvidence(held) : null
   const listed = ev?.share ?? null
   const wallets = ev?.wallets ?? null
+  const named = ev?.named ?? null
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
   // The holder history is checked against the last safety details that loaded, also after a failed retry: a count
   // they contradicted is not brought back by a read that failed (adversary r43). Used for that check only.
   const lastInfo: TokenInfo | null = info.data ?? null
   const checking = info.isPending || top.isPending
-  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error, ev?.incomplete), ...marketMissing()]
+  const cs = [...unlisted(infoChecks(i, listed, wallets, named), top.error, ev?.incomplete), ...marketMissing()]
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
     : verdict(cs)
@@ -368,7 +369,9 @@ function Loaded({
     return t && !looksLikeAddress(t) ? t : null
   }
   const symbolQuery = asQuery(m.symbol)
-  const nameQuery = asQuery(m.name)
+  // A name the market answer did not give is not searched as the symbol standing in for it: the name search is then
+  // missing, so the check cannot pass, though a copy the symbol search shows still warns (Codex token r7, 2).
+  const nameQuery = m.unnamed ? null : asQuery(m.name)
   const bySymbol = useTokenSearch(symbolQuery)
   const byName = useTokenSearch(nameQuery === symbolQuery ? null : nameQuery)
   const searches = [symbolQuery ? bySymbol : null, nameQuery && nameQuery !== symbolQuery ? byName : null].filter(
@@ -403,9 +406,10 @@ function Loaded({
   const ev = held ? holderEvidence(held) : null
   const listed = ev?.share ?? null
   const wallets = ev?.wallets ?? null
+  const named = ev?.named ?? null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
   // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
-  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error, ev?.incomplete).map((x) =>
+  const cs = unlisted(checks(m, i, now, copy, listed, wallets, named), top.error, ev?.incomplete).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
       : top.isPending && HOLDER_ROWS.includes(x.title)
@@ -484,7 +488,7 @@ function Loaded({
         countPending={info.isPending}
         worth={m.fdvUsd ?? m.marketCapUsd}
       />
-      <Facts info={i} m={m} now={now} wallets={wallets} />
+      <Facts info={i} m={m} now={now} wallets={named} />
       <CoinGeckoCredit style={{ color: c.ink3, fontSize: 13 }} />
       <Body muted>
         {i?.gtScore !== null && i?.gtScore !== undefined
@@ -628,31 +632,29 @@ const comparedOf = <T,>(q: { data: T | 'not-on-plan' | undefined }): T | null =>
 const shownValue = (v: number | null, worth: number | null) =>
   v === null || (worth !== null && v > worth * 1.01) ? null : usd(v)
 
-// The top holders did not load (first try or a retry): the summary's top-10 share cannot be checked against them, and
-// an earlier list that disagreed with it is not resolved by a failed read, so a pass is not reported. A warning stays
-// (Codex token r3, 1). The same when the latest answer loaded but is incomplete (no wallets, a missing share, or fewer
-// wallets than the one before), so it gives nothing to compare, first answer or not (Codex token r5, 2; r6, 1 and 3).
+// The top holders did not load (first try or a retry), or the latest answer is incomplete (no wallets, a missing share,
+// or fewer wallets than an earlier one named), first answer or not: the summary cannot be checked against them, so the
+// holder check is not reported, whatever the summary says: a pass, a warning (Codex token r7, 3) or a disagreement an
+// earlier list showed, which a failed or incomplete read does not undo (Codex token r3, 1; r4, 1; r5, 2; r6, 1 and 3).
+// An explicit plan refusal is not a failed read: the summary is all there is, and its rows stand.
 const unlisted = (cs: Check[], failed: unknown, incomplete = false): Check[] =>
   failed || incomplete
     ? cs.map((x) =>
-        HOLDER_ROWS.includes(x.title) && x.tone === 'good'
-          ? {
-              detail: failed
-                ? 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.'
-                : 'CoinGecko’s latest top holders list is incomplete (no wallets, a missing share, or fewer wallets than before), so its top-10 share could not be checked against it.',
+        !HOLDER_ROWS.includes(x.title) || x.detail === 'CoinGecko did not report this.'
+          ? x
+          : {
+              detail: x.detail.startsWith('CoinGecko’s answers disagree')
+                ? failed
+                  ? 'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.'
+                  : 'CoinGecko’s latest top holders list is incomplete, and its holder lists disagreed with its summary, so this is not reported.'
+                : `${
+                    failed
+                      ? 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.'
+                      : 'CoinGecko’s latest top holders list is incomplete (no wallets, a missing share, or fewer wallets than before), so its top-10 share could not be checked against it.'
+                  }${x.tone === 'bad' ? ` Its summary says: ${x.detail}` : ''}`,
               title: 'Holder concentration',
               tone: 'unknown',
-            }
-          : // A disagreement found with the last list that loaded: that list is no longer shown (Codex token r4, 1).
-            HOLDER_ROWS.includes(x.title) && x.detail.startsWith('CoinGecko’s answers disagree')
-            ? {
-                detail: failed
-                  ? 'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.'
-                  : 'CoinGecko’s latest top holders list is incomplete, and the last complete one disagreed with its summary, so this is not reported.',
-                title: 'Holder concentration',
-                tone: 'unknown',
-              }
-            : x,
+            },
       )
     : cs
 
@@ -729,9 +731,9 @@ function Holders({
   // the trend's headline, as it does in the Market table (adversary r43).
   const held = comparedOf(top)
   const list = held?.holders ?? null
-  // The wallets the last answer with any listed: an answer that lists none does not undo what that one showed (Codex
-  // token r5, 2).
-  const listedWallets = held ? holderEvidence(held).wallets : null
+  // The most wallets any answer named, shares or not: an answer that lists fewer does not undo what an earlier one
+  // showed (Codex token r5, 2; r7, 1).
+  const listedWallets = held ? holderEvidence(held).named : null
   // The same count the Market table leaves out (adversary r15, r33) is not shown as the trend's headline either
   // (Codex token r2, 5).
   const countBad = countImpossible || holderClash(count, listedWallets)
