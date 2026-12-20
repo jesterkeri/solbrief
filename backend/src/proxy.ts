@@ -470,12 +470,16 @@ async function refresh(
     // Pruning and the budget are D1 writes too: when they were slow enough that the call could outlive the lease,
     // another isolate may take the key while it runs, so no call is made (adversary r20). The answer is then what
     // anyone without the lease gets.
-    if (Date.now() / 1000 < now + LEASE - CALL_MAX)
+    if (Date.now() / 1000 < now + LEASE - CALL_MAX) {
+      // Dated when the call goes out, after those writes, not when the request arrived: a candle that closed while
+      // D1 was slow had closed by the read (adversary r38). The saved copy is dated the same way.
+      const readAt = Math.floor(Date.now() / 1000);
       return {
-        body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl),
-        readAt: now,
+        body: await fetchAndCache(env, route, built, key, readAt, lease, fetchImpl),
+        readAt,
         state: "MISS",
       };
+    }
   }
   const stale = await env.DB.prepare(
     "SELECT body, expires_at FROM cache WHERE key = ?1 AND expires_at > ?2",

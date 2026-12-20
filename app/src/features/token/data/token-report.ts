@@ -906,6 +906,12 @@ export function closedWeek(cs: Candle[], readAt: number): Candle[] {
   const last = closed[closed.length - 1]
   return last ? closed.filter((c) => c.t > last.t - 7 * DAY_MS) : closed
 }
+// The closed candles stop more than one candle before the read, yet the answer has a later candle (the open one): the
+// candles between are missing from CoinGecko's answer, not hours without trading (adversary r38).
+export function cutShort(all: Candle[], closed: Candle[], readAt: number): boolean {
+  const last = closed[closed.length - 1]
+  return !!last && readAt - last.t > 2 * CANDLE_MS && all.some((c) => c.t > last.t + CANDLE_MS && c.t <= readAt)
+}
 export function chartStats(all: Candle[], now?: number, createdAt?: string | null): ChartStats | null {
   const cs = now === undefined ? all : untilNow(all, now)
   if (cs.length < MIN_CANDLES) return null
@@ -1061,12 +1067,14 @@ export function parseHolderChart(body: unknown, address: string): HolderPoint[] 
 // before the answer arrived, or its newest count is more than 1.5 times off the count in the token's details
 // (adversary r16).
 // `atLeast`: the fewest holders the same token's holder shares and holder list need. A newest count under it cannot be
-// true, whichever answer gave it (Codex token r3, 5).
+// true, whichever answer gave it (Codex token r3, 5). `top10`: the top-10 share from the same answer, held to the
+// newest count by the same rule as the details' own count (adversary r38).
 export function holderHistoryProblem(
   ps: HolderPoint[],
   at: number,
   count: number | null,
   atLeast: number | null = null,
+  top10: number | null = null,
 ): string | null {
   const last = ps[ps.length - 1]
   if (!last) return null
@@ -1081,7 +1089,10 @@ export function holderHistoryProblem(
   // The same unfilled snapshot earlier on would be drawn as a drop to 0 or read as "from 0" (adversary r23).
   if (ps.some((p) => !(p.count >= 1)))
     return 'CoinGecko’s holder history has a day with no holders counted, so no trend is shown.'
-  if (atLeast !== null && last.count < atLeast)
+  if (
+    (atLeast !== null && last.count < atLeast) ||
+    holderCountImpossible({ count: last.count, top10Pct: top10, updatedAt: null })
+  )
     return 'CoinGecko’s holder history disagrees with its own holder shares, so no trend is shown.'
   if (count !== null && count > 0 && last.count > 0 && Math.max(count / last.count, last.count / count) > 1.5)
     return 'CoinGecko’s holder history does not match its holder count for this token, so no trend is shown.'

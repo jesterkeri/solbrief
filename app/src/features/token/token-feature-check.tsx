@@ -51,6 +51,7 @@ import {
   lookalike,
   share,
   closedWeek,
+  cutShort,
   sincePoolOpened,
   type Check,
   type TokenHit,
@@ -332,6 +333,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
         address={address}
         count={i?.holders?.count ?? null}
         atLeast={i?.holders?.walletsAtLeast ?? null}
+        top10={i?.holders?.top10Pct ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
         worth={null}
@@ -462,6 +464,7 @@ function Loaded({
         address={m.address}
         count={i?.holders?.count ?? null}
         atLeast={i?.holders?.walletsAtLeast ?? null}
+        top10={i?.holders?.top10Pct ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
         worth={m.fdvUsd ?? m.marketCapUsd}
@@ -507,10 +510,17 @@ function Week({ m }: { m: TokenMarket }) {
     // r3, 4). A Worker that does not say falls back to when the answer arrived.
     const readAt = chart.data && chart.data !== 'not-on-plan' ? chart.data.readAt : undefined
     const at = readAt ?? saved ?? serverTime(chart.dataUpdatedAt)
-    const candles =
-      chart.data && chart.data !== 'not-on-plan' ? closedWeek(sincePoolOpened(chart.data, pool.createdAt), at) : null
+    const all = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
+    const candles = all ? closedWeek(all, at) : null
     const s = candles ? chartStats(candles, at, pool.createdAt) : null
-    if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
+    if (all && candles && !s && cutShort(all, candles, at))
+      body = (
+        <Body muted>
+          {`Part of CoinGecko's 7-day history for this pool is missing, so its line and its 7-day high are not shown.`}
+        </Body>
+      )
+    else if (!candles || !s)
+      body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else {
       // The last close and the token's price far apart: the price moved sharply since or one answer is wrong. The week
       // is still shown, with its last close dated, never called the price now (Codex token r1, 12).
@@ -650,6 +660,7 @@ function Holders({
   count,
   countImpossible,
   countPending,
+  top10,
   worth,
 }: {
   address: string
@@ -659,6 +670,8 @@ function Holders({
   // The holder count cannot be true beside the holder shares, so a history that agrees with it is no support either.
   countImpossible: boolean
   countPending: boolean
+  // The top 10's share from the safety details: the fewest holders it allows applies to the history's count too.
+  top10: number | null
   // What the whole token is worth (fully diluted, else market cap), when the market answer gave it.
   worth: number | null
 }) {
@@ -681,6 +694,7 @@ function Holders({
           // The history's own count is checked against the same shares and list, whichever answer counts holders
           // (Codex token r3, 5).
           Math.max(atLeast ?? 0, list ? listedWalletCount(list) : 0) || null,
+          top10,
         )
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const topAt = heldOf(top)?.staleAt
