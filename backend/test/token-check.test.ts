@@ -446,7 +446,8 @@ describe("token analytics routes: chart, holders, holderchart", () => {
       path: `/onchain/networks/solana/pools/${WSOL}/ohlcv/hour`,
       params: {
         aggregate: "4",
-        limit: "42",
+        // 43 per Codex token r3 (4): 42 closed candles and the open one, which the app leaves out.
+        limit: "43",
         currency: "usd",
         token: JUP,
         include_empty_intervals: "true",
@@ -586,7 +587,8 @@ describe("token analytics routes: chart, holders, holderchart", () => {
     );
     expect(Object.fromEntries(url.searchParams)).toEqual({
       aggregate: "4",
-      limit: "42",
+      // 43 per Codex token r3 (4): 42 closed candles and the open one, which the app leaves out.
+      limit: "43",
       currency: "usd",
       token: JUP,
       include_empty_intervals: "true",

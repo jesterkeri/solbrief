@@ -50,8 +50,8 @@ import {
   listedShare,
   lookalike,
   share,
+  closedWeek,
   sincePoolOpened,
-  untilNow,
   type Check,
   type TokenHit,
   type TokenInfo,
@@ -264,7 +264,7 @@ function Report({ address }: { address: string }) {
             : `These figures could not be refreshed just now, so they are from ${from}.`}
         </Body>
         <MainButton kind="quiet" label="Try again" onPress={() => void market.refetch()} />
-        <Loaded info={info} m={market.data} now={now} />
+        <Loaded dated info={info} m={market.data} now={now} />
       </View>
     )
   // The market answer failed, but the safety details and holders do not need it (Codex token r1, 9).
@@ -297,7 +297,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
   const checking = info.isPending || top.isPending
-  const cs = [...infoChecks(i, listed, wallets), ...marketMissing()]
+  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error), ...marketMissing()]
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
     : verdict(cs)
@@ -331,6 +331,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
       <Holders
         address={address}
         count={i?.holders?.count ?? null}
+        atLeast={i?.holders?.walletsAtLeast ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
         worth={null}
@@ -341,7 +342,18 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
 
 // The report once the market answer is in. The verdict waits for the safety details and the look-alike search, so it
 // never says anything before every check it counts has come back.
-function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: TokenMarket; now: number }) {
+function Loaded({
+  dated = false,
+  info,
+  m,
+  now,
+}: {
+  // The market figures are from `now`, an earlier read: the update failed, or the Worker served its saved copy.
+  dated?: boolean
+  info: ReturnType<typeof useTokenInfo>
+  m: TokenMarket
+  now: number
+}) {
   const c = usePalette()
   // A copy can share the symbol or only the name, so both are searched (adversary r3). A bigger token found by either
   // is flagged even when the other could not be searched or failed (adversary r11); but a pass needs both, so a missing
@@ -384,7 +396,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   const wallets = held ? listedWalletCount(held.holders) : null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
   // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
-  const cs = checks(m, i, now, copy, listed, wallets).map((x) =>
+  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
       : top.isPending && HOLDER_ROWS.includes(x.title)
@@ -399,7 +411,9 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
   const checking = info.isPending || !copy || top.isPending
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
-    : verdict(cs)
+    : dated
+      ? datedVerdict(verdict(cs), now)
+      : verdict(cs)
   return (
     <View style={{ gap: 20 }}>
       <Summary m={m} />
@@ -447,6 +461,7 @@ function Loaded({ info, m, now }: { info: ReturnType<typeof useTokenInfo>; m: To
       <Holders
         address={m.address}
         count={i?.holders?.count ?? null}
+        atLeast={i?.holders?.walletsAtLeast ?? null}
         countImpossible={holderCountImpossible(i?.holders)}
         countPending={info.isPending}
         worth={m.fdvUsd ?? m.marketCapUsd}
@@ -488,9 +503,12 @@ function Week({ m }: { m: TokenMarket }) {
     // Measured from when the answer arrived: a chart already old then has no "now" (adversary r15), and a candle
     // after it has not happened (Codex token r1, 6).
     const saved = chart.data && chart.data !== 'not-on-plan' ? chart.data.staleAt : undefined
-    const at = saved ?? serverTime(chart.dataUpdatedAt)
+    // Candles are closed or open as of when the Worker read them from CoinGecko, a saved copy included (Codex token
+    // r3, 4). A Worker that does not say falls back to when the answer arrived.
+    const readAt = chart.data && chart.data !== 'not-on-plan' ? chart.data.readAt : undefined
+    const at = readAt ?? saved ?? serverTime(chart.dataUpdatedAt)
     const candles =
-      chart.data && chart.data !== 'not-on-plan' ? untilNow(sincePoolOpened(chart.data, pool.createdAt), at) : null
+      chart.data && chart.data !== 'not-on-plan' ? closedWeek(sincePoolOpened(chart.data, pool.createdAt), at) : null
     const s = candles ? chartStats(candles, at, pool.createdAt) : null
     if (!candles || !s) body = <Body muted>Not enough trading in this pool over the last 7 days to show a week.</Body>
     else {
@@ -578,6 +596,38 @@ const heldOf = <T,>(q: { data: T | 'not-on-plan' | undefined; error: unknown }):
 const shownValue = (v: number | null, worth: number | null) =>
   v === null || (worth !== null && v > worth * 1.01) ? null : usd(v)
 
+// The top holders did not load (first try or a retry): the summary's top-10 share cannot be checked against them, and
+// an earlier list that disagreed with it is not resolved by a failed read, so a pass is not reported. A warning stays
+// (Codex token r3, 1).
+const unlisted = (cs: Check[], failed: unknown): Check[] =>
+  failed
+    ? cs.map((x) =>
+        HOLDER_ROWS.includes(x.title) && x.tone === 'good'
+          ? {
+              detail: 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.',
+              title: 'Holder concentration',
+              tone: 'unknown',
+            }
+          : x,
+      )
+    : cs
+
+// The market figures could not be updated, so the checks read figures from `at`: liquidity and trading may have
+// changed since, and the verdict says when it is from, never "right now" (Codex token r3, 2).
+function datedVerdict(v: Verdict, at: number): Verdict {
+  const when = `The market figures are from ${clock(at)} and could not be updated, so liquidity and trading now are not known.`
+  if (v.tone === 'bad') return { ...v, detail: `${v.detail} ${when}` }
+  // The name check's bound stays said (Codex token r2, 2).
+  const bounded = v.detail.includes('name check covers only')
+  if (v.tone === 'clear')
+    return {
+      detail: `${when} That does not make it safe${bounded ? ', and the name check covers only the top results of its pool search' : ''}.`,
+      title: `No warning signs as of ${clock(at)}`,
+      tone: 'unknown',
+    }
+  return { ...v, detail: `${v.detail} ${when}` }
+}
+
 const NOT_ON_PLAN = 'Not available on Sol Brief’s current CoinGecko plan.'
 
 // Figures the Worker served from its saved copy say when they were read, section by section (adversary r29).
@@ -596,12 +646,15 @@ const oldest = (...xs: (number | undefined)[]) => {
 // (adversary r19).
 function Holders({
   address,
+  atLeast,
   count,
   countImpossible,
   countPending,
   worth,
 }: {
   address: string
+  // The fewest holders the safety details' holder shares need (TokenInfo walletsAtLeast), when they say.
+  atLeast: number | null
   count: number | null
   // The holder count cannot be true beside the holder shares, so a history that agrees with it is no support either.
   countImpossible: boolean
@@ -621,7 +674,14 @@ function Holders({
     ? null
     : countBad
       ? 'CoinGecko’s holder count for this token disagrees with its own holder shares, so no trend is shown.'
-      : holderHistoryProblem(history.data, historyAt ?? serverTime(history.dataUpdatedAt), count)
+      : holderHistoryProblem(
+          history.data,
+          historyAt ?? serverTime(history.dataUpdatedAt),
+          count,
+          // The history's own count is checked against the same shares and list, whichever answer counts holders
+          // (Codex token r3, 5).
+          Math.max(atLeast ?? 0, list ? listedWalletCount(list) : 0) || null,
+        )
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
   const topAt = heldOf(top)?.staleAt
   return (

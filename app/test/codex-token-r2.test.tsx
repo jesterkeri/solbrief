@@ -112,7 +112,13 @@ test('1, holders: a failed top-holders refresh drops the earlier list from the c
   })
   expect(await screen.findByText('The top holders did not load')).toBeTruthy()
   expect(screen.queryByText(/the largest wallets listed below hold/)).toBeNull()
-  expect(await screen.findByText('No warning signs found')).toBeTruthy()
+  // Per Codex token r3 (1): the failed read does not resolve the disagreement seen before, so the holder check is not
+  // reported, never an all-clear.
+  expect(await screen.findByText('No warning signs, 1 check not reported')).toBeTruthy()
+  expect(
+    screen.getByText(/^The top holders did not load, so CoinGecko’s top-10 share could not be checked/),
+  ).toBeTruthy()
+  expect(screen.queryByText('No warning signs found')).toBeNull()
 })
 
 test('2: a search answer that leaves out a pool’s quote token is incomplete, not a pass', () => {

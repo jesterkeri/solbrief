@@ -1,5 +1,5 @@
-// The saved chart answer (jup-chart.json, 18 Dec 2026) moved in time so its newest 4-hour candle is the current one,
-// as a live answer's is. Prices and volumes are unchanged. Without it the saved answer would be days old by the time a
+// The saved chart answer (jup-chart.json, 18 Dec 2026) moved in time so its newest 4-hour candle is the one that closed
+// last, as a live answer's newest closed candle is. Prices and volumes are unchanged. Without it the saved answer would be days old by the time a
 // test runs, and the screen rightly reads no "now" from a stale chart (adversary r15).
 const CANDLE_S = 4 * 3600
 
@@ -7,7 +7,9 @@ export function freshChart<T>(saved: T): T {
   const chart = JSON.parse(JSON.stringify(saved))
   const list: number[][] = chart.data.attributes.ohlcv_list
   const newest = Math.max(...list.map((r) => r[0]!))
-  const shift = Math.floor(Date.now() / 1000 / CANDLE_S) * CANDLE_S - newest
+  // The newest saved candle becomes the last one closed: the Worker asks for 43 candles, the 42 closed ones of the week
+  // and the one still open, which the screen leaves out (Codex token r3, 4). The open one is not invented here.
+  const shift = Math.floor(Date.now() / 1000 / CANDLE_S) * CANDLE_S - CANDLE_S - newest
   chart.data.attributes.ohlcv_list = list.map((r) => [r[0]! + shift, ...r.slice(1)])
   return chart
 }

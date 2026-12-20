@@ -260,10 +260,11 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
       const t = q.get("token") ?? "";
       if (!isSolanaAddress(p) || !isSolanaAddress(t))
         throw new BadRequest("bad address");
-      // 42 candles of 4 hours = 7 days; empty intervals filled, so the candles are evenly spaced.
+      // 42 closed candles of 4 hours = 7 days, and the newest one, still open, which the app leaves out (Codex token r3,
+      // 4); empty intervals filled, so the candles are evenly spaced.
       const params = {
         aggregate: "4",
-        limit: "42",
+        limit: "43",
         currency: "usd",
         token: t,
         include_empty_intervals: "true",
@@ -328,8 +329,11 @@ export async function handleProxy(
   const now = Math.floor(Date.now() / 1000);
   // A phone must not keep prices: an answer read again from its HTTP cache would look newer than it is (Codex prices r3 F1).
   const ttl = route === "price" ? 0 : built.ttl;
-  const hit = await cached(env, key, now);
-  if (hit !== null) return answer(hit, "HIT", ttl);
+  const hit = await cachedRow(env, key, now);
+  // A saved answer says when it was read, like a fresh one: a 4-hour candle still open then is not closed by the time
+  // it is served (Codex token r3, 4).
+  if (hit !== null)
+    return answer(hit.body, "HIT", ttl, hit.expires_at - built.ttl);
   if (built.plan && (await cached(env, PLAN_KEY, now)) !== null)
     return answer(PLAN_MARKER, "HIT", ttl);
 
@@ -372,10 +376,9 @@ function answer(
     return err(502, "upstream unavailable");
   return json(body, 200, {
     "x-cache": state,
-    // An answer that ran out says when it was read (unix seconds), so it is never shown as fresh (Codex token r1, 8).
-    ...(state === "STALE" && readAt !== undefined
-      ? { "x-read-at": String(readAt) }
-      : {}),
+    // Every answer says when it was read from CoinGecko (unix seconds): one that ran out is never shown as fresh (Codex
+    // token r1, 8), and one served from the cache is judged at its read, not when it reached the phone (Codex token r3, 4).
+    ...(readAt !== undefined ? { "x-read-at": String(readAt) } : {}),
     "cache-control":
       state === "STALE" || ttl === 0 ? "no-store" : `public, max-age=${ttl}`,
   });
@@ -385,14 +388,15 @@ type State = "HIT" | "MISS" | "SHARED" | "STALE";
 type Refreshed = { body: string | null; state: State; readAt?: number };
 const inFlight = new Map<string, Promise<Refreshed>>();
 
+// A live cache row, with its expiry: answers are stored with expires_at = read time + ttl (fetchAndCache).
+const cachedRow = async (env: Env, key: string, after: number) =>
+  (await env.DB.prepare(
+    "SELECT body, expires_at FROM cache WHERE key = ?1 AND expires_at > ?2",
+  )
+    .bind(key, after)
+    .first<{ body: string; expires_at: number }>()) ?? null;
 const cached = async (env: Env, key: string, after: number) =>
-  (
-    await env.DB.prepare(
-      "SELECT body FROM cache WHERE key = ?1 AND expires_at > ?2",
-    )
-      .bind(key, after)
-      .first<{ body: string }>()
-  )?.body ?? null;
+  (await cachedRow(env, key, after))?.body ?? null;
 
 // This isolate's lease when it alone may call upstream for this key now, or null. Any doubt is a no: the quota comes
 // first. None is given while a fresh answer is stored, or when D1 took so long to say yes that the call could outlast
@@ -469,6 +473,7 @@ async function refresh(
     if (Date.now() / 1000 < now + LEASE - CALL_MAX)
       return {
         body: await fetchAndCache(env, route, built, key, now, lease, fetchImpl),
+        readAt: now,
         state: "MISS",
       };
   }
@@ -486,8 +491,13 @@ async function refresh(
     };
   for (let i = 0; i < WAITS; i++) {
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    const body = await cached(env, key, now);
-    if (body !== null) return { body, state: "SHARED" };
+    const row = await cachedRow(env, key, now);
+    if (row !== null)
+      return {
+        body: row.body,
+        readAt: row.expires_at - built.ttl,
+        state: "SHARED",
+      };
   }
   return { body: null, state: "MISS" };
 }

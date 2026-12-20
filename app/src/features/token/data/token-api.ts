@@ -89,7 +89,10 @@ const read = async (path: string, what: string) => {
 // was read (X-Read-At, in seconds), so it is never shown as a fresh read: the market (Codex token r1, 8) and every
 // other route (adversary r29). The Worker serves one to a request that finds another refreshing that copy
 // (backend/src/proxy.ts refresh()); the request that refreshes it gets the new answer or an error.
-export type Saved = { staleAt?: number }
+// Every answer also carries when the Worker read it from CoinGecko (X-Read-At), a saved copy it serves fresh (X-Cache:
+// HIT) included: whether a 4-hour candle had closed is judged at that read, not when the phone got it (Codex token r3,
+// 4).
+export type Saved = { readAt?: number; staleAt?: number }
 export type MarketRead = TokenMarket & Saved
 const STALE_NO_TIME =
   'These figures could not be refreshed just now, and the saved copy has no time, so they are not shown.'
@@ -99,6 +102,11 @@ function savedAt(res: { headers?: { get?: (name: string) => string | null } }): 
   const at = Number(res.headers.get?.('x-read-at'))
   if (!Number.isInteger(at) || at <= 0) throw new Error(STALE_NO_TIME)
   return Math.min(at * 1000, serverTime(Date.now()))
+}
+// When the Worker read this answer from CoinGecko, on its clock (never later than now); undefined when it did not say.
+function readAtOf(res: { headers?: { get?: (name: string) => string | null } }): number | undefined {
+  const at = Number(res.headers?.get?.('x-read-at'))
+  return Number.isInteger(at) && at > 0 ? Math.min(at * 1000, serverTime(Date.now())) : undefined
 }
 // The time a section's figures are from, as the screen writes it.
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
@@ -162,7 +170,9 @@ async function lookup<T extends object>(path: string, what: string, parse: (body
   try {
     const { body, res } = await read(path, what)
     const at = savedAt(res)
-    return withSaved(parse(body), at)
+    const v = withSaved(parse(body), at)
+    const readAt = readAtOf(res)
+    return readAt === undefined ? v : Object.assign(v, { readAt })
   } catch (e) {
     if (e instanceof NotFound) return null
     if (e instanceof NotOnPlan) return 'not-on-plan'

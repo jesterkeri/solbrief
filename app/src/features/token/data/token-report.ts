@@ -17,6 +17,9 @@ export type TokenHit = {
   // The sum of the pools this search answer lists for the token: never more than its real total (adversary r9).
   liquidityUsd: number | null
   name: string
+  // The pools liquidityUsd adds up, by pool id, with the reserve each was counted at: another search answer can list
+  // the same pool, read at another time (Codex token r3, 3).
+  pools?: Record<string, number | null>
   symbol: string
   // Some pool this answer lists for the token had no reported reserve, so liquidityUsd leaves it out (adversary r32).
   unreported?: boolean
@@ -188,8 +191,9 @@ export function parseSearch(body: unknown, query?: string): TokenHit[] {
           [quote!, qt],
         ] as const)
       : ([[base, t]] as const)) {
-      const seen = out.get(address) ?? { address, liquidityUsd: null, ...tok }
+      const seen = out.get(address) ?? { address, liquidityUsd: null, pools: {}, ...tok }
       out.set(address, seen)
+      if (id) seen.pools![id] = reserve
       if (reserve === null) seen.unreported = true
       else seen.liquidityUsd = (seen.liquidityUsd ?? 0) + reserve
     }
@@ -662,9 +666,10 @@ export const COPY_RATIO = 10
 // Does another token use this one's symbol or name and trade far more? `hits` is a search for the symbol (parseSearch),
 // or null when that search could not be made or failed. A token listed on CoinGecko is not called a copy.
 // `listedAs` is the coin id another answer about this token gives (the safety details), when it has one.
-export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: string | null = null): Check {
+export function lookalike(m: TokenMarket, answers: TokenHit[] | null, listedAs: string | null = null): Check {
   const title = 'Name copies'
-  if (!hits) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
+  if (!answers) return { detail: 'We could not search for other tokens with this name.', title, tone: 'unknown' }
+  const hits = mergeHits(answers)
   const same = (a: string, b: string) => nameKey(a) !== '' && nameKey(a) === nameKey(b)
   // This token's liquidity is CoinGecko's total for all its pools, the figure the report prints. Not one pool alone
   // (adversary r4), not the sum of the few pools the answer lists (adversary r5), and unknown is never zero.
@@ -674,7 +679,8 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
   // The search lists this token too. If it calls it a CoinGecko coin and the token answer does not, the two disagree,
   // so whether it is listed is not known (adversary r12).
   // Both searches (symbol and name) can list it, and their cached answers can differ: read every listing (adversary r32).
-  const selves = hits.filter((h) => h.address === m.address)
+  // Each answer's own listing, before they are merged: any one of them can contradict the token answer.
+  const selves = answers.filter((h) => h.address === m.address)
   if (!m.coingeckoId && (selves.some((h) => h.coingeckoId) || listedAs))
     return {
       detail: 'CoinGecko’s answers disagree on whether this token is listed, so it is not compared.',
@@ -738,6 +744,40 @@ export function lookalike(m: TokenMarket, hits: TokenHit[] | null, listedAs: str
     title: 'May be a copy of another token',
     tone: 'bad',
   }
+}
+
+// What a hit's pools by id add up to; less than its liquidityUsd when it counted a pool with no id.
+const byId = (h: TokenHit) => Object.values(h.pools ?? {}).reduce<number>((s, r) => s + (r ?? 0), 0)
+
+// One token found by both searches (symbol and name) is one token. The two answers are cached apart, so they can be
+// read minutes apart, and the same pool can come back with two reserves: which one is right is not known, so the
+// token has no one clear figure, and the bigger reserve is never taken (Codex token r3, 3). A pool only one answer
+// lists is added once. A token counted from pools with no id cannot be matched pool by pool, so two different figures
+// for it are not one clear figure either.
+export function mergeHits(hits: TokenHit[]): TokenHit[] {
+  const out = new Map<string, TokenHit>()
+  for (const h of hits) {
+    const seen = out.get(h.address)
+    if (!seen) {
+      out.set(h.address, { ...h, pools: h.pools && { ...h.pools } })
+      continue
+    }
+    seen.coingeckoId = seen.coingeckoId ?? h.coingeckoId
+    if (h.unreported) seen.unreported = true
+    const matched =
+      seen.pools && h.pools && byId(seen) === (seen.liquidityUsd ?? 0) && byId(h) === (h.liquidityUsd ?? 0)
+    if (!matched) {
+      if (seen.liquidityUsd !== h.liquidityUsd) seen.unreported = true
+      continue
+    }
+    for (const [id, r] of Object.entries(h.pools!)) {
+      if (!(id in seen.pools!)) {
+        seen.pools![id] = r
+        if (r !== null) seen.liquidityUsd = (seen.liquidityUsd ?? 0) + r
+      } else if (seen.pools![id] !== r) seen.unreported = true
+    }
+  }
+  return [...out.values()]
 }
 
 export type Verdict = { detail: string; title: string; tone: 'bad' | 'clear' | 'unknown' }
@@ -856,6 +896,15 @@ export const MIN_CANDLES = 2 * CANDLES_PER_DAY
 // A candle that starts after `now` has not happened: it is dropped, never read as the newest close (Codex token r1, 6).
 export function untilNow(cs: Candle[], now: number): Candle[] {
   return cs.filter((c) => c.t <= now)
+}
+// The candles that had closed when CoinGecko's answer was read, the newest 7 days of them. A candle still open then
+// has hours left to trade: its close is not a 4-hour close, and its volume is not those 4 hours' (Codex token r3, 4).
+// `readAt` is when the Worker read the answer from CoinGecko, never when the phone received it: a saved answer can be
+// minutes old.
+export function closedWeek(cs: Candle[], readAt: number): Candle[] {
+  const closed = cs.filter((c) => c.t + CANDLE_MS <= readAt)
+  const last = closed[closed.length - 1]
+  return last ? closed.filter((c) => c.t > last.t - 7 * DAY_MS) : closed
 }
 export function chartStats(all: Candle[], now?: number, createdAt?: string | null): ChartStats | null {
   const cs = now === undefined ? all : untilNow(all, now)
@@ -1011,7 +1060,14 @@ export function parseHolderChart(body: unknown, address: string): HolderPoint[] 
 // Why a holder history is not shown as the trend now, or null when it can be: its newest day is more than 2 days
 // before the answer arrived, or its newest count is more than 1.5 times off the count in the token's details
 // (adversary r16).
-export function holderHistoryProblem(ps: HolderPoint[], at: number, count: number | null): string | null {
+// `atLeast`: the fewest holders the same token's holder shares and holder list need. A newest count under it cannot be
+// true, whichever answer gave it (Codex token r3, 5).
+export function holderHistoryProblem(
+  ps: HolderPoint[],
+  at: number,
+  count: number | null,
+  atLeast: number | null = null,
+): string | null {
   const last = ps[ps.length - 1]
   if (!last) return null
   // A count dated after the answer arrived has not happened yet (Codex token r1, 6). An hour is allowed for clocks.
@@ -1025,6 +1081,8 @@ export function holderHistoryProblem(ps: HolderPoint[], at: number, count: numbe
   // The same unfilled snapshot earlier on would be drawn as a drop to 0 or read as "from 0" (adversary r23).
   if (ps.some((p) => !(p.count >= 1)))
     return 'CoinGecko’s holder history has a day with no holders counted, so no trend is shown.'
+  if (atLeast !== null && last.count < atLeast)
+    return 'CoinGecko’s holder history disagrees with its own holder shares, so no trend is shown.'
   if (count !== null && count > 0 && last.count > 0 && Math.max(count / last.count, last.count / count) > 1.5)
     return 'CoinGecko’s holder history does not match its holder count for this token, so no trend is shown.'
   return null

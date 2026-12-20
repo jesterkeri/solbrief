@@ -44,6 +44,9 @@ process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const chart = freshChart(JSON.parse(JSON.stringify(require('../src/features/token/data/fixtures/jup-chart.json'))))
 const list: number[][] = chart.data.attributes.ohlcv_list.sort((a: number[], b: number[]) => a[0]! - b[0]!)
+// Setup per Codex token r3 (4): freshChart now makes the saved newest candle the last closed one; this story needs it
+// to be the open one, as before, so the candles move 4 hours later.
+for (const r of list) r[0]! += 4 * 3600
 const firstStart = list[0]![0]! * 1000
 const token = JSON.parse(JSON.stringify(require('../src/features/token/data/fixtures/jup-token.json')))
 token.included

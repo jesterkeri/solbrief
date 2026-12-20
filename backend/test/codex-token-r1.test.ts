@@ -60,7 +60,9 @@ describe("finding 8: a STALE answer says when it was read", () => {
     const f = upstream(() => new Response(JSON.stringify(body)));
     const r1 = await handleProxy(env(db), "token", u(`/coingecko/token?address=${JUP}`), f);
     expect(r1.status).toBe(200);
-    expect(r1.headers.get("x-read-at")).toBeNull();
+    // Per Codex token r3 (4), every answer says when it was read, a fresh one too; only STALE marks it as old.
+    expect(r1.headers.get("x-cache")).toBe("MISS");
+    expect(Number(r1.headers.get("x-read-at"))).toBe(Math.floor(t0 / 1000));
     // Two minutes later the copy has expired (60 s) but is within the stale window, and another isolate holds the
     // key's lease, so this one may not call CoinGecko.
     vi.setSystemTime(t0 + 120_000);
