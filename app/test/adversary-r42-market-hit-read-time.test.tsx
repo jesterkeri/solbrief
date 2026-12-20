@@ -70,4 +70,5 @@ test('a failed refresh dates the figures by the Worker read, not by when the pho
   // The figures were read at `readAt` (previous minute); the receipt is in the current minute.
   expect(clock(readAt)).not.toBe(clock(Date.now()))
   expect(said).toBe(clock(readAt))
-})
+  // The wait above can take 11 s, so the test has its own time limit; CI runs Jest with the 5 s default.
+}, 30_000)
