@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { fetchEvent, useBrief } from './brief-api'
-import type { Brief, BriefItem } from './brief-types'
+import type { Brief, BriefEvent, BriefItem } from './brief-types'
+import { recountReasons } from './describe-event'
+import type { DiscoverLists } from './discover-api'
 import { briefQuery } from './profile'
 import { useProfile, useReplay } from './profile-store'
 
@@ -15,6 +17,8 @@ export type BriefState = 'failed' | 'has it' | 'left' | 'loading'
 export function useBriefEvent(id: string | undefined): {
   item?: BriefItem
   brief?: Brief
+  // The server time of the read the item's event comes from.
+  at?: string
   briefState?: BriefState
   loading: boolean
   error?: Error
@@ -41,6 +45,47 @@ export function useBriefEvent(id: string | undefined): {
     }
   }
 
+  // Discover reads stored events on its own, so it can hold a newer read of this event than the brief or than the
+  // event's own read, such as a release whose npm date came in since (Codex discover r4, 1), and it holds events the
+  // brief does not. Of the live brief's, the event's own and Discover's reads of it, the newest gives the event: by
+  // the server's clock first, then by when the phone got it, Discover winning a tie. The reasons stay the brief's
+  // (adversary discover r18), and `at` is that read's time, so the page counts a deadline from it (Codex discover
+  // r5, 2). The event's own read is weighed even when the brief has the event (Codex discover r5, 3).
+  const lists = id ? qc.getQueryState<DiscoverLists>(['discover', 'lists']) : undefined
+  const L = lists?.data
+  // A list kept from an earlier read after a failed refresh keeps that read's time (asOf), so the row is as old as
+  // its own list, not as the answer around it (adversary discover r19).
+  let disc: BriefEvent | undefined
+  let discAt: string | undefined
+  for (const k of ['opportunities', 'jobs', 'sdk'] as const) {
+    const e = L?.[k]?.find((x) => x.id === id)
+    if (e && L) {
+      disc = e
+      discAt = L.asOf[k] ?? L.now
+      break
+    }
+  }
+  type Read = { event: BriefEvent; at: string; got: number }
+  const newer = (a: Read, b: Read) => {
+    const x = Date.parse(a.at)
+    const y = Date.parse(b.at)
+    if (x !== y && Number.isFinite(x) && Number.isFinite(y)) return x > y
+    return a.got >= b.got
+  }
+  const newest = (reads: (Read | undefined)[]) =>
+    reads.reduce<Read | undefined>((best, r) => (r && (!best || newer(r, best)) ? r : best), undefined)
+  // The newer event in place of the old one, in the brief too, so the page finds it there (what waited after it).
+  // Its deadline reason is counted again from the newer read, so it says what the countdown says (Codex discover r6, 1).
+  const withEvent = (b: Brief, item: BriefItem, pick: Read): { brief: Brief; item: BriefItem } => {
+    if (pick.event === item.event && pick.at === b.now) return { brief: b, item }
+    const next = {
+      ...item,
+      event: pick.event,
+      reasons: recountReasons(item.reasons, pick.event.deadline, new Date(pick.at)),
+    }
+    return { brief: { ...b, items: b.items.map((i) => (i === item ? next : i)) }, item: next }
+  }
+
   // Fetched, and the event is not in it: ask once per id for a newer one.
   const missing = !!id && !found && live.isSuccess && !live.isFetching
   const { refetch } = live
@@ -56,9 +101,20 @@ export function useBriefEvent(id: string | undefined): {
     queryFn: () => fetchEvent(id!),
     queryKey: ['event', id],
   })
+  // A read already kept is data even while the query is off.
+  const own = stored.data?.items[0]
+  const ownRead: Read | undefined =
+    stored.data && own ? { at: stored.data.now, event: own.event, got: stored.dataUpdatedAt } : undefined
+  const discRead: Read | undefined =
+    disc && discAt && lists ? { at: discAt, event: disc, got: lists.dataUpdatedAt } : undefined
 
   if (!id) return { loading: false }
-  if (found) return { ...found, briefState: 'has it', loading: false }
+  if (found) {
+    // A replay's brief is its own world: nothing else is newer than it.
+    if (found.brief !== live.data) return { ...found, at: found.brief.now, briefState: 'has it', loading: false }
+    const pick = newest([{ at: found.brief.now, event: found.item.event, got: live.dataUpdatedAt }, ownRead, discRead])!
+    return { ...withEvent(found.brief, found.item, pick), at: pick.at, briefState: 'has it', loading: false }
+  }
   const retry = () => {
     void refetch()
     void stored.refetch()
@@ -70,8 +126,22 @@ export function useBriefEvent(id: string | undefined): {
       : asked === id
         ? 'left'
         : 'loading'
-  const item = stored.data?.items[0]
-  if (stored.data && item) return { brief: stored.data, briefState, item, loading: false, retry }
+  if (stored.data && own) {
+    const pick = newest([ownRead, discRead])!
+    return { ...withEvent(stored.data, own, pick), at: pick.at, briefState, loading: false, retry }
+  }
+  // The event's own read is not in (or failed), but Discover has just shown it: its read is the page.
+  if (discRead) {
+    const only: BriefItem = { event: discRead.event, push: false, reasons: [] }
+    return {
+      at: discRead.at,
+      brief: { items: [only], now: discRead.at, push: null, sample: false },
+      briefState,
+      item: only,
+      loading: false,
+      retry,
+    }
+  }
   // Not stored, or that could not be read: the brief can still have it while it is loading, unless the read failed.
   const error = stored.error ?? (briefState === 'failed' ? live.error : null) ?? undefined
   return { error, loading: stored.isFetching || (!error && briefState === 'loading'), retry }

@@ -5,6 +5,7 @@ import { ART } from '@/features/brief/ui/art'
 import { BrandMark, Icon } from '@/features/brief/ui/icons'
 import { Backdrop, INK, LILAC, MainButton, Sticker, T, useInsets, usePalette } from '@/features/brief/ui/brief-ui'
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
+import { useUpdateCardSpace } from '@/features/shell/data-access/use-update-card-space'
 import { WalletUiConnectButton } from '@/features/wallet/ui/wallet-ui-connect-button'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 
@@ -13,6 +14,8 @@ import { ellipsify } from '@/features/wallet/util/ellipsify'
 export function BriefConnect({ onCancel, onNext }: { onCancel?: () => void; onNext: () => void }) {
   const c = usePalette()
   const insets = useInsets()
+  // Room for the update card, which floats over setup too (adversary updates r13).
+  const { space } = useUpdateCardSpace()
   const { account, connect } = useMobileWallet()
   // The network the wallet is asked for, which Settings can change.
   const { cluster } = useAppCluster()
@@ -20,7 +23,7 @@ export function BriefConnect({ onCancel, onNext }: { onCancel?: () => void; onNe
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop flat tube={0} />
       {/* Fills the screen, and scrolls when large text makes it taller, so the buttons are always reachable. */}
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: space }} showsVerticalScrollIndicator={false}>
         <View
           style={{
             alignItems: 'center',

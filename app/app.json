@@ -85,6 +85,14 @@
       }
     },
     "owner": "jesterkeri",
-    "version": "1.0.1"
+    "version": "1.0.1",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3d4478b6-c81d-461b-94cd-2c07b9cc7ad7",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

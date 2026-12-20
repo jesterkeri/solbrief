@@ -249,6 +249,12 @@ export async function collectSuperteam(env: Env): Promise<number> {
       else if ((d as { isPrivate?: boolean }).isPrivate) skips.push({ slug: l.slug, reason: "private" });
       // Closed between the list call and the detail call: not an open opportunity, retried later.
       else if (typeof (d as { status?: unknown }).status === "string" && (d as { status: string }).status !== "OPEN") skips.push({ slug: l.slug, reason: "failed" });
+      // A detail with no title (or one the 200-unit cut empties, adversary discover r18) is not stored either: Discover cannot list a listing without one, and a stored row is
+      // never fetched again, so it would stay untitled (Codex discover r4, 6). It is tried again later.
+      else if (typeof (d as { title?: unknown }).title !== "string" || !cutText((d as { title: string }).title.trim(), 200)) skips.push({ slug: l.slug, reason: "failed" });
+      // Likewise a detail that names no known kind: stored, it would stay kindless, since a known id only has its
+      // deadline refreshed (Codex discover r5, 4). It is tried again later, when the detail may say.
+      else if (!["bounty", "project", "hackathon"].includes((d as { type?: unknown }).type as string)) skips.push({ slug: l.slug, reason: "failed" });
       else events.push(await toEvent(d as Record<string, unknown>, l.slug, l.sponsor));
     } catch (e) {
       skips.push({ slug: l.slug, reason: "failed" });

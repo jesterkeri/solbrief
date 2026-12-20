@@ -1,5 +1,6 @@
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
 import { EVENT_TYPES } from "./config";
+import { loadDiscover } from "./discover";
 import { lastAlertFailed, parseChange, parseRegistration, parseToken, readJson, register, sending, unregister } from "./devices";
 import { handleProxy } from "./proxy";
 import { rowToEvent } from "./store";
@@ -115,6 +116,10 @@ export default {
         if (q.replay) return J(buildBrief(q.profile, REPLAY_EVENTS, new Date(REPLAY_NOW), true));
         const now = new Date();
         return J(buildBrief(q.profile, await loadBriefEvents(env, now, [...q.profile.followedTokens, ...Object.keys(q.profile.holdings)]), now, false), 200, { "cache-control": "private, max-age=30" });
+      }
+      if (url.pathname === "/discover") {
+        if ([...url.searchParams].length) return J({ error: "bad request" }, 400);
+        return J(await loadDiscover(env, new Date()), 200, { "cache-control": "public, max-age=30" });
       }
       const m = /^\/coingecko\/([a-z]+)$/.exec(url.pathname);
       // Awaited, so a D1 failure inside it gets the JSON 500 below too (Codex token r1, 16).

@@ -22,6 +22,8 @@ export type BriefEvent = {
     rewardAmount?: number
     listingType?: 'bounty' | 'project' | 'hackathon'
     version?: string
+    // When npm published `version`, if it said (the npm collector; Discover lists only releases with one).
+    publishedAt?: string
     major?: number
   }
   deadline?: string
@@ -57,6 +59,7 @@ function cleanEvent(e: Record<string, unknown>): BriefEvent {
       listingType: LISTINGS.includes(v.listingType as string) ? (v.listingType as 'bounty') : undefined,
       major: fin(v.major),
       pctMove: fin(v.pctMove),
+      publishedAt: str(v.publishedAt),
       priceUsd: fin(v.priceUsd),
       rewardAmount: fin(v.rewardAmount),
       rewardToken: str(v.rewardToken),

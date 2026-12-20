@@ -29,6 +29,7 @@ import {
 import { CoinGeckoCredit } from '@/features/brief/ui/coingecko-credit'
 import { eventArt, eventLook } from '@/features/brief/ui/event-look'
 import { Motif } from '@/features/brief/ui/icons'
+import { useUpdateCardSpace } from '@/features/shell/data-access/use-update-card-space'
 
 const UNKNOWN: Record<string, string> = {
   liquidity_withdrawal: 'Who owns the wallet, or why it withdrew. Whether more withdrawals will follow.',
@@ -45,8 +46,10 @@ function open(url: string) {
 export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) {
   const c = usePalette()
   const insets = useInsets()
+  // Room for the update card, which floats over this page too (adversary updates r13).
+  const { space } = useUpdateCardSpace()
   const valid = isValidEventId(eventId)
-  const { item, brief, briefState, loading, error, retry } = useBriefEvent(valid ? eventId : undefined)
+  const { item, brief, briefState, loading, error, retry, at } = useBriefEvent(valid ? eventId : undefined)
   const tapped = useLastTap()
   const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'))
   const top = Math.max(insets.top, 24) + 8
@@ -54,7 +57,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   const page = (children: React.ReactNode) => (
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
-      <ScrollView contentContainerStyle={{ gap: 22, padding: 20, paddingTop: top }}>
+      <ScrollView contentContainerStyle={{ gap: 22, padding: 20, paddingBottom: Math.max(20, space), paddingTop: top }}>
         <BackButton color={c.ink} fill={c.chip} onPress={goBack} />
         {children}
       </ScrollView>
@@ -77,7 +80,8 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
   }
 
   const e = item.event
-  const v = describeEvent(e, new Date(brief.now))
+  // The time of the read the event's facts come from, so its deadline is counted from that read (Codex discover r5, 2).
+  const v = describeEvent(e, new Date(at ?? brief.now))
   // "What waited" describes the event ranked right after the push (backend/src/ranker.ts rank(): the
   // runner-up is the next in the feed), so CoinGecko data can appear on this page through it too. Each
   // source is credited beside the data it gave: the event's own under its details, the runner-up's in
@@ -99,7 +103,7 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
     <View style={{ backgroundColor: c.bg, flex: 1 }}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: action ? 24 : 40 + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: Math.max(action ? 24 : 40 + insets.bottom, space) }}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1 }}
       >
@@ -161,13 +165,15 @@ export function BriefFeatureEvent({ eventId }: { eventId: string | undefined }) 
             </Section>
           ) : briefState === 'failed' ? (
             <Section title="We could not load your brief">
-              <Body>This is the event itself. We cannot say now whether it is still in your brief.</Body>
+              <Body>This is the event itself. We cannot say now whether it is in your brief.</Body>
               {retry ? <MainButton kind="quiet" label="Try again" onPress={retry} /> : null}
             </Section>
           ) : (
-            <Section title="No longer in your brief">
+            // "Not", not "No longer": an event opened from Discover may never have been in it (Codex discover r5, 7).
+            <Section title="Not in your brief">
               <Body>
-                Events leave it when they are too old, when their deadline has passed, or when your answers change.
+                Your brief does not have this event now. It may never have matched your answers, or it left because it
+                is too old, its deadline has passed, or your answers changed.
               </Body>
             </Section>
           )}
