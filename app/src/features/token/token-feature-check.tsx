@@ -297,6 +297,9 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   const wallets = held ? listedWalletCount(held.holders) : null
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
+  // The holder history is checked against the last safety details that loaded, also after a failed retry: a count
+  // they contradicted is not brought back by a read that failed (adversary r43). Used for that check only.
+  const lastInfo: TokenInfo | null = info.data ?? null
   const checking = info.isPending || top.isPending
   const cs = [...unlisted(infoChecks(i, listed, wallets), top.error), ...marketMissing()]
   const v: Verdict = checking
@@ -331,10 +334,10 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
       )}
       <Holders
         address={address}
-        count={i?.holders?.count ?? null}
-        atLeast={i?.holders?.walletsAtLeast ?? null}
-        top10={i?.holders?.top10Pct ?? null}
-        countImpossible={holderCountImpossible(i?.holders)}
+        count={lastInfo?.holders?.count ?? null}
+        atLeast={lastInfo?.holders?.walletsAtLeast ?? null}
+        top10={lastInfo?.holders?.top10Pct ?? null}
+        countImpossible={holderCountImpossible(lastInfo?.holders)}
         countPending={info.isPending}
         worth={null}
       />
@@ -374,6 +377,9 @@ function Loaded({
   const partial = !symbolQuery || !nameQuery || searches.some((s) => s.error)
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
+  // The holder history is checked against the last safety details that loaded, also after a failed retry: a count
+  // they contradicted is not brought back by a read that failed (adversary r43). Used for that check only.
+  const lastInfo: TokenInfo | null = info.data ?? null
   const hitsOf = (s: (typeof searches)[number]) => (s.error ? undefined : s.data)
   const found = searches.some((s) => hitsOf(s))
     ? lookalike(
@@ -470,10 +476,10 @@ function Loaded({
       <Week m={m} />
       <Holders
         address={m.address}
-        count={i?.holders?.count ?? null}
-        atLeast={i?.holders?.walletsAtLeast ?? null}
-        top10={i?.holders?.top10Pct ?? null}
-        countImpossible={holderCountImpossible(i?.holders)}
+        count={lastInfo?.holders?.count ?? null}
+        atLeast={lastInfo?.holders?.walletsAtLeast ?? null}
+        top10={lastInfo?.holders?.top10Pct ?? null}
+        countImpossible={holderCountImpossible(lastInfo?.holders)}
         countPending={info.isPending}
         worth={m.fdvUsd ?? m.marketCapUsd}
       />
@@ -714,7 +720,9 @@ function Holders({
   const top = useTopHolders(address)
   const history = useHolderChart(address)
   const historyAt = !history.error && Array.isArray(history.data) ? history.data.staleAt : undefined
-  const list = heldOf(top)?.holders ?? null
+  // Compared with the last list that loaded, also after a failed retry: a count that list contradicted stays out of
+  // the trend's headline, as it does in the Market table (adversary r43).
+  const list = comparedOf(top)?.holders ?? null
   // The same count the Market table leaves out (adversary r15, r33) is not shown as the trend's headline either
   // (Codex token r2, 5).
   const countBad = countImpossible || (count !== null && list !== null && holderClash(count, listedWalletCount(list)))

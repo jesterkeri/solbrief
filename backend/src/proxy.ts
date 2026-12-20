@@ -491,7 +491,9 @@ async function refresh(
       body: stale.body,
       // Stored with expires_at = read time + ttl (fetchAndCache).
       readAt: stale.expires_at - built.ttl,
-      state: "STALE",
+      // A row still fresh was stored by another request between the cache look and the lease: it is that request's
+      // new answer, shared, not a saved copy that could not be refreshed (adversary r43).
+      state: stale.expires_at > now ? "SHARED" : "STALE",
     };
   for (let i = 0; i < WAITS; i++) {
     await new Promise((r) => setTimeout(r, WAIT_MS));
