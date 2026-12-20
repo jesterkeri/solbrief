@@ -50,6 +50,9 @@ export async function collectNpm(env: Env): Promise<number> {
   const seen: D1PreparedStatement[] = [];
   let failures = 0;
   const failed: string[] = [];
+  // Packages whose version was read but whose publish date was not: the run is partial, not clean, while the release
+  // may be missing from Discover (Codex discover r3, 11). Not a failed package: its version is still recorded.
+  const undated: string[] = [];
   const now = new Date();
   for (const pkg of WATCHED_PACKAGES) {
     try {
@@ -95,6 +98,16 @@ export async function collectNpm(env: Env): Promise<number> {
         failed.push(`${pkg}: publish date unavailable`);
         continue;
       }
+      if (dateLookupFailed) undated.push(`${pkg}: publish date unavailable`);
+      // The major's event was stored without a date (npm's date lookup failed then): once npm gives the date of that
+      // exact version, it is added, so Discover can list it (Codex discover r3, 3). Only a missing date is filled; the
+      // version and everything else stay as first seen.
+      if (prev && !isNew && p.event.evidence.publishedAt !== undefined)
+        seen.push(env.DB.prepare(
+          `UPDATE events SET evidence = json_set(evidence, '$.publishedAt', ?1)
+           WHERE id = ?2 AND type = 'sdk_major' AND json_valid(evidence)
+             AND json_extract(evidence, '$.version') = ?3 AND json_type(evidence, '$.publishedAt') IS NULL`,
+        ).bind(p.event.evidence.publishedAt, await eventId("sdk", pkg, p.major), p.version));
       // Queued only once this package's event, when it has one, was built: a failure above leaves the
       // package as last seen, so the next run finds the new major again (Codex ranker r6).
       seen.push(env.DB.prepare(
@@ -112,6 +125,7 @@ export async function collectNpm(env: Env): Promise<number> {
   if (seen.length) await env.DB.batch(seen);
   // Some packages failed: recorded as a partial run with what was stored, as for liquidity and Superteam
   // (adversary rk50c suspicion).
-  if (failures) throw new PartialRunError(inserted, `npm partly failed (${inserted} stored): ${failed.join("; ")}`);
+  if (failures || undated.length)
+    throw new PartialRunError(inserted, `npm partly failed (${inserted} stored): ${[...failed, ...undated].join("; ")}`);
   return inserted;
 }

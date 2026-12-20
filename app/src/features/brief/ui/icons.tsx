@@ -31,6 +31,12 @@ const ICONS = {
       <Path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3" />
     </>
   ),
+  discover: (
+    <>
+      <Circle cx="12" cy="12" r="9" />
+      <Path d="M15.5 8.5l-2 5-5 2 2-5z" />
+    </>
+  ),
   external: <Path d="M9 5H5v14h14v-4M13 5h6v6M19 5l-9 9" />,
   moon: <Path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />,
   person: (

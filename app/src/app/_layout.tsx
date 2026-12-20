@@ -31,10 +31,13 @@ function AppTabs() {
     <UpdateCardSpace.Provider value={cardSpace}>
       <View style={{ flex: 1 }}>
         <Tabs
+          // Back from a page opened on another tab returns to that tab, not to the first one (adversary r2: back from an event opened on Discover landed on Brief).
+          backBehavior="history"
           screenOptions={{ headerShown: false, sceneStyle: { backgroundColor } }}
           tabBar={(props) => <ShellUiTabBar {...props} />}
         >
           <Tabs.Screen name="index" options={{ title: 'Brief' }} />
+          <Tabs.Screen name="discover" options={{ title: 'Discover' }} />
           <Tabs.Screen name="wallet" options={{ title: 'Wallet' }} />
           {/* Not in the tab bar (shell-ui-tab-bar.tsx lists its tabs), but still a visible route. `href: null` marks
           the tab hidden, and expo-router 58 sends a focused hidden tab straight back to the first tab, so a

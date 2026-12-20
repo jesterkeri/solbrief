@@ -10,9 +10,13 @@ import type { Env } from "./types";
 //        https://docs.coingecko.com/reference/pool-ohlcv-contract-address.md
 //   /coingecko/pool   -> GET /onchain/networks/solana/pools/{pool}                 (all paid plans)
 //        https://docs.coingecko.com/reference/pool-address.md
+//   /coingecko/trending -> GET /onchain/networks/solana/trending_pools             (all paid plans; only page 11 and up needs Analyst)
+//        https://docs.coingecko.com/reference/trending-pools-network.md
+//   /coingecko/movers   -> GET /coins/markets, category solana-ecosystem           (all paid plans)
+//        https://docs.coingecko.com/reference/coins-markets.md
 
 const AGGREGATES: Record<string, string[]> = { day: ["1"], hour: ["1", "4", "12"], minute: ["1", "5", "15"] };
-const TTL = { price: 60, ohlcv: 300, pool: 60 } as const;
+const TTL = { price: 60, ohlcv: 300, pool: 60, trending: 300, movers: 300 } as const;
 // A failed upstream call is remembered this long, so clients retrying cannot hammer CoinGecko.
 const FAILURE_TTL = 30;
 const FAILURE_MARKER = "__upstream_failed__";
@@ -64,6 +68,15 @@ export function buildUpstream(route: string, q: URLSearchParams): Built {
     case "pool": {
       allowedKeys(["pool"]);
       return { path: `/onchain/networks/${NETWORK}/pools/${pool()}`, params: {}, ttl: TTL.pool };
+    }
+    // The Discover tab's two lists. No parameter at all, so each is one cache key and all phones share one call per TTL.
+    case "trending": {
+      allowedKeys([]);
+      return { path: `/onchain/networks/${NETWORK}/trending_pools`, params: { duration: "24h" }, ttl: TTL.trending };
+    }
+    case "movers": {
+      allowedKeys([]);
+      return { path: "/coins/markets", params: { vs_currency: "usd", category: "solana-ecosystem", order: "market_cap_desc", per_page: "100", page: "1", price_change_percentage: "24h" }, ttl: TTL.movers };
     }
     default:
       throw new BadRequest("not found");
@@ -151,6 +164,35 @@ async function refresh(env: Env, route: string, built: Built, key: string, now: 
   return { body: null, state: "MISS" };
 }
 
+// An answer of which the app could read no row is not kept for the success TTL: it is a failed call, remembered only
+// FAILURE_TTL, so Try again reaches CoinGecko again soon (Codex discover r1 F6). The tests mirror the app's parsers
+// (discover-api.ts); an empty list counts too, as neither list is ever really empty.
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const figure = (v: unknown) => {
+  const n = typeof v === "string" && /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(v.trim()) ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
+const READABLE: Partial<Record<string, (json: unknown) => boolean>> = {
+  // Same address rule as the app's poolAddress (app/src/features/brief/data/discover-api.ts): the address attribute
+  // and the resource id less "solana_", trimmed; either alone, or both when they agree. An id that is only the prefix,
+  // or two that disagree, name no pool (Discover adversary r9, Codex discover r2 N2 and N7).
+  trending: (j) => obj(j) && Array.isArray(j.data) && j.data.some((r) => {
+    if (!obj(r) || !obj(r.attributes) || !text(r.attributes.name)) return false;
+    const own = typeof r.attributes.address === "string" ? r.attributes.address.trim() : "";
+    const id = typeof r.id === "string" ? r.id.trim() : "";
+    const fromId = id.startsWith("solana_") ? id.slice("solana_".length) : "";
+    return (own && fromId && own !== fromId ? "" : own || fromId) !== "";
+  }),
+  movers: (j) => Array.isArray(j) && j.some((c) => {
+    if (!obj(c) || !text(c.id) || !text(c.symbol) || !text(c.name)) return false;
+    const change = figure(c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h);
+    const volume = figure(c.total_volume);
+    // -0 is a negative amount too small for a number (Codex discover r4, 7).
+    return change !== null && change >= -100 && volume !== null && volume >= 0 && !Object.is(volume, -0);
+  }),
+};
+
 // Returns the response body, or null when upstream failed (the failure is cached briefly).
 async function fetchAndCache(env: Env, route: string, built: Built, key: string, now: number, lease: string, fetchImpl?: typeof fetch): Promise<string | null> {
   let body: string;
@@ -158,7 +200,11 @@ async function fetchAndCache(env: Env, route: string, built: Built, key: string,
     const json = await cgGet(env, built.path, built.params, fetchImpl);
     // An error can come with status 200; it is not an answer to keep (Codex prices r2 F7).
     if (typeof json !== "object" || json === null || "error" in json || "errors" in json || "status" in json) throw new UpstreamError("parse");
-    body = JSON.stringify(json);
+    if (READABLE[route] && !READABLE[route]!(json)) throw new UpstreamError("parse");
+    // JSON.stringify writes -0 as 0, which would turn a negative amount too small for a number ("-1e-400") into a
+    // valid $0 for the app; "-0" keeps its sign, and the app reads it as the negative it is (Codex discover r3, 10).
+    // Discover's two lists only: the other routes' readers take numbers alone.
+    body = READABLE[route] ? JSON.stringify(json, (_k, v) => (Object.is(v, -0) ? "-0" : v)) : JSON.stringify(json);
   } catch (e) {
     console.error(`[proxy:${route}] upstream failed: ${(e as Error).message}`);
     try {

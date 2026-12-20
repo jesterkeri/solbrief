@@ -14,7 +14,7 @@ const { ShellUiTabBar } = require('@/features/shell/ui/shell-ui-tab-bar')
 const { useHideTabBar } = require('@/features/brief/data/profile-store')
 const { BriefFeatureSetup } = require('@/features/brief/brief-feature-setup')
 
-const routes = ['index', 'wallet', 'event/[id]', 'settings'].map((name) => ({ key: `${name}-1`, name }))
+const routes = ['index', 'discover', 'wallet', 'event/[id]', 'settings'].map((name) => ({ key: `${name}-1`, name }))
 const bar = (open: string, prevented = false) => {
   const navigateToTab = jest.fn()
   const emit = jest.fn(() => ({ defaultPrevented: prevented }))
@@ -26,14 +26,16 @@ const bar = (open: string, prevented = false) => {
   }
 }
 
-test('three tabs, the open one selected, and a tap opens another', async () => {
+test('four tabs, the open one selected, and a tap opens another', async () => {
   const b = bar('index')
   const s = await render(b.ui)
-  expect(s.getAllByRole('tab')).toHaveLength(3)
+  expect(s.getAllByRole('tab')).toHaveLength(4)
   expect(s.getByRole('tab', { name: 'Brief' })).toBeSelected()
   expect(s.getByRole('tab', { name: 'Settings' })).not.toBeSelected()
   await fireEvent.press(s.getByRole('tab', { name: 'Settings' }))
   expect(b.navigateToTab).toHaveBeenCalledWith('settings-1')
+  await fireEvent.press(s.getByRole('tab', { name: 'Discover' }))
+  expect(b.navigateToTab).toHaveBeenCalledWith('discover-1')
 })
 
 test('a tap on the open tab tells the screen but does not navigate', async () => {
@@ -66,7 +68,7 @@ test('no bar over the keyboard', async () => {
   await act(async () => heard.keyboardDidShow!())
   expect(s.queryAllByRole('tab')).toHaveLength(0)
   await act(async () => heard.keyboardDidHide!())
-  expect(s.getAllByRole('tab')).toHaveLength(3)
+  expect(s.getAllByRole('tab')).toHaveLength(4)
 })
 
 test('no bar during setup on the Brief tab, and it is back when setup ends', async () => {
@@ -80,10 +82,10 @@ test('no bar during setup on the Brief tab, and it is back when setup ends', asy
   expect(s.queryAllByRole('tab')).toHaveLength(0)
   // Another tab is still reachable and leaves the same way, setup or not.
   await s.rerender(bar('settings').ui)
-  expect(s.getAllByRole('tab')).toHaveLength(3)
+  expect(s.getAllByRole('tab')).toHaveLength(4)
   await s.rerender(b.ui)
   await act(async () => setup.unmount())
-  expect(s.getAllByRole('tab')).toHaveLength(3)
+  expect(s.getAllByRole('tab')).toHaveLength(4)
 })
 
 test("Android's back button goes one setup step back, and is left alone on the first screen", async () => {

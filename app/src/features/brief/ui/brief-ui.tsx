@@ -515,9 +515,20 @@ export function Toggle({
   )
 }
 
-// A round token logo; a token the app has no logo for gets its first letter.
-export function TokenLogo({ ring, size = 44, symbol }: { ring?: boolean; size?: number; symbol: string }) {
-  const src = tokenLogo(symbol)
+// A round token logo; a token the app has no logo for gets its first letter, and so does one whose identity is not
+// known (`letter`): a look-alike coin or pool must not wear the real token's logo (Discover adversary r3).
+export function TokenLogo({
+  letter,
+  ring,
+  size = 44,
+  symbol,
+}: {
+  letter?: boolean
+  ring?: boolean
+  size?: number
+  symbol: string
+}) {
+  const src = letter ? undefined : tokenLogo(symbol)
   const round: ViewStyle = {
     backgroundColor: src ? INK : SOLANA_PURPLE,
     borderColor: INK,
@@ -538,7 +549,8 @@ export function TokenLogo({ ring, size = 44, symbol }: { ring?: boolean; size?: 
       style={[round, { alignItems: 'center', justifyContent: 'center' }]}
     >
       <T color="#FFFFFF" f="big" size={size * 0.46}>
-        {symbol.slice(0, 1)}
+        {/* The first character, whole: an emoji is two UTF-16 units (adversary r5). */}
+        {[...symbol][0] ?? ''}
       </T>
     </View>
   )
