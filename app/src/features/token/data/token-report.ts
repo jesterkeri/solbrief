@@ -907,15 +907,16 @@ export function closedWeek(cs: Candle[], readAt: number): Candle[] {
   return last ? closed.filter((c) => c.t > last.t - 7 * DAY_MS) : closed
 }
 // A week that cannot be shown because CoinGecko's answer misses candles, not because the pool traded too little: a hole
-// between the closed candles, however few there are (adversary r39), or closed candles that stop before the newest one
-// that had closed by the read while the answer has a later one, the open one (adversary r38), or, for a pool known to
-// have opened before the week, closed candles that start after the week does, however few are left (adversary r40).
-export function historyGap(all: Candle[], closed: Candle[], readAt: number, createdAt?: string | null): boolean {
+// between the closed candles, however few there are (adversary r39); closed candles that stop before the newest one
+// that had closed by the read, with or without a later one in the answer (adversary r38, r41: the Worker asks for empty
+// intervals too, so a quiet pool still gets its flat candles up to the read); or, for a pool known to have opened before
+// the week, closed candles that start after the week does, however few are left (adversary r40). Candles that all have
+// no volume show no trading whatever is missing, so they say so (adversary r4).
+export function historyGap(closed: Candle[], readAt: number, createdAt?: string | null): boolean {
   const last = closed[closed.length - 1]
-  if (!last) return false
+  if (!last || !closed.some((c) => c.volume > 0)) return false
   if (closed.length < Math.round((last.t - closed[0]!.t) / CANDLE_MS) + 1) return true
-  if (oldestMissing(closed[0]!.t, last.t, createdAt)) return true
-  return newestMissing(last.t, readAt) && all.some((c) => c.t > last.t + CANDLE_MS && c.t <= readAt)
+  return oldestMissing(closed[0]!.t, last.t, createdAt) || newestMissing(last.t, readAt)
 }
 // The newest closed candle starts at least two candles before the read: the one after it had closed too, at the read
 // itself included (adversary r39).

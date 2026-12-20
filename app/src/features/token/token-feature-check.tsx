@@ -510,10 +510,12 @@ function Week({ m }: { m: TokenMarket }) {
     // r3, 4). A Worker that does not say falls back to when the answer arrived.
     const readAt = chart.data && chart.data !== 'not-on-plan' ? chart.data.readAt : undefined
     const at = readAt ?? saved ?? serverTime(chart.dataUpdatedAt)
-    const all = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
+    // An opening date after the read is impossible (adversary r8): it is not used to cut the week (adversary r41).
+    const opened = pool.createdAt && Date.parse(pool.createdAt) <= at ? pool.createdAt : null
+    const all = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, opened) : null
     const candles = all ? closedWeek(all, at) : null
-    const s = candles ? chartStats(candles, at, pool.createdAt) : null
-    if (all && candles && !s && historyGap(all, candles, at, pool.createdAt))
+    const s = candles ? chartStats(candles, at, opened) : null
+    if (candles && !s && historyGap(candles, at, opened))
       body = (
         <Body muted>
           {`Part of CoinGecko's 7-day history for this pool is missing, so its line and its 7-day high are not shown.`}

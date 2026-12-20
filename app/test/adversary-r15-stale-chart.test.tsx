@@ -45,7 +45,9 @@ test('a chart whose newest candle is 3 days old is not described as "Now" with "
     </QueryClientProvider>,
   )
   expect(await screen.findByText('Last 7 days')).toBeTruthy()
-  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading)/)).toBeTruthy()
+  // Overruled by the spec ("With any candle of the period missing ... the screen says part is missing", adversary r41):
+  // a chart whose newest closed candle is days before the read is missing candles, so that text is accepted too.
+  expect(await screen.findByText(/^(Last 4-hour close \$|Not enough trading|Part of CoinGecko's)/)).toBeTruthy()
   const said = (re: RegExp) => screen.queryAllByText(re).map((n) => String(n.props.children))
   expect(said(/^(Now \$|Last 4-hour close)/)).toEqual([])
   expect(said(/traded in the (last 24 h|24 hours to)/)).toEqual([])
