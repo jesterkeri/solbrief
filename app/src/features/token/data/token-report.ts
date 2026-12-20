@@ -741,7 +741,9 @@ export function lookalike(m: TokenMarket, answers: TokenHit[] | null, listedAs: 
       tone: 'good',
     }
   return {
-    detail: `${them} has at least ${usdAtLeast(bigger.liquidityUsd!)} across its pools, against ${usd(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
+    // Dust is "under $0.01", never "at least $0.00"; this one's figure is printed as everywhere else, so a thin token is
+    // never rounded up to its line (adversary r44).
+    detail: `${them} has ${bigger.liquidityUsd! < 0.01 ? 'under $0.01' : `at least ${usdAtLeast(bigger.liquidityUsd!)}`} across its pools, against ${liquidityText(own)} in all of this one’s pools, and this one is not listed on CoinGecko. Check you have the right address.`,
     title: 'May be a copy of another token',
     tone: 'bad',
   }
@@ -849,7 +851,16 @@ export function parseChart(body: unknown, address: string): Candle[] {
     const r = arr(row).map(num)
     const [t, open, high, low, close, volume] = r
     if (r.length < 6 || [t, open, high, low, close, volume].some((x) => x === null)) continue
-    if (open! <= 0 || low! <= 0 || close! <= 0 || high! < Math.max(open!, close!, low!) || volume! < 0) continue
+    // A high under the open, close or low, or a low over the open or close, cannot be (adversary r44).
+    if (
+      open! <= 0 ||
+      low! <= 0 ||
+      close! <= 0 ||
+      high! < Math.max(open!, close!, low!) ||
+      low! > Math.min(open!, close!) ||
+      volume! < 0
+    )
+      continue
     // The same limit as every other dollar figure (adversary r9).
     if (high! >= MAX_USD || volume! >= MAX_USD) continue
     out.push({ close: close!, high: high!, t: t! * 1000, volume: volume! })
