@@ -22,6 +22,28 @@ jest.mock('expo-clipboard', () => ({ getStringAsync: jest.fn(async () => '') }))
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid'
 const JUP = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
 const HOUR = 3_600_000
+// Setup, not an assertion: the pool's age at the read is 46 hours plus however far the clock is into the current
+// 4-hour candle, so from 2 hours in it is 2 days old and the control below failed on the clock alone (CI, 20 Dec).
+// The clock is held 1 hour into the current candle; only Date is faked, so the screen's waits still run.
+jest.useFakeTimers({
+  doNotFake: [
+    'nextTick',
+    'setImmediate',
+    'clearImmediate',
+    'setTimeout',
+    'clearTimeout',
+    'setInterval',
+    'clearInterval',
+    'queueMicrotask',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'requestIdleCallback',
+    'cancelIdleCallback',
+    'hrtime',
+    'performance',
+  ],
+  now: Math.floor(Date.now() / (4 * HOUR)) * 4 * HOUR + HOUR,
+})
 const chart = freshChart(JSON.parse(JSON.stringify(require('../src/features/token/data/fixtures/jup-chart.json'))))
 const list: number[][] = chart.data.attributes.ohlcv_list.sort((a: number[], b: number[]) => a[0]! - b[0]!)
 chart.data.attributes.ohlcv_list = list.slice(-12)
