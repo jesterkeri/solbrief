@@ -30,6 +30,10 @@ export async function releaseApiProblem(
   } catch (e) {
     return `${api}/brief did not answer: ${(e as Error)?.message ?? String(e)}`
   }
+  // fetch follows redirects on its own. A release APK refuses plain http, so a brief that only an http redirect target
+  // served is one the app cannot load (adversary updates r21).
+  if (res.url && !res.url.startsWith('https://'))
+    return `${api}/brief redirected to ${res.url}, which is not https, so the release app could not load a brief from it.`
   if (!res.ok) return `${api}/brief answered ${res.status}, so the app could not load a brief from it.`
   let body: unknown
   try {
