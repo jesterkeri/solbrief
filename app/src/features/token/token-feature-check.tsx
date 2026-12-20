@@ -250,7 +250,7 @@ function Report({ address }: { address: string }) {
   // Ages are counted from when the market answer was read, so they match the numbers beside them: on the Worker's
   // clock, not the phone's (adversary r20), and from the saved copy's read when the Worker served that (Codex token
   // r1, 8).
-  const now = market.data?.staleAt ?? serverTime(market.dataUpdatedAt)
+  const now = market.data?.staleAt ?? market.data?.readAt ?? serverTime(market.dataUpdatedAt)
   const from = clock(now)
 
   if (market.isPending) return <ActivityIndicator color={c.primary} />

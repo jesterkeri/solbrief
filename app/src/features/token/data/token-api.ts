@@ -124,7 +124,11 @@ export function useTokenMarket(address: string | null) {
       try {
         const { body, res } = await read(`/coingecko/token?address=${encodeURIComponent(address!)}`, 'this token')
         const at = savedAt(res)
-        return withSaved(parseMarket(body, address!), at)
+        // A copy the Worker served from its cache (HIT) is dated by its read, not by when the phone got it (adversary
+        // r42).
+        const v = withSaved(parseMarket(body, address!), at)
+        const readAt = readAtOf(res)
+        return readAt === undefined ? v : Object.assign(v, { readAt })
       } catch (e) {
         if (e instanceof NotFound) return null
         throw e
