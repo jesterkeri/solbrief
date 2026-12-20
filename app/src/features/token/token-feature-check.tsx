@@ -292,7 +292,7 @@ function Report({ address }: { address: string }) {
 function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeof useTokenInfo> }) {
   const c = usePalette()
   const top = useTopHolders(address)
-  const held = heldOf(top)
+  const held = comparedOf(top)
   const listed = held ? listedShare(held.holders) : null
   const wallets = held ? listedWalletCount(held.holders) : null
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
@@ -393,7 +393,7 @@ function Loaded({
   const searchError = searches.find((s) => s.error)?.error ?? null
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
-  const held = heldOf(top)
+  const held = comparedOf(top)
   const listed = held ? listedShare(held.holders) : null
   const wallets = held ? listedWalletCount(held.holders) : null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
@@ -411,10 +411,18 @@ function Loaded({
         : x,
   )
   const checking = info.isPending || !copy || top.isPending
+  // Every input the verdict counts dates it: the safety details and the searches can be saved copies too (Codex token
+  // r4, 2).
+  const infoSaved = info.error ? undefined : info.data?.staleAt
+  const searchSaved = oldest(...searches.map((s) => hitsOf(s)?.staleAt))
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
-    : dated
-      ? datedVerdict(verdict(cs), now)
+    : dated || infoSaved !== undefined || searchSaved !== undefined
+      ? datedVerdict(verdict(cs), {
+          info: infoSaved,
+          market: dated ? now : undefined,
+          search: searchSaved,
+        })
       : verdict(cs)
   return (
     <View style={{ gap: 20 }}>
@@ -602,6 +610,11 @@ function Week({ m }: { m: TokenMarket }) {
 // earlier list is not current (Codex token r2, 1; adversary r34).
 const heldOf = <T,>(q: { data: T | 'not-on-plan' | undefined; error: unknown }): T | null =>
   q.error || q.data === undefined || q.data === 'not-on-plan' ? null : q.data
+// The top holders the checks compare the summary with: the current list, or after a failed refresh the last list that
+// loaded. That one is not shown and cannot pass a check (unlisted below), but a disagreement it showed is not undone by
+// a read that failed (Codex token r4, 1).
+const comparedOf = <T,>(q: { data: T | 'not-on-plan' | undefined }): T | null =>
+  q.data === undefined || q.data === 'not-on-plan' ? null : q.data
 
 // One wallet cannot be worth more than the whole token: such a value is impossible, so it is not shown (adversary r35).
 // 1% allowed for the two answers being read at different moments.
@@ -620,14 +633,34 @@ const unlisted = (cs: Check[], failed: unknown): Check[] =>
               title: 'Holder concentration',
               tone: 'unknown',
             }
-          : x,
+          : // A disagreement found with the last list that loaded: that list is no longer shown (Codex token r4, 1).
+            HOLDER_ROWS.includes(x.title) && x.detail.startsWith('CoinGecko’s answers disagree')
+            ? {
+                detail:
+                  'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.',
+                title: 'Holder concentration',
+                tone: 'unknown',
+              }
+            : x,
       )
     : cs
 
 // The market figures could not be updated, so the checks read figures from `at`: liquidity and trading may have
 // changed since, and the verdict says when it is from, never "right now" (Codex token r3, 2).
-function datedVerdict(v: Verdict, at: number): Verdict {
-  const when = `The market figures are from ${clock(at)} and could not be updated, so liquidity and trading now are not known.`
+// The same for the safety details and the look-alike search when the Worker served its saved copy of them (Codex token
+// r4, 2): the verdict is dated by the oldest answer it reads.
+function datedVerdict(v: Verdict, saved: { info?: number; market?: number; search?: number }): Verdict {
+  const at = oldest(saved.market, saved.info, saved.search)!
+  const parts = [
+    saved.market !== undefined ? `the market figures are from ${clock(saved.market)}` : null,
+    saved.info !== undefined ? `the safety details are from ${clock(saved.info)}` : null,
+    saved.search !== undefined ? `the look-alike search is from ${clock(saved.search)}` : null,
+  ].filter((x) => x !== null)
+  const said = parts.join(', ').replace(/, ([^,]*)$/, ' and $1')
+  const when =
+    saved.info === undefined && saved.search === undefined
+      ? `The market figures are from ${clock(at)} and could not be updated, so liquidity and trading now are not known.`
+      : `${said[0]!.toUpperCase()}${said.slice(1)}. They could not be updated, so what CoinGecko shows now is not known.`
   if (v.tone === 'bad') return { ...v, detail: `${v.detail} ${when}` }
   // The name check's bound stays said (Codex token r2, 2).
   const bounded = v.detail.includes('name check covers only')

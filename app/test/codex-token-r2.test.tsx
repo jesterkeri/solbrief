@@ -115,9 +115,8 @@ test('1, holders: a failed top-holders refresh drops the earlier list from the c
   // Per Codex token r3 (1): the failed read does not resolve the disagreement seen before, so the holder check is not
   // reported, never an all-clear.
   expect(await screen.findByText('No warning signs, 1 check not reported')).toBeTruthy()
-  expect(
-    screen.getByText(/^The top holders did not load, so CoinGecko’s top-10 share could not be checked/),
-  ).toBeTruthy()
+  // Per Codex token r4 (1): the disagreement the last list showed is still said, without that list.
+  expect(screen.getByText(/^The top holders did not load just now, and the last list that did disagreed/)).toBeTruthy()
   expect(screen.queryByText('No warning signs found')).toBeNull()
 })
 

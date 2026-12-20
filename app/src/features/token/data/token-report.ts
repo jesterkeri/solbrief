@@ -23,6 +23,9 @@ export type TokenHit = {
   symbol: string
   // Some pool this answer lists for the token had no reported reserve, so liquidityUsd leaves it out (adversary r32).
   unreported?: boolean
+  // Merged hits only: what the pools of both searches add up to when each listed some the other did not. The two
+  // answers can be minutes apart, so this is not one read's figure and never makes a copy warning (Codex token r4, 3).
+  joined?: number
 }
 
 export type Pool = {
@@ -696,25 +699,23 @@ export function lookalike(m: TokenMarket, answers: TokenHit[] | null, listedAs: 
       tone: 'unknown',
     }
   const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
+  // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
+  const far = (v: number | null | undefined) =>
+    v !== null && v !== undefined && v >= own * COPY_RATIO * (1 - 1e-9) && v > own
   const bigger = others
-    // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
     // Only a namesake whose every pool was reported: a part of its liquidity is not what it holds (Codex token r2, 4).
-    .filter(
-      (h) =>
-        !h.unreported &&
-        h.liquidityUsd !== null &&
-        h.liquidityUsd >= own * COPY_RATIO * (1 - 1e-9) &&
-        h.liquidityUsd > own,
-    )
+    .filter((h) => !h.unreported && far(h.liquidityUsd))
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
   // (adversary r10). So could one with some pools unreported or listed twice with different figures (adversary r32, Codex
   // token r2, 4).
   // A token listed on CoinGecko is still not called a copy.
-  const unmeasured = others.find((h) => h.liquidityUsd === null || h.unreported)
+  // So could one that is ten times bigger only when the pools of two searches, read at different times, are added up
+  // (Codex token r4, 3).
+  const unmeasured = others.find((h) => h.liquidityUsd === null || h.unreported || far(h.joined))
   if (!bigger && unmeasured && !m.coingeckoId)
     return {
-      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : 'one clear figure for all its pools'} to compare.`,
+      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : unmeasured.unreported ? 'one clear figure for all its pools' : 'all its pools in one read'} to compare.`,
       title,
       tone: 'unknown',
     }
@@ -770,11 +771,24 @@ export function mergeHits(hits: TokenHit[]): TokenHit[] {
       if (seen.liquidityUsd !== h.liquidityUsd) seen.unreported = true
       continue
     }
+    // Pools only the other answer lists are not added to this one's figure: their reserves were read at another time,
+    // so the sum may never have existed. The figure stays the bigger of the two reads, each true when it was read
+    // (Codex token r4, 3).
+    let joined = seen.joined ?? seen.liquidityUsd ?? 0
+    let added = false
     for (const [id, r] of Object.entries(h.pools!)) {
       if (!(id in seen.pools!)) {
         seen.pools![id] = r
-        if (r !== null) seen.liquidityUsd = (seen.liquidityUsd ?? 0) + r
+        if (r !== null) joined += r
+        added = true
       } else if (seen.pools![id] !== r) seen.unreported = true
+    }
+    if (added) {
+      seen.joined = joined
+      seen.liquidityUsd =
+        seen.liquidityUsd === null || h.liquidityUsd === null
+          ? (seen.liquidityUsd ?? h.liquidityUsd)
+          : Math.max(seen.liquidityUsd, h.liquidityUsd)
     }
   }
   return [...out.values()]

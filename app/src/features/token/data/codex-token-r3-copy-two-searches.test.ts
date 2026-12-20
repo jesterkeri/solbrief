@@ -45,11 +45,12 @@ test('control: both answers agree on 11x, so the copy is still called', () => {
   assert.equal(c.title, 'May be a copy of another token')
 })
 
-test('two different pools of the namesake, one in each answer, are added once each', () => {
+// Overruled by Codex token r4 (3): the two answers can be read minutes apart, so their pools are not added into one
+// figure; 6x in each read is not a copy (the case is now in codex-token-r4-copy-disjoint.test.ts).
+test('two different pools of the namesake, one in each answer, are not added into one figure', () => {
   const c = lookalike(m, [
     ...answer('600000', 'solana_5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9'),
     ...answer('600000', 'solana_C8MRVea8EVmu91wRKL7qF3McdHk4FSyX9GjAL7L5oaSB'),
   ])
-  assert.equal(c.title, 'May be a copy of another token', c.detail)
-  assert.match(c.detail, /at least \$1\.20M across its pools/)
+  assert.equal(c.tone, 'unknown', c.detail)
 })
