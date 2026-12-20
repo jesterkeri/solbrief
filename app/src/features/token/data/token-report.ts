@@ -23,6 +23,8 @@ export type TokenHit = {
   symbol: string
   // Some pool this answer lists for the token had no reported reserve, so liquidityUsd leaves it out (adversary r32).
   unreported?: boolean
+  // The answer gave no name for the token, so `name` is its symbol: not a name to compare (Codex token r5, 1).
+  unnamed?: boolean
   // Merged hits only: what the pools of both searches add up to when each listed some the other did not. The two
   // answers can be minutes apart, so this is not one read's figure and never makes a copy warning (Codex token r4, 3).
   joined?: number
@@ -152,13 +154,18 @@ function shapeError(what: string): Error {
 export function parseSearch(body: unknown, query?: string): TokenHit[] {
   const root = obj(body)
   if (!root || !Array.isArray(root.data)) throw shapeError('search results')
-  const tokens = new Map<string, { coingeckoId: string | null; name: string; symbol: string }>()
+  const tokens = new Map<string, { coingeckoId: string | null; name: string; symbol: string; unnamed?: boolean }>()
   for (const t of arr(root.included)) {
     const a = obj(obj(t)?.attributes)
     const address = str(a?.address)
     const symbol = label(a?.symbol)
     if (obj(t)?.type === 'token' && address && symbol)
-      tokens.set(address, { coingeckoId: str(a?.coingecko_coin_id), name: label(a?.name) ?? symbol, symbol })
+      tokens.set(address, {
+        coingeckoId: str(a?.coingecko_coin_id),
+        name: label(a?.name) ?? symbol,
+        symbol,
+        ...(label(a?.name) === null ? { unnamed: true } : {}),
+      })
   }
   const q = query === undefined ? '' : nameKey(query)
   const asked = (t: { name: string; symbol: string }) =>
@@ -698,24 +705,57 @@ export function lookalike(m: TokenMarket, answers: TokenHit[] | null, listedAs: 
       title,
       tone: 'unknown',
     }
-  const others = hits.filter((h) => h.address !== m.address && (same(h.symbol, m.symbol) || same(h.name, m.name)))
+  // Each search answer is one read, and it lists a token at most once, so every listing of a token is one
+  // observation: the name and the reserve it gives were read together. A copy warning needs one observation that by
+  // itself names the token like this one and reports ten times its liquidity: a name from one read and a reserve from
+  // another never make one (Codex token r5, 1). A name an answer left out is not a name it reported.
+  const namesakeIn = (h: TokenHit) => same(h.symbol, m.symbol) || (!h.unnamed && same(h.name, m.name))
+  const differ = (xs: string[]) => new Set(xs.map(nameKey)).size > 1
   // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
   const far = (v: number | null | undefined) =>
     v !== null && v !== undefined && v >= own * COPY_RATIO * (1 - 1e-9) && v > own
+  type Seen = { disputed: boolean; split: boolean; token: TokenHit; witness: TokenHit | undefined }
+  const others: Seen[] = []
+  for (const token of hits) {
+    if (token.address === m.address) continue
+    const obs = answers.filter((h) => h.address === token.address)
+    if (!obs.some(namesakeIn)) continue
+    // Two reads that give the same token two different symbols, or two different names, disagree on what it is
+    // called, so neither settles whether it shares this one's name (Codex token r5, 1).
+    const disputed = differ(obs.map((h) => h.symbol)) || differ(obs.filter((h) => !h.unnamed).map((h) => h.name))
+    const witness = obs
+      .filter((h) => namesakeIn(h) && !h.unreported && far(h.liquidityUsd))
+      .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
+    // Ten times bigger only in a read that did not itself give the same name.
+    const split = !witness && obs.some((h) => far(h.liquidityUsd))
+    others.push({ disputed, split, token, witness })
+  }
   const bigger = others
     // Only a namesake whose every pool was reported: a part of its liquidity is not what it holds (Codex token r2, 4).
-    .filter((h) => !h.unreported && far(h.liquidityUsd))
+    .filter((o) => o.witness && !o.disputed && !o.token.unreported)
+    .map((o) => o.witness!)
     .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))[0]
   // A same-name token whose liquidity CoinGecko did not report could be the bigger one: unknown, never a pass
   // (adversary r10). So could one with some pools unreported or listed twice with different figures (adversary r32, Codex
   // token r2, 4).
   // A token listed on CoinGecko is still not called a copy.
   // So could one that is ten times bigger only when the pools of two searches, read at different times, are added up
-  // (Codex token r4, 3).
-  const unmeasured = others.find((h) => h.liquidityUsd === null || h.unreported || far(h.joined))
+  // (Codex token r4, 3), one whose two reads disagree on its name, and one ten times bigger only in a read that did not
+  // give the name (Codex token r5, 1).
+  const why = (o: Seen): string | null => {
+    const h = o.token
+    if (h.liquidityUsd === null) return 'its liquidity'
+    if (h.unreported) return 'one clear figure for all its pools'
+    if (o.disputed && (o.witness || o.split || far(h.joined))) return 'one name for it in every read'
+    if (o.split) return 'its name and that liquidity in one read'
+    if (far(h.joined)) return 'all its pools in one read'
+    return null
+  }
+  const open = others.map((o) => ({ o, reason: why(o) })).find((x) => x.reason !== null)
+  const unmeasured = open && { ...open.o.token, reason: open.reason! }
   if (!bigger && unmeasured && !m.coingeckoId)
     return {
-      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.liquidityUsd === null ? 'its liquidity' : unmeasured.unreported ? 'one clear figure for all its pools' : 'all its pools in one read'} to compare.`,
+      detail: `${unmeasured.symbol} (${unmeasured.name}, ${unmeasured.address}) uses the same name, but CoinGecko did not report ${unmeasured.reason} to compare.`,
       title,
       tone: 'unknown',
     }
@@ -766,6 +806,11 @@ export function mergeHits(hits: TokenHit[]): TokenHit[] {
       continue
     }
     seen.coingeckoId = seen.coingeckoId ?? h.coingeckoId
+    // A name one answer gave is shown over the symbol another answer stood in for it.
+    if (seen.unnamed && !h.unnamed) {
+      seen.name = h.name
+      delete seen.unnamed
+    }
     if (h.unreported) seen.unreported = true
     const matched =
       seen.pools && h.pools && byId(seen) === (seen.liquidityUsd ?? 0) && byId(h) === (h.liquidityUsd ?? 0)
@@ -1038,6 +1083,40 @@ export function listedShare(holders: Holder[]): number | null {
   return (pcts as number[]).reduce((a, b) => a + b, 0)
 }
 
+// What a top-holders answer gives to check the summary against: the share its first 10 wallets hold together and how
+// many wallets it lists (null when it lists none). An answer that lists no wallets, or leaves a share out, gives no
+// new evidence, whatever its status, so the last answer that did is kept and marked carried: a disagreement that one
+// showed is not undone by an answer with nothing to compare (Codex token r5, 2). A carried figure passes nothing.
+export type HolderEvidence = { carried: boolean; share: number | null; wallets: number | null }
+export type HolderList = { evidence?: HolderEvidence; holders: Holder[]; updatedAt: string | null }
+
+export function holderEvidence(list: HolderList): HolderEvidence {
+  return (
+    list.evidence ?? {
+      carried: false,
+      share: listedShare(list.holders),
+      wallets: list.holders.length ? listedWalletCount(list.holders) : null,
+    }
+  )
+}
+
+// The next top-holders answer, with the evidence it compares by: its own where it has some, else the earlier answer's.
+export function carryHolderEvidence<T>(earlier: unknown, next: T): T {
+  const asList = (v: unknown): HolderList | null =>
+    v !== null && typeof v === 'object' && Array.isArray((v as HolderList).holders) ? (v as HolderList) : null
+  const was = asList(earlier)
+  const now = asList(next)
+  if (!was || !now) return next
+  const own = holderEvidence({ ...now, evidence: undefined })
+  const before = holderEvidence(was)
+  now.evidence = {
+    carried: (own.share === null && before.share !== null) || (own.wallets === null && before.wallets !== null),
+    share: own.share ?? before.share,
+    wallets: own.wallets ?? before.wallets,
+  }
+  return next
+}
+
 // A holder's share of the supply, never rounded to nothing or to all of it (adversary r10).
 export function share(p: number): string {
   if (p > 0 && p < 0.01) return 'under 0.01%'
@@ -1048,7 +1127,7 @@ export function share(p: number): string {
 export type Holder = { address: string; label: string | null; pct: number | null; valueUsd: number | null }
 
 // Top holders, largest first. The answer's id must name this token.
-export function parseHolders(body: unknown, address: string): { holders: Holder[]; updatedAt: string | null } {
+export function parseHolders(body: unknown, address: string): HolderList {
   const data = obj(obj(body)?.data)
   const a = obj(data?.attributes)
   if (!a || !Array.isArray(a.holders) || idAddress(data?.id) !== address) throw shapeError('top holders')

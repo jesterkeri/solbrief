@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { API_URL, getJson, NotFound, NotOnPlan } from '@/features/brief/data/brief-api'
 
 import {
+  carryHolderEvidence,
   parseChart,
   parseHolderChart,
   parseHolders,
@@ -10,7 +11,7 @@ import {
   parseMarket,
   parseSearch,
   type Candle,
-  type Holder,
+  type HolderList,
   type HolderPoint,
   type TokenHit,
   type TokenInfo,
@@ -202,11 +203,12 @@ export function useTokenChart(pool: string | null, address: string) {
 
 export function useTopHolders(address: string) {
   return useQuery({
-    queryFn: (): Promise<Answer<{ holders: Holder[]; updatedAt: string | null }>> =>
+    queryFn: (): Promise<Answer<HolderList>> =>
       lookup(`/coingecko/holders?address=${q(address)}`, 'the top holders', (b) => parseHolders(b, address)),
     queryKey: ['token-holders', address],
     retry: false,
-    structuralSharing: false,
+    // An answer with no wallets or no shares keeps the evidence of the one before it (Codex token r5, 2).
+    structuralSharing: (earlier: unknown, next: unknown) => carryHolderEvidence(earlier, next),
     staleTime: 15 * 60_000,
   })
 }

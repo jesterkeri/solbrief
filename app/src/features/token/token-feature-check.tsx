@@ -40,14 +40,13 @@ import {
   chartStats,
   holderClash,
   holderCountImpossible,
-  listedWalletCount,
+  holderEvidence,
   checks,
   holderHistoryProblem,
   infoChecks,
   liquidityText,
   marketMissing,
   holderTrend,
-  listedShare,
   lookalike,
   share,
   closedWeek,
@@ -293,15 +292,16 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   const c = usePalette()
   const top = useTopHolders(address)
   const held = comparedOf(top)
-  const listed = held ? listedShare(held.holders) : null
-  const wallets = held ? listedWalletCount(held.holders) : null
+  const ev = held ? holderEvidence(held) : null
+  const listed = ev?.share ?? null
+  const wallets = ev?.wallets ?? null
   // A refresh that failed keeps its earlier answer in the query, but that answer is not today's check (Codex token r2, 1).
   const i: TokenInfo | null = info.error ? null : (info.data ?? null)
   // The holder history is checked against the last safety details that loaded, also after a failed retry: a count
   // they contradicted is not brought back by a read that failed (adversary r43). Used for that check only.
   const lastInfo: TokenInfo | null = info.data ?? null
   const checking = info.isPending || top.isPending
-  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error), ...marketMissing()]
+  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error, ev?.carried), ...marketMissing()]
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
     : verdict(cs)
@@ -400,11 +400,12 @@ function Loaded({
   // The holders list shown below is checked against the summary's top-10 share; the verdict waits for it.
   const top = useTopHolders(m.address)
   const held = comparedOf(top)
-  const listed = held ? listedShare(held.holders) : null
-  const wallets = held ? listedWalletCount(held.holders) : null
+  const ev = held ? holderEvidence(held) : null
+  const listed = ev?.share ?? null
+  const wallets = ev?.wallets ?? null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
   // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
-  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error).map((x) =>
+  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error, ev?.carried).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
       : top.isPending && HOLDER_ROWS.includes(x.title)
@@ -629,21 +630,25 @@ const shownValue = (v: number | null, worth: number | null) =>
 
 // The top holders did not load (first try or a retry): the summary's top-10 share cannot be checked against them, and
 // an earlier list that disagreed with it is not resolved by a failed read, so a pass is not reported. A warning stays
-// (Codex token r3, 1).
-const unlisted = (cs: Check[], failed: unknown): Check[] =>
-  failed
+// (Codex token r3, 1). The same when the latest answer loaded but listed no wallets or left a share out, so the checks
+// compare with the last answer that had them (`carried`, Codex token r5, 2).
+const unlisted = (cs: Check[], failed: unknown, carried = false): Check[] =>
+  failed || carried
     ? cs.map((x) =>
         HOLDER_ROWS.includes(x.title) && x.tone === 'good'
           ? {
-              detail: 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.',
+              detail: failed
+                ? 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.'
+                : 'CoinGecko’s latest top holders list has no wallets or shares to check its top-10 share against, so this is not reported.',
               title: 'Holder concentration',
               tone: 'unknown',
             }
           : // A disagreement found with the last list that loaded: that list is no longer shown (Codex token r4, 1).
             HOLDER_ROWS.includes(x.title) && x.detail.startsWith('CoinGecko’s answers disagree')
             ? {
-                detail:
-                  'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.',
+                detail: failed
+                  ? 'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.'
+                  : 'CoinGecko’s latest top holders list has no wallets or shares to compare, and the last one that did disagreed with its summary, so this is not reported.',
                 title: 'Holder concentration',
                 tone: 'unknown',
               }
@@ -722,10 +727,14 @@ function Holders({
   const historyAt = !history.error && Array.isArray(history.data) ? history.data.staleAt : undefined
   // Compared with the last list that loaded, also after a failed retry: a count that list contradicted stays out of
   // the trend's headline, as it does in the Market table (adversary r43).
-  const list = comparedOf(top)?.holders ?? null
+  const held = comparedOf(top)
+  const list = held?.holders ?? null
+  // The wallets the last answer with any listed: an answer that lists none does not undo what that one showed (Codex
+  // token r5, 2).
+  const listedWallets = held ? holderEvidence(held).wallets : null
   // The same count the Market table leaves out (adversary r15, r33) is not shown as the trend's headline either
   // (Codex token r2, 5).
-  const countBad = countImpossible || (count !== null && list !== null && holderClash(count, listedWalletCount(list)))
+  const countBad = countImpossible || holderClash(count, listedWallets)
   const problem = !Array.isArray(history.data)
     ? null
     : countBad
@@ -736,7 +745,7 @@ function Holders({
           count,
           // The history's own count is checked against the same shares and list, whichever answer counts holders
           // (Codex token r3, 5).
-          Math.max(atLeast ?? 0, list ? listedWalletCount(list) : 0) || null,
+          Math.max(atLeast ?? 0, listedWallets ?? 0) || null,
           top10,
         )
   const trend = Array.isArray(history.data) && !problem ? holderTrend(history.data) : null
