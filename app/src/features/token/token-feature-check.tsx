@@ -513,7 +513,7 @@ function Week({ m }: { m: TokenMarket }) {
     const all = chart.data && chart.data !== 'not-on-plan' ? sincePoolOpened(chart.data, pool.createdAt) : null
     const candles = all ? closedWeek(all, at) : null
     const s = candles ? chartStats(candles, at, pool.createdAt) : null
-    if (all && candles && !s && historyGap(all, candles, at))
+    if (all && candles && !s && historyGap(all, candles, at, pool.createdAt))
       body = (
         <Body muted>
           {`Part of CoinGecko's 7-day history for this pool is missing, so its line and its 7-day high are not shown.`}

@@ -908,16 +908,25 @@ export function closedWeek(cs: Candle[], readAt: number): Candle[] {
 }
 // A week that cannot be shown because CoinGecko's answer misses candles, not because the pool traded too little: a hole
 // between the closed candles, however few there are (adversary r39), or closed candles that stop before the newest one
-// that had closed by the read while the answer has a later one, the open one (adversary r38).
-export function historyGap(all: Candle[], closed: Candle[], readAt: number): boolean {
+// that had closed by the read while the answer has a later one, the open one (adversary r38), or, for a pool known to
+// have opened before the week, closed candles that start after the week does, however few are left (adversary r40).
+export function historyGap(all: Candle[], closed: Candle[], readAt: number, createdAt?: string | null): boolean {
   const last = closed[closed.length - 1]
   if (!last) return false
   if (closed.length < Math.round((last.t - closed[0]!.t) / CANDLE_MS) + 1) return true
+  if (oldestMissing(closed[0]!.t, last.t, createdAt)) return true
   return newestMissing(last.t, readAt) && all.some((c) => c.t > last.t + CANDLE_MS && c.t <= readAt)
 }
 // The newest closed candle starts at least two candles before the read: the one after it had closed too, at the read
 // itself included (adversary r39).
 const newestMissing = (t: number, readAt: number) => readAt - t >= 2 * CANDLE_MS
+// A pool that opened before the 42-candle window ending with the newest candle should have every candle of it: when its
+// candles start later, its oldest ones are missing, however many (adversary r36, r40).
+function oldestMissing(first: number, lastT: number, createdAt?: string | null): boolean {
+  const opened = createdAt ? Date.parse(createdAt) : NaN
+  const windowStart = lastT - (7 * CANDLES_PER_DAY - 1) * CANDLE_MS
+  return Number.isFinite(opened) && opened <= windowStart && first > windowStart
+}
 export function chartStats(all: Candle[], now?: number, createdAt?: string | null): ChartStats | null {
   const cs = now === undefined ? all : untilNow(all, now)
   if (cs.length < MIN_CANDLES) return null
@@ -954,10 +963,8 @@ export function chartStats(all: Candle[], now?: number, createdAt?: string | nul
   // known to be old enough to have it; with no opening date the pool may be younger, so only the whole days the
   // candles cover are claimed (adversary r35).
   const short = span < rounded
-  // A pool that opened before the 42-candle window should have every candle of it: when its chart starts later, its
-  // oldest candles are missing, however many (adversary r36), and the period is still the week.
-  const windowStart = lastT - (7 * CANDLES_PER_DAY - 1) * CANDLE_MS
-  const frontMissing = Number.isFinite(opened) && opened <= windowStart && cs[0]!.t > windowStart
+  // Oldest candles missing for a pool older than the window: the period is still the week (adversary r36).
+  const frontMissing = oldestMissing(cs[0]!.t, lastT, createdAt)
   const days = frontMissing ? 7 : short && !Number.isFinite(opened) ? Math.floor(span) : rounded
   // Under two whole days there is no day before the last to compare with, so no week to show (adversary r26).
   if (days < 2) return null
