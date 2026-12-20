@@ -63,12 +63,41 @@ const cleanInfo = () => {
   return i
 }
 
+// A complete top-holders list that agrees with cleanInfo's 20% top-10 share: ten wallets of 2% each, in CoinGecko's
+// documented row shape. Codex token r6, 3 made a missing list leave the holder check not reported, so the all-clear
+// below needs one (setup only, assertions unchanged).
+const WALLETS = [
+  'u6PJ8DtQuPFnfmwHbGFULQ4u4EgjDiyYKjVEsynXq2w',
+  '28RWPC6XPxSxUVjd27KiNRtcHVxKtd6cjms7eBcxiqdV',
+  'PKEzqpwi8GinpsKmUmFFsxhFRa751aZZfJkaN6UjDF2',
+  'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+  'So11111111111111111111111111111111111111112',
+  'C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg',
+  'C1MgLojNLWBKADvu9BHdtgzz1oZX4dZ5zGdGcgvvW8Wz',
+  'Et6HnPjetV8AzmxNAfzKJ6ax5VM82ZB7phY465Ns5iZW',
+  'Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump',
+  'FAqh648xeeaTqL7du49sztp9nfj5PjRQrfvaMccyd9cz',
+]
+const spread = () => {
+  const doc = FIX('docs-pippin-holders')
+  const row = doc.data.attributes.holders[0]
+  doc.data.id = `solana_${JUP}`
+  doc.data.attributes.holders = WALLETS.map((address, i) => ({
+    ...row,
+    address,
+    label: null,
+    percentage: '2',
+    rank: i + 1,
+  }))
+  return doc
+}
+
 test('1: a failed safety refresh drops the earlier answer from the checks and the verdict', async () => {
   const f = FIX('jup-token')
-  stub({ search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
+  stub({ holders: [spread()], search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
   const screen = await show(JUP)
   await screen.findByText('No warning signs found')
-  stub({ search: [{ data: [], included: [] }], token: [f], tokeninfo: [{}, 502] })
+  stub({ holders: [spread()], search: [{ data: [], included: [] }], token: [f], tokeninfo: [{}, 502] })
   await act(async () => {
     await qc.invalidateQueries({ queryKey: ['token-info', JUP] })
   })
@@ -82,13 +111,13 @@ test('1: the same through Back and Check after the safety details went stale', a
   const clock = jest.spyOn(Date, 'now').mockImplementation(() => phone)
   try {
     const f = FIX('jup-token')
-    stub({ search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
+    stub({ holders: [spread()], search: [{ data: [], included: [] }], token: [f], tokeninfo: [cleanInfo()] })
     const screen = await show()
     await fireEvent.changeText(screen.getByLabelText('Token name, symbol or address'), JUP)
     await fireEvent.press(screen.getByText('Check'))
     await screen.findByText('No warning signs found')
     phone += 16 * 60 * 1000
-    stub({ search: [{ data: [], included: [] }], token: [f], tokeninfo: [{}, 502] })
+    stub({ holders: [spread()], search: [{ data: [], included: [] }], token: [f], tokeninfo: [{}, 502] })
     await fireEvent.press(screen.getByLabelText('Back'))
     await fireEvent.press(screen.getByText('Check'))
     expect(await screen.findByText(/^Safety details did not load/)).toBeTruthy()

@@ -203,8 +203,15 @@ export function useTokenChart(pool: string | null, address: string) {
 
 export function useTopHolders(address: string) {
   return useQuery({
-    queryFn: (): Promise<Answer<HolderList>> =>
-      lookup(`/coingecko/holders?address=${q(address)}`, 'the top holders', (b) => parseHolders(b, address)),
+    // CoinGecko having no list for the token (404) is an empty list: it shows the same, gives nothing to compare, and
+    // keeps the earlier list's evidence like any incomplete answer (Codex token r6, 3).
+    queryFn: async (): Promise<Answer<HolderList>> =>
+      (await lookup(`/coingecko/holders?address=${q(address)}`, 'the top holders', (b) =>
+        parseHolders(b, address),
+      )) ?? {
+        holders: [],
+        updatedAt: null,
+      },
     queryKey: ['token-holders', address],
     retry: false,
     // An answer with no wallets or no shares keeps the evidence of the one before it (Codex token r5, 2).

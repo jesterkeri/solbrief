@@ -301,7 +301,7 @@ function SafetyOnly({ address, info }: { address: string; info: ReturnType<typeo
   // they contradicted is not brought back by a read that failed (adversary r43). Used for that check only.
   const lastInfo: TokenInfo | null = info.data ?? null
   const checking = info.isPending || top.isPending
-  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error, ev?.carried), ...marketMissing()]
+  const cs = [...unlisted(infoChecks(i, listed, wallets), top.error, ev?.incomplete), ...marketMissing()]
   const v: Verdict = checking
     ? { detail: 'Waiting for the rest of CoinGecko’s data.', title: 'Still checking', tone: 'unknown' }
     : verdict(cs)
@@ -405,7 +405,7 @@ function Loaded({
   const wallets = ev?.wallets ?? null
   // Until the safety details answer, their rows say so, never "CoinGecko did not report this" (adversary r11).
   // The holder row waits for the holders list too, which can show the summary's share is wrong (adversary r17).
-  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error, ev?.carried).map((x) =>
+  const cs = unlisted(checks(m, i, now, copy, listed, wallets), top.error, ev?.incomplete).map((x) =>
     info.isPending && INFO_ROWS.includes(x.title)
       ? { ...x, detail: 'Still loading from CoinGecko.', loading: true }
       : top.isPending && HOLDER_ROWS.includes(x.title)
@@ -630,16 +630,16 @@ const shownValue = (v: number | null, worth: number | null) =>
 
 // The top holders did not load (first try or a retry): the summary's top-10 share cannot be checked against them, and
 // an earlier list that disagreed with it is not resolved by a failed read, so a pass is not reported. A warning stays
-// (Codex token r3, 1). The same when the latest answer loaded but listed no wallets or left a share out, so the checks
-// compare with the last answer that had them (`carried`, Codex token r5, 2).
-const unlisted = (cs: Check[], failed: unknown, carried = false): Check[] =>
-  failed || carried
+// (Codex token r3, 1). The same when the latest answer loaded but is incomplete (no wallets, a missing share, or fewer
+// wallets than the one before), so it gives nothing to compare, first answer or not (Codex token r5, 2; r6, 1 and 3).
+const unlisted = (cs: Check[], failed: unknown, incomplete = false): Check[] =>
+  failed || incomplete
     ? cs.map((x) =>
         HOLDER_ROWS.includes(x.title) && x.tone === 'good'
           ? {
               detail: failed
                 ? 'The top holders did not load, so CoinGecko’s top-10 share could not be checked against them.'
-                : 'CoinGecko’s latest top holders list has no wallets or shares to check its top-10 share against, so this is not reported.',
+                : 'CoinGecko’s latest top holders list is incomplete (no wallets, a missing share, or fewer wallets than before), so its top-10 share could not be checked against it.',
               title: 'Holder concentration',
               tone: 'unknown',
             }
@@ -648,7 +648,7 @@ const unlisted = (cs: Check[], failed: unknown, carried = false): Check[] =>
             ? {
                 detail: failed
                   ? 'The top holders did not load just now, and the last list that did disagreed with CoinGecko’s summary, so this is not reported.'
-                  : 'CoinGecko’s latest top holders list has no wallets or shares to compare, and the last one that did disagreed with its summary, so this is not reported.',
+                  : 'CoinGecko’s latest top holders list is incomplete, and the last complete one disagreed with its summary, so this is not reported.',
                 title: 'Holder concentration',
                 tone: 'unknown',
               }

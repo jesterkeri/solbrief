@@ -44,6 +44,9 @@ const ten = (pct: string) => {
   }))
   return doc
 }
+// A complete top-holders list agreeing with a 20% top-10 share. Codex token r6, 3 made a missing list leave the holder
+// check not reported, so test 2 and its control need one (setup only, assertions unchanged).
+const spread = () => ten('2')
 const info = () => {
   const i = FIX('jup-info')
   i.data.attributes.is_honeypot = 'no'
@@ -133,6 +136,7 @@ test('2: safety details served from a 17-minute-old saved copy never give a pres
   i.data.attributes.holders.distribution_percentage = { '11_20': 15, '21_40': 20, rest: 45, top_10: 20 }
   const saved = now - 17 * 60_000
   stub({
+    holders: [spread()],
     search: [{ data: [], included: [] }],
     token: [FIX('jup-token')],
     tokeninfo: [i, 200, { 'x-cache': 'STALE', 'x-read-at': String(saved / 1000) }],
@@ -147,7 +151,7 @@ test('2: safety details served from a 17-minute-old saved copy never give a pres
 test('2, control: the same answers all fresh give the all-clear', async () => {
   const i = info()
   i.data.attributes.holders.distribution_percentage = { '11_20': 15, '21_40': 20, rest: 45, top_10: 20 }
-  stub({ search: [{ data: [], included: [] }], token: [FIX('jup-token')], tokeninfo: [i] })
+  stub({ holders: [spread()], search: [{ data: [], included: [] }], token: [FIX('jup-token')], tokeninfo: [i] })
   const screen = await show()
   expect(await screen.findByText('No warning signs found')).toBeTruthy()
 })

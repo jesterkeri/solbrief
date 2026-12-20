@@ -79,6 +79,8 @@ export type TokenMarket = {
   poolsMissing?: boolean
   priceUsd: number | null
   symbol: string
+  // The answer gave no name, so `name` is the symbol standing in for it: not a name to compare (Codex token r6, 2).
+  unnamed?: boolean
   volume24h: number | null
 }
 
@@ -309,6 +311,7 @@ export function parseMarket(body: unknown, address: string): TokenMarket {
     liquidityUsd: total !== null && total < listed * 0.99 ? null : total,
     marketCapUsd: clash ? null : cap,
     name: label(a.name) ?? symbol,
+    ...(label(a.name) === null ? { unnamed: true } : {}),
     pools,
     poolsMissing,
     priceUsd: price !== null && price > 0 ? price : null,
@@ -709,7 +712,9 @@ export function lookalike(m: TokenMarket, answers: TokenHit[] | null, listedAs: 
   // observation: the name and the reserve it gives were read together. A copy warning needs one observation that by
   // itself names the token like this one and reports ten times its liquidity: a name from one read and a reserve from
   // another never make one (Codex token r5, 1). A name an answer left out is not a name it reported.
-  const namesakeIn = (h: TokenHit) => same(h.symbol, m.symbol) || (!h.unnamed && same(h.name, m.name))
+  // Both names must be ones CoinGecko gave: a symbol standing in for a missing name, on either side, matches nothing
+  // (Codex token r6, 2). A shared symbol still counts on its own.
+  const namesakeIn = (h: TokenHit) => same(h.symbol, m.symbol) || (!h.unnamed && !m.unnamed && same(h.name, m.name))
   const differ = (xs: string[]) => new Set(xs.map(nameKey)).size > 1
   // No floor under this token's own figure: $2.50 against $0.25 is ten times too (Codex token r1, 13).
   const far = (v: number | null | undefined) =>
@@ -1084,36 +1089,39 @@ export function listedShare(holders: Holder[]): number | null {
 }
 
 // What a top-holders answer gives to check the summary against: the share its first 10 wallets hold together and how
-// many wallets it lists (null when it lists none). An answer that lists no wallets, or leaves a share out, gives no
-// new evidence, whatever its status, so the last answer that did is kept and marked carried: a disagreement that one
-// showed is not undone by an answer with nothing to compare (Codex token r5, 2). A carried figure passes nothing.
-export type HolderEvidence = { carried: boolean; share: number | null; wallets: number | null }
+// many wallets it lists, read together as one observation. Only a complete answer gives one: at least one wallet, and
+// a share for each of the first ten. An answer with no wallets or a missing share, whatever its status and whether or
+// not an answer came before it, gives no evidence, so the holder row is not reported (`incomplete`, Codex token r5, 2
+// and r6, 3). After a complete answer, a later one that is incomplete, or lists fewer wallets, keeps the earlier
+// observation whole, still marked incomplete: a disagreement that one showed is not undone, and it passes nothing
+// (Codex token r6, 1).
+export type HolderEvidence = { incomplete: boolean; share: number | null; wallets: number | null }
 export type HolderList = { evidence?: HolderEvidence; holders: Holder[]; updatedAt: string | null }
 
-export function holderEvidence(list: HolderList): HolderEvidence {
-  return (
-    list.evidence ?? {
-      carried: false,
-      share: listedShare(list.holders),
-      wallets: list.holders.length ? listedWalletCount(list.holders) : null,
-    }
-  )
+function ownEvidence(holders: Holder[]): HolderEvidence {
+  const share = holders.length ? listedShare(holders) : null
+  return share === null
+    ? { incomplete: true, share: null, wallets: null }
+    : { incomplete: false, share, wallets: listedWalletCount(holders) }
 }
 
-// The next top-holders answer, with the evidence it compares by: its own where it has some, else the earlier answer's.
+export function holderEvidence(list: HolderList): HolderEvidence {
+  return list.evidence ?? ownEvidence(list.holders)
+}
+
+// The next top-holders answer, with the evidence it compares by: its own when it is complete and lists no fewer
+// wallets than the earlier observation, else that observation, whole.
 export function carryHolderEvidence<T>(earlier: unknown, next: T): T {
   const asList = (v: unknown): HolderList | null =>
     v !== null && typeof v === 'object' && Array.isArray((v as HolderList).holders) ? (v as HolderList) : null
   const was = asList(earlier)
   const now = asList(next)
   if (!was || !now) return next
-  const own = holderEvidence({ ...now, evidence: undefined })
+  const own = ownEvidence(now.holders)
   const before = holderEvidence(was)
-  now.evidence = {
-    carried: (own.share === null && before.share !== null) || (own.wallets === null && before.wallets !== null),
-    share: own.share ?? before.share,
-    wallets: own.wallets ?? before.wallets,
-  }
+  if (before.wallets === null) return next
+  if (own.incomplete || own.wallets! < before.wallets)
+    now.evidence = { incomplete: true, share: before.share, wallets: before.wallets }
   return next
 }
 
