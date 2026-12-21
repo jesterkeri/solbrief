@@ -1,4 +1,5 @@
 import { buildBrief, loadBriefEvents, parseBriefQuery, REPLAY_EVENTS, REPLAY_NOW } from "./brief";
+import { loadRelease, RELEASE_ID, releaseEvent } from "./release";
 import { EVENT_TYPES } from "./config";
 import { loadDiscover } from "./discover";
 import { lastAlertFailed, parseChange, parseRegistration, parseToken, readJson, register, sending, unregister } from "./devices";
@@ -92,6 +93,12 @@ export default {
       if (url.pathname === "/events" && url.searchParams.has("id")) {
         const id = url.searchParams.get("id")!;
         if ([...url.searchParams].length > 1 || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return J({ error: "bad request" }, 400);
+        // A release id (rel_...) names only a release, never a stored event, and no event id starts that way
+        // (src/id.ts prefixes), so neither can shadow the other.
+        if (RELEASE_ID.test(id)) {
+          const rel = await loadRelease(env, id);
+          return rel ? J({ event: releaseEvent(rel), now: new Date().toISOString() }) : J({ error: "not found" }, 404);
+        }
         const row = await env.DB.prepare("SELECT * FROM events WHERE id = ?1").bind(id).first();
         return row ? J({ event: rowToEvent(row), now: new Date().toISOString() }) : J({ error: "not found" }, 404);
       }

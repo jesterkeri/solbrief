@@ -4,6 +4,7 @@ import { collectNpm } from "./collectors/npm";
 import { collectPrices } from "./collectors/prices";
 import { collectSuperteam } from "./collectors/superteam";
 import { sendPushes } from "./push";
+import { sendReleasePushes } from "./release";
 import { runCollector } from "./runner";
 import { groupAt, type Group } from "./schedule";
 import type { Env } from "./types";
@@ -46,6 +47,9 @@ export async function runGroup(env: Env, group: Group | null): Promise<void> {
     case "push":
       // The real clock, never the tick: a late or repeated tick checks each phone's 30-minute window against
       // the time it really sends, and an event already sent to a phone is never sent to it again (push.ts).
+      // A new-version alert first, so it takes the phone's 30-minute slot; its own run, so a failure there never
+      // stops the event alerts (release.ts).
+      await runCollector(env, "release", () => sendReleasePushes(env, () => new Date()));
       await runCollector(env, "push", () => sendPushes(env, () => new Date()));
       break;
   }

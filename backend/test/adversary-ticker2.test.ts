@@ -50,7 +50,8 @@ it("an alarm three hours late replays at most the last 12 ticks and none older t
   // groups of exactly the 12 ticks oldestAllowed .. T0, in order.
   expect(dues.length).toBeLessThanOrEqual(MAX_CATCHUP_TICKS);
   const expected = Array.from({ length: MAX_CATCHUP_TICKS }, (_, i) => groupAt(oldestAllowed + i * TICK_MS))
-    .flatMap((g) => (g === "market" ? ["prices", "liquidity"] : g ? [g] : []));
+    // The push group runs the release alerts, then the event alerts (src/release.ts, 21 Dec 2026).
+    .flatMap((g) => (g === "market" ? ["prices", "liquidity"] : g === "push" ? ["release", "push"] : g ? [g] : []));
   expect(ran).toEqual(expected);
 });
 

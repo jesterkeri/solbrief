@@ -23,14 +23,14 @@ export { MAX_RUN_MS };
 // A phone is blocked when it has a push recorded inside the window: a finished one (sent or failed) by
 // the time recorded after its Expo request returned, never earlier than the real send; one still claimed
 // by its claim time plus the longest a run can last. ?A is the window start, ?B the in-flight start.
-const blockedBy = (token: string, a: string, b: string) =>
+export const blockedBy = (token: string, a: string, b: string) =>
   `EXISTS (SELECT 1 FROM pushes p WHERE p.token = ${token}
      AND ((p.status = 'claimed' AND p.sent_at > ${b}) OR (p.status <> 'claimed' AND p.sent_at > ${a})))`;            // matches the cron; a phone is never pushed twice inside it
-const EXPO_BATCH = 100;                          // Expo accepts up to 100 messages per request
+export const EXPO_BATCH = 100;                          // Expo accepts up to 100 messages per request
 const MAX_EVENTS = 1000;                         // per kind (market, SDK, opportunity), matching this run's phones
 export const BRIEF_CHANNEL_ID = "brief";         // the Android channel the app creates
 
-type Sent = { token: string; eventId: string; pushId: string; title: string; body: string };
+export type Sent = { token: string; eventId: string; pushId: string; title: string; body: string };
 
 // The events that could push for at least one of this run's phones (couldPush, in SQL), per kind and
 // each bounded on its own, so no kind crowds out another and old but open opportunities are never cut
@@ -125,7 +125,7 @@ export function title(e: Event): string {
 // A ticket that is neither {status:"ok", id} nor {status:"error"} is not a usable reply: it is recorded
 // as failed "invalid ticket" and does not count as Expo answering (Codex push r1 F3).
 type Outcome = { ok: true; id: string } | { ok: false; error: string; usable: boolean };
-async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<Outcome[] | null> {
+export async function sendBatch(batch: Sent[], fetchImpl?: typeof fetch): Promise<Outcome[] | null> {
   const messages = batch.map((m) => ({
     to: m.token, title: m.title, body: m.body, priority: "high", channelId: BRIEF_CHANNEL_ID,
     data: { eventId: m.eventId, pushId: m.pushId },
