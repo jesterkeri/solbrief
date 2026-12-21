@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { API_URL, getJson } from './brief-api'
 import { parseBrief, type BriefEvent } from './brief-types'
 import { httpsLink } from './https-link'
+import { looksLikeAddress } from '@/features/token/data/token-api'
 
 // The Discover tab's five sections come from three requests, all to our own backend: /discover is what it stored
 // (opportunities, jobs and SDK releases, each list read on its own there, so one failing list is null and the other
@@ -33,6 +34,9 @@ export type TrendingPool = {
   liquidityUsd: number | null
   name: string
   priceUsd: number | null
+  // The pool's base token (the first name in "SAKURA / SOL"), the token a tap on the row checks; null when CoinGecko
+  // gives none that is a Solana address, and then the row cannot be tapped.
+  token: string | null
   volume24hUsd: number | null
 }
 export type Mover = {
@@ -159,6 +163,17 @@ export function poolAddress(row: Record<string, unknown>): string {
   return own && fromId && own !== fromId ? '' : own || fromId
 }
 
+// A trending row's base token address, from its relationship "base_token": {"data": {"id": "solana_<address>",
+// "type": "token"}}, trimmed; null when it is missing, not a token, not on Solana or not a Solana address.
+export function baseTokenAddress(row: Record<string, unknown>): string | null {
+  const rel = isObj(row.relationships) ? row.relationships : null
+  const base = isObj(rel?.base_token) && isObj(rel.base_token.data) ? rel.base_token.data : null
+  if (!base || base.type !== 'token' || typeof base.id !== 'string') return null
+  const id = base.id.trim()
+  const address = id.startsWith('solana_') ? id.slice('solana_'.length).trim() : ''
+  return looksLikeAddress(address) ? address : null
+}
+
 // A market read that answered but dropped a row it could not read, by feed key. Coming back to the tab reads it again
 // at once, as for a stored list with an unreadable part; a row left out on purpose (the same pool or coin twice, a
 // coin under the trading floor) is ranking, not a failed read (Codex discover r5, 5). Set by the last successful read.
@@ -200,6 +215,7 @@ function readTrending(body: unknown): { pools: TrendingPool[]; partial: boolean 
       liquidityUsd: amount(a.reserve_in_usd),
       name,
       priceUsd: price !== null && price > 0 ? price : null,
+      token: baseTokenAddress(row),
       volume24hUsd: amount(isObj(a.volume_usd) ? a.volume_usd.h24 : null),
     })
     if (out.length === TRENDING_SHOWN) break

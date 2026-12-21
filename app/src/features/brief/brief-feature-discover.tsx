@@ -134,6 +134,7 @@ function TokenRow({
   first,
   left,
   logo,
+  onPress,
   sub,
   title,
   value,
@@ -143,6 +144,8 @@ function TokenRow({
   first: boolean
   left?: string
   logo: string
+  // A row that opens something is a button with a chevron; one that does not stays plain text.
+  onPress?: () => void
   // The app's logo is drawn only when the row is known to be that token; otherwise its first letter.
   verified?: boolean
   move: number | null
@@ -151,18 +154,16 @@ function TokenRow({
   value: string | null
 }) {
   const c = usePalette()
-  return (
-    <View
-      accessible
-      style={{
-        alignItems: 'center',
-        borderTopColor: c.line,
-        borderTopWidth: first ? 0 : 1,
-        flexDirection: 'row',
-        gap: 12,
-        paddingVertical: 12,
-      }}
-    >
+  const row = {
+    alignItems: 'center',
+    borderTopColor: c.line,
+    borderTopWidth: first ? 0 : 1,
+    flexDirection: 'row',
+    gap: 12,
+    paddingVertical: 12,
+  } as const
+  const inside = (
+    <>
       {left ? (
         <T color={c.ink3} f="semi" size={13} style={{ minWidth: 22 }}>
           {left}
@@ -185,6 +186,21 @@ function TokenRow({
         ) : null}
         <Move value={move} />
       </View>
+      {onPress ? <Icon color={c.ink3} name="chevron" size={18} /> : null}
+    </>
+  )
+  return onPress ? (
+    <Pressable
+      accessibilityHint="Opens the token check for this token"
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [row, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      {inside}
+    </Pressable>
+  ) : (
+    <View accessible style={row}>
+      {inside}
     </View>
   )
 }
@@ -202,6 +218,8 @@ function Trending({ pools }: { pools: TrendingPool[] }) {
           left={`#${n + 1}`}
           logo={baseOf(p.name)}
           move={p.change24h}
+          // The pool's base token opens in the token checker, which comes back here on Back.
+          onPress={p.token ? () => router.navigate({ params: { address: p.token! }, pathname: '/token' }) : undefined}
           sub={[
             p.volume24hUsd !== null ? `${usd(p.volume24hUsd)} traded` : null,
             p.liquidityUsd !== null ? `${usd(p.liquidityUsd)} in the pool` : null,

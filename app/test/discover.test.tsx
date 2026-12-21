@@ -128,6 +128,7 @@ describe('parsers', () => {
       liquidityUsd: 250000.5,
       name: 'SHACK / SOL',
       priceUsd: 0.0421,
+      token: null,
       volume24hUsd: 1200000,
     })
   })
