@@ -1,0 +1,5 @@
+# EAS hands file-type environment variables (GOOGLE_SERVICES_JSON) to the build as a file outside the project
+# (../../eas-environment-secrets/<hash>). It exists only on EAS, so hashing it made the build's runtime version differ
+# from the one `eas update` computes on our machines, and EAS stopped the build (21 Dec 2026). That file is Firebase's
+# fixed project config; a real change to it needs a new build anyway.
+**/eas-environment-secrets/**
