@@ -126,6 +126,10 @@ describe("discovery: nothing the agent says is trusted", () => {
   });
 
   it("one OpenRouter call a day queues candidates; each later run verifies one page; the key is never stored or logged", async () => {
+    // The collector reads the real clock; pinned to NOW so the page's deadline (20 Dec 2026) stays in the future
+    // (the test failed from 21 Dec 2026 on, with no code change).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
     const KEY = "SENTINEL_OR_KEY_123";
     const logs: string[] = [];
     vi.spyOn(console, "log").mockImplementation((...a) => { logs.push(a.join(" ")); });
@@ -154,6 +158,7 @@ describe("discovery: nothing the agent says is trusted", () => {
     expect(JSON.stringify([...f.queue.values()])).not.toContain(KEY);
     expect(logs.join("\n")).not.toContain(KEY);
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 });
 
